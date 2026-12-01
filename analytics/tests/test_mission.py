@@ -1,0 +1,277 @@
+"""Mission composer (mission.py): hand-computed phases, the correlated-band rule, unsupported kinds, profile validation,
+the load-phase model, the battery label, truth from the trace and the replay validation on real cells."""
+import math
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import mission
+import r4
+import settings
+from mission import Idle, LoadModel, LoadPred, PerImage
+
+KEY = ("m1", 640)
+
+
+def _prof(*phases, cpu=2400, fan="full"):
+    return {"rig": "nov2026", "cpu_mhz": cpu, "fan_mode": fan, "phases": list(phases)}
+
+
+def _infer(n, model="m1", imgsz=640, **kw):
+    return {"kind": "infer", "model": model, "imgsz": imgsz, "n_images": n, "gap_s": 0.0, **kw}
+
+
+def _pi(e=50.0, de=10.0, t=20.0, dt=5.0, **kw):
+    return PerImage(e, e - de, e + de, t, t - dt, t + dt, **kw)
+
+
+FLAT_IDLE = Idle(4.0, 4.0, 4.0)
+
+
+# ------------------------------------------------------------------ composer
+
+def test_hand_computed_idle_plus_infer():
+    p = _prof({"kind": "idle", "duration_s": 10}, _infer(100))
+    r = mission.compose(p, {KEY: _pi()}, {}, FLAT_IDLE)
+    assert r["E_J"] == pytest.approx(45.0, rel=1e-3)
+    assert [x["E_J"] for x in r["phases"]] == pytest.approx([40.0, 5.0], rel=1e-3)
+    assert r["duration_s"] == pytest.approx(10.0 + 100 * 0.020, rel=1e-3)
+    assert r["Wh"] == pytest.approx(45.0 / 3600.0, rel=1e-3)
+    assert r["complete"] and r["flags"] == []
+    assert sum(x["share_pct"] for x in r["phases"]) == pytest.approx(100.0)
+    assert r["phases"][0]["share_pct"] == pytest.approx(100 * 40 / 45, rel=1e-3)
+
+
+def test_idle_and_load_phases_and_gap_idle_time():
+    ld = LoadPred(E_J=30.0, lo_J=24.0, hi_J=39.0, t_s=6.0)
+    p = _prof({"kind": "load", "model": "m1", "imgsz": 640}, _infer(10, gap_s=0.2))
+    r = mission.compose(p, {KEY: _pi()}, {KEY: ld}, Idle(4.0, 3.0, 5.0))
+    # 10 requests of 20 ms plus 0.2 s gap: 0.2 s busy, 2 s idle at 4 W
+    assert r["phases"][1]["E_J"] == pytest.approx(10 * 0.050 + 2.0 * 4.0)
+    assert r["phases"][1]["duration_s"] == pytest.approx(2.2)
+    assert r["phases"][0]["E_J"] == 30.0 and r["phases"][0]["duration_s"] == 6.0
+    assert r["lo_J"] < r["E_J"] < r["hi_J"]
+
+
+def test_band_scales_with_n_not_sqrt_n():
+    def width(n):
+        r = mission.compose(_prof(_infer(n)), {KEY: _pi()}, {}, FLAT_IDLE)
+        return r["hi_J"] - r["lo_J"]
+    assert width(400) / width(100) == pytest.approx(4.0, rel=1e-9)
+    assert width(100) == pytest.approx(100 * 0.020, rel=1e-9)          # +-10 mJ per image
+
+
+def test_same_model_phases_add_but_idle_and_other_models_combine_in_quadrature():
+    one = mission.compose(_prof(_infer(200)), {KEY: _pi()}, {}, FLAT_IDLE)
+    two = mission.compose(_prof(_infer(100), _infer(100)), {KEY: _pi()}, {}, FLAT_IDLE)
+    assert (two["hi_J"] - two["lo_J"]) == pytest.approx(one["hi_J"] - one["lo_J"])
+    # two models: lower deltas 100 * 10 mJ = 1 J and 200 * 16 mJ = 3.2 J, in quadrature
+    pi2 = _pi(e=80.0, de=16.0)
+    r = mission.compose(_prof(_infer(100), _infer(200, model="m2")), {KEY: _pi(), ("m2", 640): pi2}, {}, FLAT_IDLE)
+    assert r["E_J"] - r["lo_J"] == pytest.approx(math.hypot(1.0, 3.2))
+    assert r["hi_J"] - r["E_J"] == pytest.approx(math.hypot(1.0, 3.2))
+    # two idle phases share one idle power: deltas 10 J + 10 J added, then quadrature with the model group (1 J)
+    idle = Idle(4.0, 3.0, 5.0)
+    r = mission.compose(_prof({"kind": "idle", "duration_s": 10}, _infer(100), {"kind": "idle", "duration_s": 10}),
+                        {KEY: _pi()}, {}, idle)
+    assert r["E_J"] - r["lo_J"] == pytest.approx(math.hypot(20.0, 1.0))
+
+
+def test_unsupported_kind_is_reported_and_left_out():
+    p = _prof({"kind": "idle", "duration_s": 10}, {"kind": "capture", "duration_s": 5}, {"kind": "radio"})
+    r = mission.compose(p, {}, {}, FLAT_IDLE)
+    assert r["phases"][1]["E_J"] is None and r["phases"][2]["E_J"] is None
+    assert not r["complete"]
+    assert "unsupported phase kind capture" in r["flags"] and "unsupported phase kind radio" in r["flags"]
+    assert r["E_J"] == pytest.approx(40.0) and r["duration_s"] == pytest.approx(10.0)
+    assert r["phases"][0]["share_pct"] == pytest.approx(100.0)
+
+
+def test_flags_novelty_and_soak_extrapolation():
+    r = mission.compose(_prof(_infer(10)), {KEY: _pi(flagged=True)}, {}, FLAT_IDLE)
+    assert "novelty-flagged model m1" in r["flags"]
+    long = mission.compose(_prof(_infer(10, gap_s=200.0)), {KEY: _pi()}, {}, FLAT_IDLE, soak=1.1)
+    short = mission.compose(_prof(_infer(10)), {KEY: _pi()}, {}, FLAT_IDLE, soak=1.1)
+    assert "soak extrapolated" in long["flags"] and "soak extrapolated" not in short["flags"]
+    assert long["E_J"] > mission.compose(_prof(_infer(10, gap_s=200.0)), {KEY: _pi()}, {}, FLAT_IDLE)["E_J"]
+
+
+def test_fan_offsets_keep_the_given_idle_power():
+    off = {"off": {"active_W": 0.5, "idle_W": 0.25}, "assumption": "x"}
+    r = mission.compose(_prof(_infer(1, gap_s=1.0), fan="off"), {KEY: _pi()}, {}, Idle(4.0, 4.0, 4.0), offsets=off)
+    # 1 request: 0.02 s busy at 0.5 W extra, 1 s gap at the given 4 W idle
+    assert r["E_J"] == pytest.approx(0.050 + 0.5 * 0.020 + 1.0 * 4.0)
+
+
+def test_missing_prediction_is_an_error():
+    with pytest.raises(ValueError, match="no per-image"):
+        mission.compose(_prof(_infer(1)), {}, {}, FLAT_IDLE)
+    with pytest.raises(ValueError, match="no load"):
+        mission.compose(_prof({"kind": "load", "model": "m1", "imgsz": 640}), {}, {}, FLAT_IDLE)
+
+
+# ------------------------------------------------------------------ profile validation
+
+@pytest.mark.parametrize("bad, msg", [
+    ({"rig": "nope"}, "rig"), ({"rig": None}, "rig"),
+    ({"cpu_mhz": 1234}, "cpu_mhz"), ({"cpu_mhz": None}, "cpu_mhz"),
+    ({"fan_mode": "turbo"}, "fan_mode"), ({"fan_mode": None}, "fan_mode"),
+    ({"phases": []}, "no phases"),
+    ({"phases": [{"kind": "idle", "duration_s": -1}]}, "duration_s"),
+    ({"phases": [{"kind": "idle"}]}, "duration_s"),
+    ({"phases": [{"kind": "infer", "model": "m1", "imgsz": 640}]}, "n_images"),
+    ({"phases": [_infer(-5)]}, "n_images"),
+    ({"phases": [_infer(5, batch=0)]}, "batch"),
+    ({"phases": [{"kind": "load", "model": "m1"}]}, "imgsz"),
+])
+def test_validate_profile_errors(bad, msg):
+    p = {**_prof({"kind": "idle", "duration_s": 1}), **bad}
+    with pytest.raises(ValueError, match=msg):
+        mission.validate_profile(p)
+
+
+def test_validate_profile_accepts_ondemand_and_unknown_kinds():
+    mission.validate_profile(_prof({"kind": "capture", "duration_s": 3}, cpu="ondemand"))
+    mission.validate_profile(_prof(_infer(0), cpu=1500))
+
+
+# ------------------------------------------------------------------ board label and battery
+
+def test_harness_share_and_board():
+    t = pd.DataFrame({"rig": ["nov2026"] * 3 + ["oct2026"], "mean_P_W": [10.0, 10.0, 10.0, 5.0],
+                      "mean_P_board_W": [9.0, 9.4, 9.2, 4.0]})
+    assert mission.harness_share("nov2026", t) == pytest.approx(0.08)
+    assert mission.harness_share("oct2026", t) == pytest.approx(0.2)
+    with pytest.raises(ValueError):
+        mission.harness_share("other", t)
+    assert mission.board(100.0, 0.07) == pytest.approx(93.0)
+
+
+def test_battery_numbers_by_hand():
+    b = mission.battery(1800.0, battery_Wh=10.0)
+    assert b["battery_J"] == pytest.approx(2000.0) and b["battery_Wh"] == pytest.approx(2000.0 / 3600.0)
+    assert b["usable_Wh"] == pytest.approx(8.0)
+    assert b["fraction_of_usable"] == pytest.approx(2000.0 / 3600.0 / 8.0)
+    assert b["missions_per_charge"] == pytest.approx(14.4)
+    assert b["assumptions"] == ["assumption: DC-DC efficiency 0.90", "assumption: usable capacity 80 %"]
+    c = mission.battery(1800.0, mAh=2000, volts=3.7, conv_eff=1.0, usable=1.0)        # 7.4 Wh
+    assert c["usable_Wh"] == pytest.approx(7.4) and c["battery_J"] == pytest.approx(1800.0)
+    assert c["missions_per_charge"] == pytest.approx(7.4 * 3600 / 1800)
+
+
+@pytest.mark.parametrize("kw", [{}, {"battery_Wh": 10.0, "mAh": 2000, "volts": 3.7}, {"mAh": 2000}, {"volts": 3.7}])
+def test_battery_capacity_forms(kw):
+    with pytest.raises(ValueError):
+        mission.battery(100.0, **kw)
+
+
+# ------------------------------------------------------------------ load-phase model
+
+def _synthetic_rows(n_models=12, seed=0, noise=0.03):
+    rng = np.random.default_rng(seed)
+    rows = []
+    for i in range(n_models):
+        base = f"yolo{i}" if i % 2 else f"net{i}"
+        params = float(10 ** rng.uniform(6.3, 7.8))
+        for mhz in (1500, 2400):
+            lw = math.log(params * 4)
+            ultra = float(base.startswith("yolo"))
+            for r in range(2):
+                e = math.exp(-6.0 + 0.9 * lw - 0.3 * ultra - 0.4 * mhz / 1000 + rng.normal(0, noise))
+                t = math.exp(-9.0 + 0.8 * lw - 0.2 * mhz / 1000 + rng.normal(0, noise))
+                rows.append({"cell_id": f"{base}_{mhz}_{r}", "base_model": base, "imgsz": 640, "precision": "fp32",
+                             "cpu_mhz": mhz, "params": params, "E_load_J": e, "t_load_s": t})
+    return pd.DataFrame(rows)
+
+
+def test_load_model_monotone_in_weight_bytes_and_ordered_band():
+    rows = _synthetic_rows()
+    m = LoadModel.fit(rows)
+    prev = 0.0
+    for params in (2e6, 5e6, 2e7, 8e7):
+        p = m.predict("net0", 640, "fp32", 2400, params=params)
+        assert p.lo_J <= p.E_J <= p.hi_J and p.t_s > 0
+        assert p.E_J > prev
+        prev = p.E_J
+    assert m.q["E"] > 0 and np.isfinite(m.q["t"])
+    assert m.predict("net0", 640, "int8", 2400, params=2e7).E_J < m.predict("net0", 640, "fp32", 2400, params=2e7).E_J
+    assert m.predict("net0", 640, "fp32", "ondemand", params=2e7).E_J == m.predict("net0", 640, "fp32", 2400, params=2e7).E_J
+    seen = rows.iloc[0]
+    assert m.predict(seen["base_model"], 640, "fp32", 1500).E_J > 0              # parameter count from the fit
+    with pytest.raises(KeyError):
+        m.predict("unseen", 640, "fp32", 1500)
+
+
+def test_load_model_lomo_is_held_out_and_accurate_on_synthetic_data():
+    rows = _synthetic_rows()
+    out = LoadModel.lomo(rows)
+    assert len(out) == len(rows) and set(["E_pred_J", "lo_J", "hi_J", "t_pred_s"]) <= set(out.columns)
+    assert (out["lo_J"] <= out["E_pred_J"]).all() and (out["E_pred_J"] <= out["hi_J"]).all()
+    ape = (out["E_pred_J"] / out["E_load_J"] - 1).abs()
+    assert ape.median() < 0.1
+    assert ((out["E_load_J"] >= out["lo_J"]) & (out["E_load_J"] <= out["hi_J"])).mean() > 0.8
+
+
+def test_load_model_few_models_has_no_band():
+    m = LoadModel.fit(_synthetic_rows(n_models=2))
+    assert math.isnan(m.q["E"])
+
+
+# ------------------------------------------------------------------ truth from the trace
+
+def _write_trace(cell, labels, p=5.0, dt=0.001):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    cell.mkdir(parents=True, exist_ok=True)
+    ph = [x for lab, n in labels for x in [lab] * n]
+    t = np.arange(len(ph)) * dt
+    pq.write_table(pa.table({"t_s": t, "P_W": np.full(len(ph), p), "phase": pa.array(ph, type=pa.string())}),
+                   cell / "power_trace.parquet")
+
+
+def test_cell_phase_energy_and_truth_from_a_synthetic_trace(tmp_path):
+    cell = tmp_path / "c"
+    _write_trace(cell, [("sync:start", 100), ("idle", 1000), ("load_weights", 2000), ("forward", 3000), (None, 50),
+                        ("", 10), ("perf_start", 500), ("sync:end", 100)])
+    pe = mission.cell_phase_energy(cell).set_index("phase")
+    assert pe.loc["idle", "E_J"] == pytest.approx(5.0) and pe.loc["idle", "dur_s"] == pytest.approx(1.0)
+    assert pe.loc["forward", "E_J"] == pytest.approx(15.0)
+    assert None not in pe.index and "nan" not in pe.index
+    assert mission.mission_truth_J(cell) == pytest.approx(5.0 + 10.0 + 15.0 + 2.5)        # no sync, NaN or empty label
+
+
+# ------------------------------------------------------------------ real data
+
+@pytest.fixture
+def real_missions(real_data):
+    if not (settings.HERE / "reports" / "qc_cells.csv").is_file() or not r4.TABLE.is_file():
+        pytest.skip("reports/qc_cells.csv or the R4 table absent")
+    try:
+        mission.auto_preds("r4")
+    except FileNotFoundError:
+        pytest.skip("no current mode-a-r4 S-LOMO runs")
+
+
+def test_real_truth_is_positive_and_below_the_whole_trace(real_data):
+    import data
+    cat = data.catalogue()
+    cells = r4.deploy_cells(cat)
+    if cells.empty:
+        pytest.skip("no R4 cells")
+    path = cells["path"].iloc[0]
+    truth = mission.mission_truth_J(path)
+    tr = data.read_trace(path, ["t_s", "P_W"])
+    whole = float(tr["P_W"].sum() * np.median(np.diff(tr["t_s"])))
+    assert 0 < truth < whole
+    assert mission.cell_phase_energy(path)["E_J"].sum() == pytest.approx(whole, rel=0.02)
+
+
+def test_real_mission_validate_covers_the_r4_cells(real_missions, tmp_path):
+    v, s = mission.mission_validate("r4", out_dir=tmp_path)
+    assert len(v) >= 150 and int(s["n"].iloc[0]) == len(v)
+    assert (tmp_path / "mission_validate.csv").is_file() and (tmp_path / "mission_validate_summary.csv").is_file()
+    assert {"cell_id", "truth_J", "pred_J", "lo_J", "hi_J", "ape", "inside", "naive_J", "naive_ape", "unmodelled_J",
+            "truth_share_load", "truth_share_infer", "truth_share_idle"} <= set(v.columns)
+    assert (v["lo_J"] <= v["pred_J"]).all() and (v["pred_J"] <= v["hi_J"]).all()
+    assert s["mdape"].iloc[0] < s["naive_mdape"].iloc[0]                       # composing beats n_images * e

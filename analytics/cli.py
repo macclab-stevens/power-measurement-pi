@@ -241,6 +241,23 @@ def cmd_deploy_validate(args) -> int:
     return 0
 
 
+def cmd_mission_validate(args) -> int:
+    import mission
+    try:
+        v, s = mission.mission_validate(source=args.source)
+    except FileNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"{len(v)} cells replayed as missions ({args.source} held-out S-LOMO AUTO predictions) -> "
+          f"{mission.OUT / 'mission_validate.csv'}")
+    r = s.iloc[0]
+    print(f"n {int(r['n'])} (skipped {int(r['skipped'])}); MdAPE {100 * r['mdape']:.2f} %, MaxAPE {100 * r['maxape']:.2f} %, "
+          f"model-balanced MdAPE {100 * r['model_balanced_mdape']:.2f} %, 90 % band coverage {100 * r['coverage90']:.1f} %")
+    print(f"naive (n_images * e only) MdAPE {100 * r['naive_mdape']:.2f} %, model-balanced "
+          f"{100 * r['naive_model_balanced_mdape']:.2f} %")
+    return 0
+
+
 def cmd_mode_l(args) -> int:
     import data
     import derive
@@ -377,6 +394,11 @@ def add_seed_arg(p) -> None:
     p.add_argument("--seed", type=int, help="prefer the Mode A runs with this seed (default: the config.toml seed)")
 
 
+def add_mission_args(p) -> None:
+    p.add_argument("--source", choices=["r4", "r5"], default="r4",
+                   help="whose held-out S-LOMO AUTO predictions to replay: R4 (default) or R5 (needs the R5 Mode A runs)")
+
+
 def add_mode_a_args(p) -> None:
     p.add_argument("--label", choices=["monsoon", "board"], default="monsoon",
                    help="target the Monsoon's measured energy and power (default) or the board's, i.e. minus the "
@@ -411,6 +433,9 @@ COMMANDS = {
     "deploy-validate": ("validate the deployment calculator on serve, ondemand, fan and soak cells using the "
                         "latest S-LOMO Mode A runs (the --seed one if present) -> reports/deploy_validation.csv",
                         cmd_deploy_validate, add_seed_arg),
+    "mission-validate": ("replay every R4 hooks-off cell as a mission (idle, load, inference, serve) with the mission "
+                         "composer and held-out predictions -> reports/r5/mission_validate{,_summary}.csv",
+                         cmd_mission_validate, add_mission_args),
     "windows": ("build derived/windows_r2.parquet (100 ms counter windows) and derived/pmic_windows_r2.parquet "
                 "(5 s PMIC windows); print drop, guard and memory figures", cmd_windows, add_derive_args),
     "mode-l": ("Mode L ladder (leave one YOLO model out), PMIC-only check and probe mode -> "
