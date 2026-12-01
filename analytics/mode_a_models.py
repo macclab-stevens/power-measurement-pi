@@ -403,10 +403,12 @@ class M4Physics:
 # R4: architecture families (a base model not listed is its own family)
 FAMILY: dict[str, str] = {
     **{m: "yolo" for m in ("yolov8n", "yolov8s", "yolov8m", "yolo11n", "yolo11s", "yolo11m", "yolo12n", "yolo12s", "yolo12m")},
-    **{m: "mobile" for m in ("mbv3", "mbv3l", "mbv2", "shufv2", "effb0", "effb1", "effb2")},   # inverted-residual / depthwise CNNs
+    **{m: "mobile" for m in ("mbv3", "mbv3l", "mbv2", "shufv2", "effb0", "effb1", "effb2",   # inverted-residual / depthwise CNNs
+                             "shufv2x05", "shufv2x15", "mnasnet10")},                          # R5: v5 and lockbox 4
+    **{m: "regnet" for m in ("regnetx400", "regnety800")},
     **{m: "resnet" for m in ("resnet18", "resnet34", "resnet50")},
     **{m: "convnext" for m in ("convnextt", "convnexts")},
-    **{m: "vit" for m in ("vitb16", "vitb32")},
+    **{m: "vit" for m in ("vitb16", "vitb32", "vitl32")},
     **{m: "swin" for m in ("swint", "swins")},
     "maxvitt": "maxvit",
 }
