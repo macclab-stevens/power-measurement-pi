@@ -200,3 +200,34 @@ under-voltage bits were current in any cell (all non-zero words are the 0x50000 
   - **Lockbox 3,** pre-registered in `host/matrix_v4.py`: mobilenet_v2 2400, shufflenet_v2_x1_0 2000, resnet50 1500,
     efficientnet_b2 2400, vit_b_32 2000 and convnext_small 2400 MHz, hooks off, 3 repeats each. It is measured only after
     the R4 predictions are frozen and tagged.
+- **2026-12-01, R5 (mission energy)** (`docs/review/2026-12-01-r5-plan.md`, `r5.py`, `mission.py`, `reports/r5/`).
+  Exploratory until lockbox 4 and the mission holdout are scored.
+  - **Table.** The R4 rule plus lockbox 3 (scored once with the frozen R4 models, now training data) and, once collected,
+    the v5 `train` part. Holdouts: `lockbox` (hooks-on), `lockbox4` and `mission`.
+  - **Label contract.** The Monsoon label is primary for Mode A and for every quoted number. The board label
+    (`energy_board_mJ`, Monsoon minus R_rig·∫I²dt) is the planning view for batteries. The harness loss (median 7.0 % of
+    power on nov2026) is a one-signed bias, Monsoon ≥ board. It is reported as a separate number and never folded into
+    an interval as a ± term. The leads are not rewired before R5 ships.
+  - **Mission composer** (`mission.py`). A mission is an ordered list of phases: `idle`, `load` (model load plus the
+    cold first call) and `infer` (n images, optional closed-loop gap). Infer phases use `deploy.predict`. Load phases use
+    a log-linear model of the load energy on weight bytes, framework and clock, fitted on the cells' `load_weights` and
+    `first:forward` phases. Idle uses the idle table. The torchvision models are built with random weights, so their
+    measured load is initialisation compute, not a file read; a deployment that reads weights from storage may differ.
+  - **Mission interval.** One model's per-image error is shared by all of its images in a mission. Within a (model, imgsz)
+    the lower and upper deltas of its phases add (the band scales with N). Different models and the idle group combine
+    in quadrature. Images are never treated as independent draws.
+  - **Battery view.** Battery energy = board energy ÷ DC-DC efficiency (assumed 0.90) and capacity × usable fraction
+    (assumed 0.80); both are inputs and are printed as assumptions.
+  - **Mission validation without new cells.** `cli.py mission-validate` replays every R4 hooks-off cell as a mission
+    (idle, load, warm-up and forward frames, serve requests with 200 ms gaps), with held-out S-LOMO per-image
+    predictions, a leave-one-model-out load model and a leave-one-cell-out idle power. Sync-pulse phases are excluded.
+  - **Lockbox 4,** pre-registered in `host/matrix_v5.py`, 3 repeats each, hooks off: shufflenet_v2_x1_5 2000,
+    regnet_y_800mf 1500, vit_l_32 2400 (seen families once v5 `train` holds shufflenet_v2_x0_5, regnet_x_400mf and the
+    lockbox-3 models) and densenet121 2400, googlenet 2000, squeezenet1_1 1500 (families absent from training).
+  - **Mission holdout,** pre-registered in `host/missions/`, 3 repeats each, 2400 MHz, fan full, models in training:
+    P1 duty-cycled yolo11n (60 s idle, load, 10 × {20 images, 10 s idle}, 30 s idle); P2 mobilenet_v3_small serving
+    300 images with 0.5 s gaps; P3 resnet50 then efficientnet_b0 (load, 50 images each), then 60 s idle.
+  - **Order.** v5 `train` is collected and R5 is chosen first. Then the lockbox-4 and mission predictions are frozen,
+    committed and tagged `r5-frozen`, and only then are those cells measured. They are scored once.
+  - **Headline numbers, stated now.** Lockbox 4: AUTO energy MdAPE and MaxAPE, separately for seen and unseen families,
+    and 90 % coverage. Missions: total-energy MdAPE and band coverage over the 9 mission cells. Gates: `docs/battery-ready.md`.
