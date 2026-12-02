@@ -146,7 +146,9 @@ batch.
   - It reads `r7-timing-1` files and skips refused files with a warning list.
   - The base model is `mission.short_model(model)`.
   - When several files share a key and a clock, the latest `started_utc` wins.
-  - `TimingRecord` holds the latency ms per image (median), the clock (requested; if unpinned, `arm_mhz_max` rounded
+  - `TimingRecord` holds the latency ms per image (**mean**, not median: the R6 table's `latency_ms` is the mean of
+    the trace's per-frame durations, `analytics/derive.py:143`, and energy per image is a mean of per-frame energy, so
+    mean latency × mean power is the consistent product; keep the median too, for reports), the clock (requested; if unpinned, `arm_mhz_max` rounded
     to the nearest of 1500/2000/2400), the source path and the file's sha256.
 - **Power model.** Use the fitted M4Physics `mean_P_W` model in the R6 bundle: `lockbox5.load_bundle()` `ctx`; the
   AUTO_R6 entries hold an `ExtrapolationGuard` with a `.physics` M4Physics, plus `qcf_physics`. Read `lockbox5.py`
@@ -189,7 +191,9 @@ batch.
 **Requirements.**
 - **`calibrated-check --timing DIR [--timing DIR2] --out CSV`.**
   - For each timing record matching an R6 table configuration (base model, imgsz, clock, fp32, threads 4, batch 1):
-    ratio = timing median latency ÷ table `latency_ms`.
+    ratio = timing mean latency per image ÷ table `latency_ms` (both are means). Also report the median-based ratio
+    (timing median ÷ the median of the cells' run_meta `latency_ms_per_frame.median` ÷ batch) when cell run_meta is
+    reachable through the catalogue; skip it otherwise.
   - Summary: median |ratio − 1| and worst |ratio − 1|.
   - When two directories are given (for example day 1 and day 2): per configuration, the relative difference between
     the runs (the cross-session spread), with its median, p90 and max.
