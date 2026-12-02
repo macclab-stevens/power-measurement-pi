@@ -350,6 +350,28 @@ the Pi's op CSV, so M6OpSum can predict its latency blind.
 **Tests:** `tv:resnet18:32` gives top-level `aten::conv2d` rows, FLOPs > 0 on conv rows, bytes computed by hand for
 one conv row, and no child aten rows.
 
+### Task 7b: op-profile specs in the timing driver
+
+**Goal.** Collect the Phase 2 per-op profiles on the Pi with the same driver as the timing runs.
+
+**Files.** Modify `host/timing_runs.py` and `host/tests/test_timing_runs.py`.
+
+**Requirements.**
+- **New optional spec column `op_profile`** (an integer K; empty or 0 means none).
+  - When set, the remote command adds `--op-profile K --op-out /tmp/r7timing/<id>_ops.csv`.
+  - The driver then copies that CSV back to `DIR/<label>/<id>_ops.csv` beside the JSON.
+- **`specs-from-table --op-profile K`** fills the column for every spec.
+- **Resume:** a spec with `op_profile` set counts as done only when its JSON is not refused **and** has no
+  `op_profile_error` **and** its `_ops.csv` exists locally.
+- **Compatibility:** spec CSVs without the column still work.
+
+**Tests:**
+- command construction with and without op_profile;
+- the second scp;
+- the resume rule;
+- specs-from-table with the flag;
+- an old-format spec CSV.
+
 ### Task 8: `analytics/opdata.py` and the M6OpSum latency candidate
 
 **Goal.** Latency predicted as a sum of per-op costs learned from the Pi profiles (spec Part 2, Phase 2).
