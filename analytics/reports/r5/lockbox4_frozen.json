@@ -1,0 +1,491 @@
+{
+  "bundle": {
+    "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/bundle.pkl",
+    "sha256": "b69ae10b7984efe3dc97321a8c9d53b3182a4c48548b755fb5cdf12f05eb9fbf"
+  },
+  "code": {
+    "code_sha256": "a8e0c7630b1c965b8c809d5cc1cf1d860055003c93a1c21c9a82e31de4edb009",
+    "commit": "cd51fa0fdb9f1ba422d9fcd6c6c3cd40101c6a99",
+    "config_toml_sha256": "21284806746137e4932b18ddae07cb0fb3772a1c4de57fcc50768fa58aba4b55",
+    "dependency_files": {
+      "analytics/pyproject.toml": "10b2009b1c8e8fa75a2696b6914e73c25e0f1889e8a001bf24c3cb3713babe3a",
+      "analytics/uv.lock": "841412776913b1adaa1df7206de6e121284d07699be3765427f337aa7c891aa3"
+    },
+    "files": {
+      "analytics/cli.py": "eaff00ea0db3bba6d88b9cda1bf2f603d53aa5f0c2d410f1892c4d99b57c8f2b",
+      "analytics/cli_lockbox.py": "ab601271ee35b9815243846d5388c336a69ddf94eb6ebedd8eb61eec43fb03a2",
+      "analytics/cli_report.py": "5b66f03e57ccc191ca759e99f29978080af5e54eb2934161b28f43bac14025d2",
+      "analytics/data.py": "e50ba2bf655cf7e875d95015668d78b1f05aae91be948751d0ceb8628e445702",
+      "analytics/deploy.py": "b7356c203a52703ccc6cd4425c2a110a9e26959ee343412ef4ab97e32623d74d",
+      "analytics/derive.py": "2c05df8b360254af4544738fd26da3ebf86ce67a8a6dcf26a86b33cacf8a0cd9",
+      "analytics/eda.py": "f8a47c829229065d92c17435b33897d1cdca7598e6db14325f7cb8c4b2cabec9",
+      "analytics/eda_trace.py": "55c6c385a0e06b8e2cb677c2bd3aa41015943d72f488f0bd6785166d33c15927",
+      "analytics/eda_trace_write.py": "3830ba49a9cae576d70710948a09fb54823125c5ba678b6a6db11a72f3d5d50b",
+      "analytics/eda_write.py": "7e3bdcc0b0349ad852ea136941ce470203ec80e1c480d0f4cdffcc291585c5f6",
+      "analytics/evaluate.py": "60f3bbc0c1b92132c70bbe06a8808c855649f133d32df35a8234b9404fea2573",
+      "analytics/harness.py": "e7d6934e783e4f0b1fb7f401b2e72d4edeaec111713f760925b276d018bd7f74",
+      "analytics/lockbox.py": "12c2df1536d217a730ebf07dc1c5b22bba033896b9b723a9c72414a4ed07c92b",
+      "analytics/lockbox2.py": "06a833bd23afc29d42a066afd5f1dabe1b9e0a121b87bbd5a320b721eeff02c2",
+      "analytics/lockbox3.py": "6b407044d581a55c7b79783455e90ecc5708be58ff49129d7c950183fc543135",
+      "analytics/lockbox4.py": "cfe9fb4efe8c0391e5be84a5430f1a043e014e33672ed2365536ba4186f17baf",
+      "analytics/lockbox_checks.py": "e7be75167125b6677f22dccf36acbf49c63d7b083ba696557cd5fadd1899e3ec",
+      "analytics/lockbox_posthoc.py": "15ba2cce7531a9a95c9a0ecad38d47f4e0055b98fa75653354823ccdaeaa9732",
+      "analytics/lockbox_score.py": "eeb19cedca11adc48912a4435e7eb6b2c08ad99c572244f5f4dbf61aa848c94a",
+      "analytics/mission.py": "027337f82f298350dfda771c24b082bbd382d1a7102ae16f99b4550f9d667b4e",
+      "analytics/mode_a.py": "5bad158cc346690747abdfdb2214f2c1bde7b12c7d7a84feb4c5acd2797fd191",
+      "analytics/mode_a_extras.py": "bc12d8d82f6806b8ef20ee1bf99abf1a16c087328e7dd48ae37f62da571ea508",
+      "analytics/mode_a_models.py": "5f395a1797c4353657ded67ff81c5f7035903e972ffeb59e2c2944f01159e416",
+      "analytics/mode_a_r2_report.py": "25ff54d4e43b269960941c422d8d38199d13475a57b7d1620b7a8bd45b4038df",
+      "analytics/mode_l.py": "e557d6c149948946034b31abe0d809c4ba8304eff2766fe6bcc2d9fc1cec9260",
+      "analytics/mode_l_models.py": "d8fbca7f0e7b588b997082eb7a322f1079dc71bb94f24eebe02fba97e45787a1",
+      "analytics/mode_l_r2_report.py": "f9629cd434792d2f73f91e48d4172c27d75f75f17549fc07f17a89acdaabbcb6",
+      "analytics/mode_l_r3_report.py": "71b3d22086a3d3e25803ce1a98d4ddb848699d5ee1a14d6f782936f37e7aba78",
+      "analytics/plotstyle.py": "c5e6427bf250147785d2bcd986d0c9daf75180ca0075996ef8b0c75ddc16834a",
+      "analytics/power_table.py": "a0207cbae0a3b60779c46a063587b7f913c9b6cfb20a9263f9d900c9836da03f",
+      "analytics/qc.py": "247f6a1a30b8941e47d13a64988c4e1f610c32cea96bd9007f64f3d7f5b938ea",
+      "analytics/r4.py": "1d7f8b00d9c845159dedfb7eec9db0b4eb76cb23e516f2121eed3721a0c5b0db",
+      "analytics/r5.py": "f8881b972357a0eb87a7b3279a180a8f846111609ab52ed13f3109c7b9dd4214",
+      "analytics/report.py": "3420e6f612f3c814b5e23ec97bd8881a7ded1096d50e237f0ff321b5836bdda4",
+      "analytics/report_cards.py": "c8f9c35710ada3addce3a6f8e1b9dc53dea124628c8fac4541b5fbf5f085acf3",
+      "analytics/report_figs.py": "4c2ae3100210fb107483724e849bac3a0b59b48cc38c65612efdd15594ea9667",
+      "analytics/report_frozen.py": "1a327daeed58139603bf741a413cd07553028c56c2a7307ae90b9eaffecb411f",
+      "analytics/report_inputs.py": "8d7d0833293b764b7538c858435a0cce56f37dfa6d35bd5426d967c1b90f40ca",
+      "analytics/report_l.py": "679dcc0599ca50be454c65bce5208b03ea350db072bc13230649d543eca1d611",
+      "analytics/report_tables.py": "d90f73bb581e75fcbd05a4012483c2efa2c6b046450ac9a626eda4751e909863",
+      "analytics/report_tables_l.py": "43fd3a22c3f25f3e4f9b57fa2f8c1ac8de5251f3d258cc6cc16bebd25ba320ad",
+      "analytics/runlog.py": "f2f12bdcfb488950dbeea83bb90194e7a48e46ed23c29994f04312b032223c18",
+      "analytics/settings.py": "72a351e29b42c2d66b0156e1e078b53858da650a771f5572159dcb9d4b4c492c",
+      "analytics/splits.py": "e7ef122a4b4ee81320c192042a62e12b1da5e9fffd2f300403b8578b109ad2c5",
+      "analytics/static.py": "5dd8fcb0d7ef9ac6facc27c7e81817082455f3d266556b34fbf45c5a57b7369b",
+      "analytics/tables.py": "ad7b03205139761859267dc68c42355c0572ea902aeff3c573f9d87c6a3912c3",
+      "analytics/timefix.py": "e7eb111d32db8463b80c7c149bd44f39e160fcde74ab71cf50dce19fe98fc17e",
+      "analytics/windows.py": "738a704e068d77dd84866860ad4fee0d7a04e2519ca70122da79a4f743a0255e"
+    }
+  },
+  "configs": [
+    "shufv2x15:224@2000",
+    "regnety800:224@1500",
+    "vitl32:224@2400",
+    "densenet121:224@2400",
+    "googlenet:224@2000",
+    "squeezenet11:224@1500"
+  ],
+  "fixed": {
+    "batch": 1,
+    "layer_hooks": "off",
+    "precision": "fp32",
+    "threads": 4
+  },
+  "frozen_at_ns": 1796182065577023191,
+  "interval": "base-model conformal (lo90, hi90); R3-style fold quantiles kept as lo90_r3, hi90_r3",
+  "load_model": {
+    "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/load_model.pkl",
+    "sha256": "67a648c5391c5dc5b3abf0b13740ff1d9956634c56609398d3c5f2318c31d16f"
+  },
+  "mission_fixed": {
+    "cpu_mhz": 2400,
+    "fan_mode": "full",
+    "rig": "nov2026"
+  },
+  "mission_predictions_csv": "mission_predictions.csv",
+  "mission_predictions_sha256": "18ca6ae8c88534b08dc443957f40c1fbb97dbb8cc7528965c48d1fdf56e7aec7",
+  "missions": {
+    "P1": {
+      "path": "host/missions/P1.json",
+      "sha256": "a0f95cbc22d97b02f47ce9d229695d581d81cf83fab67a87ef8c22b136cb6e7b"
+    },
+    "P2": {
+      "path": "host/missions/P2.json",
+      "sha256": "9ae5f44bab817b6834767455c39cb267da37afda519a647d00b470897af21505"
+    },
+    "P3": {
+      "path": "host/missions/P3.json",
+      "sha256": "0da1a2ef98011a0e82d71a84a4b708d696a44384a9a516e15514e24ebc8909d6"
+    }
+  },
+  "mode_a": {
+    "energy_mJ/AUTO": {
+      "chosen": "M1Ridge",
+      "params": {
+        "alpha": 0.1
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_energy_mJ_AUTO.pkl",
+      "qcf": 0.20737695488256502,
+      "score": 0.08746614834135714,
+      "sha256": "2c60665f06dadd877e686934abfe14458ef3349ded1a10e0b07fc433c846232d"
+    },
+    "energy_mJ/B0Median": {
+      "chosen": "B0Median",
+      "params": {},
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_energy_mJ_B0Median.pkl",
+      "qcf": 2.335955274308369,
+      "score": 1.0556296082137355,
+      "sha256": "d1b1977c0cce5a4ec6476c832fb5b4ac517e0454ef077385eb1e6cb1c4ca3b47"
+    },
+    "energy_mJ/B1MacsProportional": {
+      "chosen": "B1MacsProportional",
+      "params": {},
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_energy_mJ_B1MacsProportional.pkl",
+      "qcf": 1.1644392480834194,
+      "score": 0.6182801194786756,
+      "sha256": "2757ced1b48b876a2bd7533321a484b693cb599fbac2faca8bd0b5597aa71030"
+    },
+    "energy_mJ/B2NearestModel": {
+      "chosen": "B2NearestModel",
+      "params": {},
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_energy_mJ_B2NearestModel.pkl",
+      "qcf": 0.6276979655574753,
+      "score": 0.28227254368778437,
+      "sha256": "9aaf28637ae6dfb69ec87ae82db9144974ff448b38765d18f96a4365a3c84529"
+    },
+    "energy_mJ/B3LogLinear": {
+      "chosen": "B3LogLinear",
+      "params": {},
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_energy_mJ_B3LogLinear.pkl",
+      "qcf": 0.6422890243099335,
+      "score": 0.2695892788475789,
+      "sha256": "7151d9ddd113ae251da88d59cdf1341e60b6907061e6ac9d6586553cac805c94"
+    },
+    "energy_mJ/M1Ridge": {
+      "chosen": "M1Ridge",
+      "params": {
+        "alpha": 0.1
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_energy_mJ_M1Ridge.pkl",
+      "qcf": 0.20737695488256502,
+      "score": 0.08746614834135714,
+      "sha256": "2c60665f06dadd877e686934abfe14458ef3349ded1a10e0b07fc433c846232d"
+    },
+    "energy_mJ/M2Trees": {
+      "chosen": "M2Trees",
+      "params": {
+        "learning_rate": 0.05,
+        "max_depth": 3,
+        "max_iter": 300,
+        "min_samples_leaf": 3
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_energy_mJ_M2Trees.pkl",
+      "qcf": 0.40016214904816483,
+      "score": 0.15099240555775365,
+      "sha256": "0bf4d39fb9b3ac9245c42ff850f40cbaeb8e2c7130486322048163af9d414599"
+    },
+    "energy_mJ/M3Factored": {
+      "chosen": "M3Factored",
+      "params": {
+        "latency": {
+          "name": "M1Ridge",
+          "params": {
+            "alpha": 1.0
+          }
+        },
+        "power": {
+          "name": "M2Trees",
+          "params": {
+            "learning_rate": 0.1,
+            "max_depth": 2,
+            "max_iter": 300,
+            "min_samples_leaf": 3
+          }
+        }
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_energy_mJ_M3Factored.pkl",
+      "qcf": 0.17386763000759586,
+      "score": 0.09656244454255658,
+      "sha256": "da631edb962604e306fc7ccb91a7cbd42c9059d699dfa732750eb9d66c7c9f83"
+    },
+    "energy_mJ/M4Physics": {
+      "chosen": "M4Physics",
+      "params": {
+        "latency": {
+          "beta": 0.5
+        },
+        "power": {
+          "alpha": 0.01
+        }
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_energy_mJ_M4Physics.pkl",
+      "qcf": 0.2706222668712801,
+      "score": 0.11380853767896446,
+      "sha256": "f0a4ea73671cc4a973970834cae422eaadc8f17e4f9f2f0dba8a8f7ba82128f6"
+    },
+    "energy_mJ/M5Pooled": {
+      "chosen": "M5Pooled",
+      "params": {
+        "latency": {
+          "beta": 0.5,
+          "lam": 4.0
+        },
+        "power": {
+          "alpha": 0.01,
+          "lam": 4.0
+        }
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_energy_mJ_M5Pooled.pkl",
+      "qcf": 0.24908912104975567,
+      "score": 0.113293355689611,
+      "sha256": "a94bfbca122d11c33daa0d359ee9f1aa6a7c6e5a98855f93a110f8d00c80f629"
+    },
+    "latency_ms/AUTO": {
+      "chosen": "M1Ridge",
+      "params": {
+        "alpha": 1.0
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_latency_ms_AUTO.pkl",
+      "qcf": 0.24539475261519517,
+      "score": 0.09780951669498181,
+      "sha256": "739e2699f8b3dc65bcad5d47d7ea6945b080077613be112fa723dd725a27af47"
+    },
+    "latency_ms/B0Median": {
+      "chosen": "B0Median",
+      "params": {},
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_latency_ms_B0Median.pkl",
+      "qcf": 2.211662099648077,
+      "score": 1.0078784125254145,
+      "sha256": "c95bb469007d56027df1eb977629dab231ed1dff32567d560cdfad202d470d8f"
+    },
+    "latency_ms/B1MacsProportional": {
+      "chosen": "B1MacsProportional",
+      "params": {},
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_latency_ms_B1MacsProportional.pkl",
+      "qcf": 1.197281172156352,
+      "score": 0.68007027706187,
+      "sha256": "514cbdce4ade144c44d94a2fb950fc6cab2adbc6b0fbad826c16c1a9ce5b35fc"
+    },
+    "latency_ms/B2NearestModel": {
+      "chosen": "B2NearestModel",
+      "params": {},
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_latency_ms_B2NearestModel.pkl",
+      "qcf": 0.7343984393700391,
+      "score": 0.31130963466513195,
+      "sha256": "60ed28a8fa287178816f594c15c4c253b929ce5d91912ee683035a64a8dc90af"
+    },
+    "latency_ms/B3LogLinear": {
+      "chosen": "B3LogLinear",
+      "params": {},
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_latency_ms_B3LogLinear.pkl",
+      "qcf": 0.6824251993776871,
+      "score": 0.28131136763563613,
+      "sha256": "151274f6ea84d426844ef488bb1a2a427d9f0583e28c8a38c816764355b87bf5"
+    },
+    "latency_ms/M1Ridge": {
+      "chosen": "M1Ridge",
+      "params": {
+        "alpha": 1.0
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_latency_ms_M1Ridge.pkl",
+      "qcf": 0.24539475261519517,
+      "score": 0.09780951669498181,
+      "sha256": "739e2699f8b3dc65bcad5d47d7ea6945b080077613be112fa723dd725a27af47"
+    },
+    "latency_ms/M2Trees": {
+      "chosen": "M2Trees",
+      "params": {
+        "learning_rate": 0.1,
+        "max_depth": 2,
+        "max_iter": 300,
+        "min_samples_leaf": 3
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_latency_ms_M2Trees.pkl",
+      "qcf": 0.4966525920932754,
+      "score": 0.16423135501187602,
+      "sha256": "0d8ffad9dd679c159ca6cb0be2c385ad32f1d1bf382b5abce88178396966f296"
+    },
+    "latency_ms/M4Physics": {
+      "chosen": "M4Physics",
+      "params": {
+        "beta": 0.5
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_latency_ms_M4Physics.pkl",
+      "qcf": 0.2921517057427536,
+      "score": 0.1280489631617045,
+      "sha256": "cc023d8731eca7708fbf4a8970c2d383d0d63338da80f003a0b7594f8c914ac2"
+    },
+    "latency_ms/M5Pooled": {
+      "chosen": "M5Pooled",
+      "params": {
+        "beta": 0.5,
+        "lam": 4.0
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_latency_ms_M5Pooled.pkl",
+      "qcf": 0.3435403665481873,
+      "score": 0.12819287179582436,
+      "sha256": "fe0219d81cc9a0e4f9ea370b9a93f167f3d4e8dd5fe9db229b4ff9def4032aca"
+    },
+    "mean_P_W/AUTO": {
+      "chosen": "M4Physics",
+      "params": {
+        "alpha": 0.01
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_mean_P_W_AUTO.pkl",
+      "qcf": 0.06407297120253075,
+      "score": 0.023699888451354276,
+      "sha256": "d442e6cd414c3181d763d85b9e0cd0ea8d345ffc77f90358538b12372f5a71a7"
+    },
+    "mean_P_W/B0Median": {
+      "chosen": "B0Median",
+      "params": {},
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_mean_P_W_B0Median.pkl",
+      "qcf": 0.4446322953592863,
+      "score": 0.15348875451065774,
+      "sha256": "3671db2fc8c6ab1e081f89386d84271f2dcc2f2a9d9f7492b6e7f74728f40392"
+    },
+    "mean_P_W/B1MacsProportional": {
+      "chosen": "B1MacsProportional",
+      "params": {},
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_mean_P_W_B1MacsProportional.pkl",
+      "qcf": 0.15841588053968758,
+      "score": 0.06454982388132188,
+      "sha256": "774440256fb57f56807fb3ac4a1f7910528e3994304aa097746894c53db5c540"
+    },
+    "mean_P_W/B2NearestModel": {
+      "chosen": "B2NearestModel",
+      "params": {},
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_mean_P_W_B2NearestModel.pkl",
+      "qcf": 0.11369213135013156,
+      "score": 0.03437786161713738,
+      "sha256": "8ca7fcd40eb7369abe65e2bf986bc5dac1e535c2944b59a19415c9e43de4b8cb"
+    },
+    "mean_P_W/B3LogLinear": {
+      "chosen": "B3LogLinear",
+      "params": {},
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_mean_P_W_B3LogLinear.pkl",
+      "qcf": 0.08390543022709496,
+      "score": 0.03809598196733025,
+      "sha256": "09117c9c9a77440c5dc6d8f684cef4cea2de2899449d05fd83583a66e561f431"
+    },
+    "mean_P_W/M1Ridge": {
+      "chosen": "M1Ridge",
+      "params": {
+        "alpha": 0.01
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_mean_P_W_M1Ridge.pkl",
+      "qcf": 0.10354626167436143,
+      "score": 0.030925577142942827,
+      "sha256": "b620864c7d66997171b11fea1da5bc29569820e43f52f7ea06cd0d275a98e3ab"
+    },
+    "mean_P_W/M2Trees": {
+      "chosen": "M2Trees",
+      "params": {
+        "learning_rate": 0.1,
+        "max_depth": 2,
+        "max_iter": 300,
+        "min_samples_leaf": 3
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_mean_P_W_M2Trees.pkl",
+      "qcf": 0.0770174072260068,
+      "score": 0.025424584793021763,
+      "sha256": "7f97a1c1ad0254c6a7c4ade7d0a8f1ae1193d418d78e5366326191379c70241b"
+    },
+    "mean_P_W/M4Physics": {
+      "chosen": "M4Physics",
+      "params": {
+        "alpha": 0.01
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_mean_P_W_M4Physics.pkl",
+      "qcf": 0.06407297120253075,
+      "score": 0.023699888451354276,
+      "sha256": "d442e6cd414c3181d763d85b9e0cd0ea8d345ffc77f90358538b12372f5a71a7"
+    },
+    "mean_P_W/M5Pooled": {
+      "chosen": "M5Pooled",
+      "params": {
+        "alpha": 0.01,
+        "lam": 4.0
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/mode_a_mean_P_W_M5Pooled.pkl",
+      "qcf": 0.07146602284806125,
+      "score": 0.02382676426296921,
+      "sha256": "10f1f383504c3d8163232f4fe256bf6e776496200f002df4fa6ae78989164ef2"
+    }
+  },
+  "predictions_csv": "lockbox4_predictions.csv",
+  "predictions_sha256": "2b27c1603cf1054ca6738aff9dec3ba94f43da909755afffeab4d90c20b7b176",
+  "regime": "new-model",
+  "seed": 20261122,
+  "seen_family": {
+    "densenet121": false,
+    "googlenet": false,
+    "regnety800": true,
+    "shufv2x15": true,
+    "squeezenet11": false,
+    "vitl32": true
+  },
+  "seen_model": {
+    "energy_mJ/AUTO": {
+      "chosen": "M1Ridge",
+      "params": {
+        "alpha": 0.01
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/seen_energy_mJ_AUTO.pkl",
+      "qcf": 0.3225399163791156,
+      "score": 0.034548464331283044,
+      "sha256": "da6e7ed0e7204df27df05fb8161f11e0451d8f2f4319b94fa8c478c18558275d"
+    },
+    "latency_ms/AUTO": {
+      "chosen": "M1Ridge",
+      "params": {
+        "alpha": 0.01
+      },
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox4_r5/seen_latency_ms_AUTO.pkl",
+      "qcf": 0.30118242865862577,
+      "score": 0.04537496751250293,
+      "sha256": "53dc24e168b8463ff5660de25218d8188b550561d0ea2b8f88e025919cfb2b14"
+    }
+  },
+  "seen_regime": "seen-model",
+  "similar_to": {
+    "densenet121": "none (new family)",
+    "googlenet": "none (new family)",
+    "regnety800": "regnetx400",
+    "shufv2x15": "shufv2 / shufv2x05",
+    "squeezenet11": "none (new family)",
+    "vitl32": "vitb16 / vitb32"
+  },
+  "static_csv_sha256": {
+    "densenet121:224": "700f31849bdd50235dcf5f1e1d9d15c1e44f39bc86a1eeba4fbd8146d15b3323",
+    "googlenet:224": "d617f30f9d09ecc00441713c2abe238a709c5d03ba17d3b98477705da829cc38",
+    "regnety800:224": "702219b1897e063cb935f2e94e8be6b5cb027662a35a1697832139a4cf7b7ccb",
+    "shufv2x15:224": "49e84d00a5b901d992b4763a95bfb2dae80f9df8496ef315d0ae0ad0c01c3f0c",
+    "squeezenet11:224": "e50aad0e73dca5d78bf768308c322ca3a37f2cdbf0329404d0c7a06944247cef",
+    "vitl32:224": "32c8bbaefa6cb47c6bef253fe67dceb0e4d2fd2b99425941baa37bf046bde3bd"
+  },
+  "static_flops_sha256": "3c1b529afc6cfaf81e531bca77967892480458d570505f7386b6712f3ffd1fc5",
+  "threshold": 3.059802391101897,
+  "training": {
+    "base_models": [
+      "convnexts",
+      "convnextt",
+      "effb0",
+      "effb1",
+      "effb2",
+      "maxvitt",
+      "mbv2",
+      "mbv3",
+      "mbv3l",
+      "mnasnet10",
+      "regnetx400",
+      "resnet18",
+      "resnet34",
+      "resnet50",
+      "shufv2",
+      "shufv2x05",
+      "swins",
+      "swint",
+      "vitb16",
+      "vitb32",
+      "yolo11m",
+      "yolo11n",
+      "yolo11s",
+      "yolo12m",
+      "yolo12n",
+      "yolo12s",
+      "yolov8m",
+      "yolov8n",
+      "yolov8s"
+    ],
+    "n_configs": 98,
+    "table": "reports/r5/mode_a_configs_r5.csv",
+    "table_file_sha256": "25cbdda2055c28a4fc67ee899af71d17de92414be2552d8b89aa61698c9e8e94",
+    "table_sha256": "25cbdda2055c28a4fc67ee899af71d17de92414be2552d8b89aa61698c9e8e94"
+  }
+}
