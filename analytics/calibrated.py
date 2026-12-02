@@ -63,6 +63,13 @@ def _nearest_clock(mhz: float) -> int:
     return min(CLOCKS, key=lambda c: abs(c - mhz))
 
 
+def record_clock(d: dict) -> int:
+    """Clock (MHz, nearest grid clock) of a parsed `r7-timing-1` record: the requested one, else the pinned arm_mhz_max
+    (shared with analytics/opdata.py so per-op profiles and timing records agree on the clock)."""
+    mhz = d.get("cpu_mhz_requested")
+    return _nearest_clock(float(d["arm_mhz_max"] if mhz is None else mhz))
+
+
 def _when(r: TimingRecord) -> dt.datetime:
     t = dt.datetime.fromisoformat(r.started_utc)
     return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
@@ -89,8 +96,7 @@ def _record(p: Path) -> TimingRecord:
     if d.get("refused"):
         raise ValueError(f"refused run ({d.get('refused_reason')})")
     lat = d["latency_ms_per_image"]
-    mhz = d.get("cpu_mhz_requested")
-    clock = _nearest_clock(float(d["arm_mhz_max"] if mhz is None else mhz))
+    clock = record_clock(d)
     t = float(lat["mean"])
     if not math.isfinite(t) or t <= 0:
         raise ValueError(f"latency mean {lat['mean']!r} is not positive")

@@ -1,0 +1,213 @@
+"""Per-op data (R7 Task 8a): op classes, analytic FLOPs/bytes from the real shape strings, normalization, loaders, the store."""
+import json
+import math
+
+import pandas as pd
+import pytest
+
+import opdata
+from opdata import op_class
+
+DW = "[[1, 192, 28, 28], [192, 1, 7, 7], [192], [], [], [], []]"
+CONV_C = "[null, null, null, [1, 1], [3, 3], [1, 1], 192]"
+F32 = '["float", "float", "float", "ScalarList", "ScalarList", "ScalarList", "Scalar"]'
+
+
+def test_op_class_conv_variants():
+    assert op_class("aten::conv2d", DW) == "conv_dw"
+    assert op_class("aten::conv2d", "[[1, 64, 56, 56], [128, 64, 1, 1], [], [], [], [], []]") == "conv_1x1"
+    assert op_class("aten::conv2d", "[[1, 3, 224, 224], [96, 3, 4, 4], [96], [], [], [], []]") == "conv_kxk"
+    # grouped but not depthwise (groups 2 of 8 channels): a plain kxk conv
+    assert op_class("aten::conv2d", [[1, 8, 9, 9], [8, 4, 3, 3]]) == "conv_kxk"
+    # a 1-channel input with groups 1 is not "depthwise"
+    assert op_class("aten::conv2d", [[1, 1, 9, 9], [4, 1, 3, 3]]) == "conv_kxk"
+    assert op_class("aten::conv2d", "") == "conv_kxk"          # shapes missing: the name alone decides
+
+
+@pytest.mark.parametrize("name,cls", [
+    ("aten::linear", "matmul"), ("aten::addmm", "matmul"), ("aten::matmul", "matmul"), ("aten::einsum", "matmul"),
+    ("aten::bmm", "matmul"), ("aten::scaled_dot_product_attention", "attention"),
+    ("aten::_native_multi_head_attention", "attention"), ("aten::batch_norm", "norm"), ("aten::layer_norm", "norm"),
+    ("aten::silu_", "act"), ("aten::relu", "act"), ("aten::hardswish_", "act"), ("aten::gelu", "act"),
+    ("aten::sigmoid", "act"), ("aten::adaptive_avg_pool2d", "pool"), ("aten::max_pool2d", "pool"),
+    ("aten::add_", "elementwise"), ("aten::mul", "elementwise"), ("aten::div", "elementwise"),
+    ("aten::cat", "memory"), ("aten::copy_", "memory"), ("aten::view", "memory"), ("aten::permute", "memory"),
+    ("aten::roll", "memory"), ("aten::chunk", "memory"), ("aten::pad", "memory"), ("aten::index", "memory"),
+    ("aten::upsample_nearest2d", "other"), ("aten::mean", "other"),
+])
+def test_op_class_names(name, cls):
+    assert op_class(name, "[]") == cls
+
+
+def test_parse_shapes_robust():
+    assert opdata.parse_json("") == []
+    assert opdata.parse_json(float("nan")) == []
+    assert opdata.parse_json("not json") == []
+    assert opdata.parse_json("[[1, 2], []]") == [[1, 2], []]
+
+
+def test_conv_flops_depthwise_and_strided():
+    f, b, c = opdata.op_features("aten::conv2d", DW, F32, CONV_C, 3.0)
+    assert f == 3 * 2 * 1 * 192 * 28 * 28 * 1 * 49 and c == 3.0
+    # stride 2, pad 0, k 4, C 3 -> 96, 224 -> 56
+    s = "[[1, 3, 224, 224], [96, 3, 4, 4], [96], [], [], [], []]"
+    f, b, _ = opdata.op_features("aten::conv2d", s, F32, "[null, null, null, [4, 4], [0, 0], [1, 1], 1]", 1.0)
+    assert f == 2 * 96 * 56 * 56 * 3 * 16
+    assert b == 4 * (3 * 224 * 224 + 96 * 3 * 16 + 96)
+
+
+def test_conv_flops_padding_forms_and_dilation():
+    s = "[[1, 8, 10, 10], [4, 8, 3, 3], [4], [], [], [], []]"
+    # padding as a single-element list, dilation 2: out = (10 + 2 - 2*2 - 1)/1 + 1 = 8
+    f, _, _ = opdata.op_features("aten::conv2d", s, F32, "[null, null, null, [1], [1], [2, 2], 1]", 1.0)
+    assert f == 2 * 4 * 8 * 8 * 8 * 9
+    # "same" padding keeps the spatial size at stride 1
+    f, _, _ = opdata.op_features("aten::conv2d", s, F32, '[null, null, null, [1, 1], "same", [1, 1], 1]', 1.0)
+    assert f == 2 * 4 * 10 * 10 * 8 * 9
+    # unrecoverable concrete inputs -> 0 FLOPs, not a crash
+    assert opdata.op_features("aten::conv2d", s, F32, "", 1.0)[0] == 0
+
+
+def test_matmul_family_flops():
+    ls = '["float", "float", "float"]'
+    assert opdata.op_features("aten::linear", "[[1, 1024], [1000, 1024], [1000]]", ls, "[null,null,null]", 1.0)[0] == 2 * 1024 * 1000
+    assert opdata.op_features("aten::linear", "[[1, 50, 64], [32, 64], [32]]", ls, "[null,null,null]", 2.0)[0] == 2 * 2 * 50 * 64 * 32
+    assert opdata.op_features("aten::addmm", "[[32], [50, 64], [64, 32]]", ls, "[null,null,null]", 1.0)[0] == 2 * 50 * 64 * 32
+    assert opdata.op_features("aten::mm", "[[5, 6], [6, 7]]", '["float","float"]', "[null,null]", 1.0)[0] == 2 * 5 * 6 * 7
+    assert opdata.op_features("aten::bmm", "[[3, 5, 6], [3, 6, 7]]", '["float","float"]', "[null,null]", 1.0)[0] == 2 * 3 * 5 * 6 * 7
+    # batched matmul, as in yolo's attention: [1,2,400,32] @ [1,2,32,400]
+    f, b, _ = opdata.op_features("aten::matmul", "[[1, 2, 400, 32], [1, 2, 32, 400]]", '["float","float"]', "[null,null]", 30.0)
+    assert f == 30 * 2 * 2 * 400 * 32 * 400 and b == 30 * 4 * (2 * 400 * 32) * 2
+    # a 3-D by 2-D matmul broadcasts the 2-D operand
+    assert opdata.op_features("aten::matmul", "[[4, 5, 6], [6, 7]]", '["float","float"]', "[null,null]", 1.0)[0] == 2 * 4 * 5 * 6 * 7
+    # a TensorList einsum has no shapes: 0 FLOPs, 0 bytes
+    assert opdata.op_features("aten::einsum", "[[], [], []]", '["Scalar","TensorList","Scalar"]', "[null,null,null]", 1.0)[:2] == (0, 0)
+
+
+def test_attention_flops():
+    s = "[[1, 8, 49, 32], [1, 8, 49, 32], [1, 8, 49, 32]]"
+    f, _, _ = opdata.op_features("aten::scaled_dot_product_attention", s, '["float","float","float"]', "[]", 2.0)
+    assert f == 2 * 2 * (1 * 8 * 49 * 49 * 32 + 1 * 8 * 49 * 49 * 32)
+    mha = ("[[1, 50, 1024], [1, 50, 1024], [1, 50, 1024], [], [], [3072, 1024], [3072], [1024, 1024], [1024], [], [], []]")
+    dt = '["float","float","float","Scalar","Scalar","float","float","float","float","Scalar","Scalar","Scalar"]'
+    f, _, _ = opdata.op_features("aten::_native_multi_head_attention", mha, dt, "[]", 1.0)
+    assert f == 2 * 50 * 1024 * 3072 + 4 * 50 * 50 * 1024 + 2 * 50 * 1024 * 1024
+
+
+def test_other_ops_zero_flops_bytes_counted_and_unknown_dtype_warns(recwarn):
+    f, b, c = opdata.op_features("aten::add_", "[[1, 4, 2, 2], [1, 4, 2, 2], []]", '["float","float","Scalar"]', "[null,null,1]", 2.0)
+    assert (f, b, c) == (0, 2 * 2 * 16 * 4, 2.0)
+    f, b, _ = opdata.op_features("aten::contiguous", "[[3, 4, 4], []]", '["unsigned char", "Scalar"]', "[null, 0]", 1.0)
+    assert b == 48
+    assert opdata.op_features("aten::mul", "[[2, 2], []]", '["c10::weird", "Scalar"]', "[null,null]", 1.0)[1] == 0
+    assert any("c10::weird" in str(w.message) for w in recwarn)
+    # a 0-dim tensor with a real dtype is one element
+    assert opdata.op_features("aten::sub", "[[]]", '["long int"]', "[null]", 1.0)[1] == 8
+
+
+def test_dtype_table_mirrors_op_graph():
+    src = (opdata.Path(__file__).resolve().parents[2] / "tools" / "op_graph.py").read_text()
+    for k, v in opdata.DTYPE_BYTES.items():
+        assert f'"{k}": {v}' in src
+
+
+def ops_frame(rows):
+    return pd.DataFrame(rows, columns=["name", "calls", "cpu_time_ms", "flops", "bytes"])
+
+
+def test_normalize_booking_and_dispatch():
+    ops = ops_frame([("a", 1, 6.0, 0, 0), ("b", 2, 4.0, 0, 0)])
+    out, over, disp = opdata.normalize_ops(ops, unprofiled_ms=8.0, profiled_ms=10.0)
+    assert over == pytest.approx(1.25)
+    assert list(out["time_ms"]) == pytest.approx([4.8, 3.2])            # 10 * 0.8 = 8 booked: remainder 0
+    assert disp == pytest.approx(0.0)
+    # ops cover less of the profiled frame: the gap becomes dispatch
+    out, over, disp = opdata.normalize_ops(ops, unprofiled_ms=20.0, profiled_ms=25.0)
+    assert out["time_ms"].sum() == pytest.approx(10.0 * 20 / 25)
+    assert disp == pytest.approx(20.0 - 8.0)
+    # the sum can exceed the unprofiled latency only if ops_sum > profiled; never a negative dispatch
+    _, _, disp = opdata.normalize_ops(ops_frame([("a", 1, 12.0, 0, 0)]), 8.0, 10.0)
+    assert disp == 0.0
+
+
+def test_normalize_rejects_bad_latency():
+    with pytest.raises(ValueError):
+        opdata.normalize_ops(ops_frame([("a", 1, 1.0, 0, 0)]), 0.0, 10.0)
+
+
+def write_pair(d, sid, model="torchvision:resnet18", imgsz=224, mhz=2400, unprof=10.0, prof=12.5, **over):
+    j = {"schema": "r7-timing-1", "model": model, "imgsz": imgsz, "quant": "fp32", "threads": 4, "batch": 1,
+         "cpu_mhz_requested": mhz, "arm_mhz_max": mhz, "refused": False, "started_utc": "2026-12-02T10:00:00+00:00",
+         "latency_ms_per_frame": {"mean": unprof}, "latency_ms_per_image": {"mean": unprof},
+         "profiled_latency_ms_per_frame": {"mean": prof}}
+    j.update(over)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{sid}.json").write_text(json.dumps(j))
+    if over.get("_no_csv"):
+        return
+    (d / f"{sid}_ops.csv").write_text(OPS_CSV)
+
+
+OPS_CSV = (
+    "name,input_shapes,input_dtypes,concrete_inputs,calls_per_frame,cpu_time_ms_per_frame,self_cpu_time_ms_per_frame\n"
+    f'aten::conv2d,"{DW}","{F32.replace(chr(34), chr(34) * 2)}","[null, null, null, [1, 1], [3, 3], [1, 1], 192]",3.0,5.0,0.1\n'
+    'aten::relu_,"[[1, 4, 2, 2]]","[""float""]","[null]",2.0,1.0,1.0\n'
+)
+
+
+def test_load_profiles_pairs_and_filters(tmp_path):
+    write_pair(tmp_path / "lab", "ok")
+    write_pair(tmp_path / "lab", "refused", refused=True)
+    write_pair(tmp_path / "lab", "operr", op_profile_error="boom")
+    write_pair(tmp_path / "lab", "nocsv", _no_csv=True)
+    (tmp_path / "lab" / "foreign.json").write_text('{"schema": "x"}')
+    w: list = []
+    fr = opdata.load_profiles(tmp_path, warnings_out=w)
+    assert set(fr["profile_id"]) == {"ok"}
+    assert len(w) >= 3
+    ok = fr[fr["op_class"] != "dispatch"]
+    assert set(ok["base_model"]) == {"resnet18"}
+    assert set(ok["imgsz"]) == {224} and set(ok["clock_mhz"]) == {2400} and set(ok["threads"]) == {4}
+    assert set(ok["op_class"]) == {"conv_dw", "act"}
+    assert set(fr["latency_ms"]) == {10.0} and set(fr["profiled_ms"]) == {12.5}
+    assert fr["overhead"].iloc[0] == pytest.approx(1.25)
+    disp = fr[fr["op_class"] == "dispatch"]
+    assert len(disp) == 1
+    assert disp["time_ms"].iloc[0] == pytest.approx(10.0 - 6.0 * 10.0 / 12.5)
+    assert fr["time_ms"].sum() == pytest.approx(10.0)             # ops + dispatch = the unprofiled latency
+    conv = ok[ok["op_class"] == "conv_dw"].iloc[0]
+    assert conv["flops"] == 3 * 2 * 192 * 28 * 28 * 49 and conv["calls"] == 3.0
+    assert (fr["total_calls"] == 5.0).all()
+
+
+def test_load_profiles_latest_per_key_and_clock(tmp_path):
+    write_pair(tmp_path, "old", unprof=10.0, prof=12.0)
+    write_pair(tmp_path, "new", unprof=20.0, prof=24.0, started_utc="2026-12-03T10:00:00+00:00")
+    write_pair(tmp_path, "slow", mhz=1500, unprof=30.0, prof=36.0)
+    fr = opdata.load_profiles(tmp_path)
+    assert sorted(fr.groupby("clock_mhz")["latency_ms"].first().tolist()) == [20.0, 30.0]
+
+
+def test_op_graph_store_prefers_pi(tmp_path):
+    g = tmp_path / "graphs"
+    g.mkdir()
+    (g / "resnet18_224.csv").write_text(
+        OPS_CSV.splitlines()[0] + ",flops_per_frame,bytes_in_per_frame,bytes_out_per_frame\n"
+        + OPS_CSV.splitlines()[1] + ",123.0,456.0,\n" + OPS_CSV.splitlines()[2] + ",0.0,64.0,\n")
+    (g / "mbv2_224.csv").write_text((g / "resnet18_224.csv").read_text())
+    gr = opdata.load_op_graph(g / "resnet18_224.csv")
+    assert list(gr["profiler_flops"]) == [123.0, 0.0]               # kept for the cross-check only
+    assert gr["flops"].iloc[0] == 3 * 2 * 192 * 28 * 28 * 49        # the feature is analytic
+    assert opdata.flops_cross_check(gr) == pytest.approx(gr["flops"].sum() / 123.0)
+    write_pair(tmp_path / "prof", "p")
+    store = opdata.OpGraphStore(profiles=opdata.load_profiles(tmp_path / "prof"), graph_dir=g)
+    assert store.source("resnet18", 224) == "pi" and store.source("mbv2", 224) == "nuc"
+    assert store.source("nothing", 224) is None
+    for key in (("resnet18", 224), ("mbv2", 224)):
+        ops = store.get(*key)
+        assert list(ops.columns) == opdata.OP_COLUMNS
+        assert "time_ms" not in ops.columns and (ops["op_class"] != "dispatch").all()
+        assert ops["flops"].iloc[0] == 3 * 2 * 192 * 28 * 28 * 49
+    with pytest.raises(KeyError):
+        store.get("nothing", 224)
+    assert store.has("mbv2", 224) and not store.has("mbv2", 320)
