@@ -632,6 +632,7 @@ def main():
         op_rows = []
         frames_done: dict[str, int] = {}
         lat_ms: list[float] = []
+        lat_by_mode: dict[str, list[float]] = {}   # R7: per-mode latency (an LM cell has prefill and decode)
         mission_records = None
         held = {}
         if mission_on:
@@ -652,6 +653,7 @@ def main():
                 on_first_frame=worker.release if worker is not None else None)
             op_rows += mode_ops
             lat_ms += mode_lat
+            lat_by_mode[mode] = mode_lat
             frames_done[mode] = n_done
             logger.info(f"  mode {mode}: {n_done} iterations done")
         if worker is not None:
@@ -866,6 +868,7 @@ def main():
             "frames_done": frames_done,
             "latency_ms_per_frame": lat_stats,
             "latency_ms_per_image": lat_img,
+            "latency_ms_per_mode": {m: latency_stats(v) for m, v in lat_by_mode.items()},
             "inputs": inputs,
             "holdout": None if args.holdout in (None, "none") else args.holdout,
             "dataset_version": dataset_version(args),

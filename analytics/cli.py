@@ -296,7 +296,8 @@ def cmd_mission_predict(args) -> int:
     import lockbox5
     import mission
     try:
-        prof = json.loads(Path(args.profile).read_text())
+        prof = mission.as_analytics_profile(json.loads(Path(args.profile).read_text()), cpu_mhz=args.cpu_mhz,
+                                            fan_mode=args.fan, rig=args.rig, load_kind=args.load_kind)
         if lockbox5.MANIFEST.is_file():          # the newest frozen bundle: R6 (swap and idle-decay models), else R5
             b = lockbox5.load_bundle()
             res = lockbox5.predict_mission(prof, b["ctx"], b["load_model"], b["swap_model"], b["idle_model"], b["idle"],
@@ -462,8 +463,19 @@ def add_round_arg(p) -> None:
                    help="whose score files to evaluate: R5 (lockbox 4 and missions, default) or R6 (lockbox 5, AUTO_R6, mission holdout 2)")
 
 
+def _clock(v: str):
+    """--cpu-mhz value: an integer clock in MHz, or `ondemand`."""
+    return v if v == "ondemand" else int(v)
+
+
 def add_mission_predict_args(p) -> None:
-    p.add_argument("profile", help="analytics-format mission profile (JSON: rig, cpu_mhz, fan_mode, phases; see mission.validate_profile)")
+    p.add_argument("profile", help="mission profile JSON: the analytics format (rig, cpu_mhz, fan_mode, phases; see "
+                                   "mission.validate_profile) or the run-time format of host/missions/*.json (needs --cpu-mhz)")
+    p.add_argument("--cpu-mhz", type=_clock, help="clock of a run-time profile: 1500, 2000, 2400 or ondemand")
+    p.add_argument("--fan", default="full", help="fan mode of a run-time profile (default full)")
+    p.add_argument("--rig", default="nov2026", help="rig of a run-time profile (default nov2026)")
+    p.add_argument("--load-kind", choices=["swap", "cold_start"], default="swap",
+                   help="what a run-time profile's load phases are: in-process swaps (default) or process cold starts")
     p.add_argument("--battery-wh", type=float, help="battery capacity in Wh (or --mah and --volts)")
     p.add_argument("--mah", type=float, help="battery capacity in mAh (with --volts)")
     p.add_argument("--volts", type=float, help="battery nominal voltage (with --mah)")

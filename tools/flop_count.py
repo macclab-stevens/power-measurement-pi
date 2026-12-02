@@ -7,7 +7,9 @@ full count. Built from the same `src/tasks.py` FP32 module run.py measures, on a
 
   cd tools && .venv/bin/python flop_count.py --out ../analytics/static_flops.csv yolo11n:640 tv:resnet18:224 ...
 Model specs: `<name>:<imgsz>` with <name> a YOLO weights file stem in the repo root (yolo11n -> ../yolo11n.pt) or
-`tv:<torchvision name>`. The output keys rows by the analytics base-model name (see KEYS).
+`tv:<torchvision name>`. The output keys rows by the analytics base-model name (see KEYS; a torchvision model not in
+KEYS keys by its own name). --out is merged into: rows of models not counted in this run are kept in place, a recounted
+(model, imgsz) replaces its old row in place, new rows are appended (so a merge only changes what it recounts).
 """
 from __future__ import annotations
 
@@ -54,7 +56,7 @@ def count(spec: str) -> dict:
     name, imgsz = spec.rsplit(":", 1)
     imgsz = int(imgsz)
     if name.startswith("tv:"):
-        model, key = f"torchvision:{name[3:]}", KEYS[name[3:]]
+        model, key = f"torchvision:{name[3:]}", KEYS.get(name[3:], name[3:])   # unlisted: its own name (R7)
     else:
         model, key = str(REPO / f"{name}.pt"), name
     opt = SimpleNamespace(imgsz=imgsz, conf=0.25, check_image=None, live_camera=False, batch=1, input_image=None,
@@ -78,15 +80,20 @@ def main(argv=None) -> int:
     ap.add_argument("specs", nargs="+")
     a = ap.parse_args(argv)
     torch.set_num_threads(4)
-    rows = []
+    out = Path(a.out)
+    rows = {}                                    # (base_model, imgsz) -> row; an existing --out file is merged into (R7)
+    if out.is_file():
+        for r in csv.DictReader(open(out, newline="")):
+            rows[(r["base_model"], int(r["imgsz"]))] = {"base_model": r["base_model"], "imgsz": int(r["imgsz"]),
+                                                        "macs_total": float(r["macs_total"])}
     for s in a.specs:
         r = count(s)
-        rows.append(r)
+        rows[(r["base_model"], r["imgsz"])] = r
         print(f"{s}: {r['macs_total'] / 1e9:.3f} GMACs", flush=True)
-    with open(a.out, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=["base_model", "imgsz", "macs_total"])
+    with open(out, "w", newline="") as f:     # existing rows keep their order, new rows follow; LF like the committed file
+        w = csv.DictWriter(f, fieldnames=["base_model", "imgsz", "macs_total"], lineterminator="\n")
         w.writeheader()
-        w.writerows(sorted(rows, key=lambda r: (r["base_model"], r["imgsz"])))
+        w.writerows(rows.values())
     return 0
 
 

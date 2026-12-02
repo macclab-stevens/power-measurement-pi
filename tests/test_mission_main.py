@@ -123,3 +123,25 @@ def test_normal_cell_meta_has_no_mission_keys(rig, monkeypatch, tmp_path):
     meta = _main(monkeypatch, tmp_path, "--frames", "3", "--serve", "2")
     assert "mission" not in meta and "lifecycle_modes" not in meta
     assert meta["modes"] == ["forward"] and meta["serve_requests"] == 2 and meta["frames_done"] == {"forward": 3}
+
+
+class TwoModeTask(FakeTask):
+    """An LM-like task: two measured modes (prefill, decode) in one cell."""
+    def modes(self): return ["prefill", "decode"]
+
+
+def test_latency_is_recorded_per_mode_when_a_cell_has_two_modes(rig, monkeypatch, tmp_path):
+    """R7 Phase 0: `latency_ms_per_frame` is None for a two-mode cell (LM prefill + decode), so no LM latency was recorded;
+    `latency_ms_per_mode` keeps each mode's own statistics."""
+    made = []
+    monkeypatch.setattr(run, "make_task", lambda name, model, opt: TwoModeTask(model, opt.imgsz, made))
+    meta = _main(monkeypatch, tmp_path, "--frames", "4", "--serve", "0")
+    assert meta["latency_ms_per_frame"] is None
+    per = meta["latency_ms_per_mode"]
+    assert set(per) == {"prefill", "decode"} and per["prefill"]["n"] == meta["frames_done"]["prefill"] - 1
+    assert per["decode"]["n"] == meta["frames_done"]["decode"] - 1 and per["decode"]["mean"] >= 0
+
+
+def test_a_single_mode_cell_records_the_same_statistics_per_mode(rig, monkeypatch, tmp_path):
+    meta = _main(monkeypatch, tmp_path, "--frames", "3", "--serve", "0")
+    assert meta["latency_ms_per_mode"] == {"forward": meta["latency_ms_per_frame"]}

@@ -182,6 +182,11 @@ def _infer(profile, ph, pi: PerImage, tab, offsets, soak) -> tuple[dict, float, 
     return pt, max(0.0, pt["E_J"] - lo), max(0.0, hi - pt["E_J"])
 
 
+# R7: a mission past the soak ramp composed without a soak factor (the mission-predict path) is flagged, not silently
+# predicted at the short-cell rate (docs/battery-ready.md: longer missions are "extrapolated and flagged")
+SOAK_NOT_MODELLED = f"longer than {deploy.SOAK_RAMP_S / 60:.0f} min: soak (thermal drift) not modelled"
+
+
 def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: dict | None = None,
             soak: float | None = None, swaps: dict | None = None, idle_model: "IdleModel | None" = None) -> dict:
     """Energy of the mission `profile` (see the module docstring for the interval rule).
@@ -246,8 +251,8 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
         p["share_pct"] = 100.0 * p["E_J"] / total if p["E_J"] is not None and total > 0 else (None if p["E_J"] is None else 0.0)
     lo = total - math.sqrt(sum(g[0] ** 2 for g in groups.values()))
     hi = total + math.sqrt(sum(g[1] ** 2 for g in groups.values()))
-    if soak is not None and np.isfinite(soak) and dur_total > deploy.SOAK_RAMP_S:
-        flags.append("soak extrapolated")
+    if dur_total > deploy.SOAK_RAMP_S:
+        flags.append("soak extrapolated" if soak is not None and np.isfinite(soak) else SOAK_NOT_MODELLED)
     return {"E_J": total, "lo_J": lo, "hi_J": hi, "Wh": total / 3600.0, "duration_s": dur_total,
             "complete": complete, "flags": flags, "phases": phases}
 
@@ -311,6 +316,18 @@ def expand_profile(src_profile: dict, cpu_mhz, fan_mode: str, rig: str, load_kin
             if it["kind"] == "load":
                 it["kind"] = load_kind
     return {"name": src_profile.get("name"), "rig": rig, "cpu_mhz": cpu_mhz, "fan_mode": fan_mode, "phases": items}
+
+
+def as_analytics_profile(profile: dict, cpu_mhz=None, fan_mode: str = "full", rig: str = "nov2026",
+                         load_kind: str = "swap") -> dict:
+    """`profile` itself when it is in the analytics format (it names a rig or a clock), else the `expand_profile` of a
+    run-time profile (host/missions/*.json) at `cpu_mhz`, `fan_mode` and `rig`. Its in-process loads become `load_kind`,
+    `swap` by default, as R6 reads the holdout missions. A run-time profile without `cpu_mhz` is a ValueError."""
+    if "rig" in profile or "cpu_mhz" in profile:
+        return profile
+    if cpu_mhz is None:
+        raise ValueError("a run-time profile (host/missions format: no rig or clock) needs the clock: pass --cpu-mhz")
+    return expand_profile(profile, cpu_mhz, fan_mode, rig, load_kind)
 
 
 # ------------------------------------------------------------------ board label and battery

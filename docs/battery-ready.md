@@ -22,6 +22,19 @@ mission-holdout scores (`analytics/reports/r5/lockbox4.md`), never from cross-va
   efficiency (default 0.90) and the usable fraction (default 0.80) are assumptions printed with the result. Replace
   them with the converter's and the battery's datasheet values.
 
+### R7 Phase 0 additions (`docs/review/2026-12-02-r7-plan.md`)
+
+- **Run-time profiles.** `cli.py mission-predict` also takes a run-time profile (`host/missions/*.json`, the format
+  `run.py --mission` executes) with `--cpu-mhz` (and `--fan`, `--rig`, `--load-kind`). Its in-process loads are read as
+  swaps, as R6 reads its holdout missions.
+- **Long missions.** A mission longer than 30 minutes predicted without a soak factor, which is what `mission-predict`
+  does, now carries the flag "longer than 30 min: soak (thermal drift) not modelled".
+- **Peak power and current.** `analytics/peaks.py` reports them per phase from a cell's trace: p99, p99.9 and max of
+  power and current over 1, 10 and 100 ms windows, with context-read spikes left out. Over the R6 training cells, the
+  forward phase's p99 over 10 ms windows is 1.03–1.79 × its mean power, highest for YOLO. Peak current at 2400 MHz is
+  3.26 A on single samples and 3.19 A over 1 ms windows. These are Monsoon-side values, taken at 5.40 V through the
+  harness. They are not part of the quote yet (R7 Phase 6).
+
 ## Not covered
 
 Camera capture, radio (Wi-Fi is off during every measurement), training, language models, and missions longer than

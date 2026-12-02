@@ -104,6 +104,18 @@ def test_expand_profile_load_kind():
         mission.expand_profile(src, 2400, "full", "nov2026", load_kind="reload")
 
 
+def test_as_analytics_profile_expands_a_run_time_profile_and_passes_an_analytics_one_through():
+    """R7 Phase 0: mission-predict takes host/missions/*.json (run-time format) as well as the analytics format."""
+    src = sm.PROFILE
+    got = mission.as_analytics_profile(src, cpu_mhz=2000, fan_mode="full", rig="nov2026")
+    assert got == mission.expand_profile(src, 2000, "full", "nov2026", "swap")        # the R6 reading: in-process loads are swaps
+    assert mission.as_analytics_profile(src, cpu_mhz=2000, load_kind="cold_start")["phases"][1]["kind"] == "cold_start"
+    ana = {"rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [{"kind": "idle", "duration_s": 5}]}
+    assert mission.as_analytics_profile(ana) is ana
+    with pytest.raises(ValueError, match="--cpu-mhz"):
+        mission.as_analytics_profile(src)
+
+
 # ------------------------------------------------------------------ training rows and the idle model on synthetic cells
 
 @pytest.fixture

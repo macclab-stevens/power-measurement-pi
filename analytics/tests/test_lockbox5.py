@@ -271,6 +271,25 @@ def test_cli_mission_predict_takes_the_r6_bundle_when_frozen(frozen, tmp_path, c
     assert a["E_J"] == pytest.approx(res["E_J"])
 
 
+def test_cli_mission_predict_takes_a_run_time_profile_with_a_clock(frozen, tmp_path, capsys):
+    """R7 Phase 0: a host/missions-format profile (no rig / clock, run.py model strings, infer without imgsz) is expanded
+    with --cpu-mhz (in-process loads are swaps, as lockbox5.load_profile_file reads the holdout missions)."""
+    src = {"name": "U1", "phases": [
+        {"kind": "idle", "duration_s": 30}, {"kind": "load", "model": "torchvision:mobilenet_v3_small", "imgsz": 224},
+        {"kind": "repeat", "times": 2, "phases": [{"kind": "infer", "model": "torchvision:mobilenet_v3_small", "n_images": 5},
+                                                  {"kind": "idle", "duration_s": 10}]}]}
+    p = tmp_path / "U1.json"
+    p.write_text(json.dumps(src))
+    assert cli.main(["mission-predict", str(p)]) == 1
+    assert "--cpu-mhz" in capsys.readouterr().err
+    assert cli.main(["mission-predict", str(p), "--cpu-mhz", "2400"]) == 0
+    out = capsys.readouterr().out
+    b = lockbox5.load_bundle()
+    res = lockbox5.predict_mission(mission.expand_profile(src, 2400, "full", "nov2026", "swap"), b["ctx"], b["load_model"],
+                                   b["swap_model"], b["idle_model"], b["idle"], b["offsets"], b["share"])
+    assert "swap" in out and f"total {res['E_J']:.2f} J" in out
+
+
 def test_cli_mission_predict_falls_back_to_r5_without_an_r6_bundle(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(lockbox4, "MANIFEST", tmp_path / "nope.json")
     p = tmp_path / "prof.json"

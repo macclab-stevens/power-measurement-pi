@@ -97,6 +97,18 @@ def test_flags_novelty_and_soak_extrapolation():
     assert long["E_J"] > mission.compose(_prof(_infer(10, gap_s=200.0)), {KEY: _pi()}, {}, FLAT_IDLE)["E_J"]
 
 
+def test_long_mission_without_a_soak_factor_is_flagged():
+    """R7 Phase 0: the R5/R6 mission-predict path composes without a soak factor, so a mission past the 30-minute soak ramp
+    was neither corrected nor flagged (docs/battery-ready.md promises a flag)."""
+    long = mission.compose(_prof(_infer(10, gap_s=200.0)), {KEY: _pi()}, {}, FLAT_IDLE)
+    short = mission.compose(_prof(_infer(10)), {KEY: _pi()}, {}, FLAT_IDLE)
+    with_soak = mission.compose(_prof(_infer(10, gap_s=200.0)), {KEY: _pi()}, {}, FLAT_IDLE, soak=1.1)
+    assert long["duration_s"] > mission.deploy.SOAK_RAMP_S
+    assert mission.SOAK_NOT_MODELLED in long["flags"]
+    assert short["flags"] == []
+    assert mission.SOAK_NOT_MODELLED not in with_soak["flags"] and "soak extrapolated" in with_soak["flags"]
+
+
 def test_fan_offsets_keep_the_given_idle_power():
     off = {"off": {"active_W": 0.5, "idle_W": 0.25}, "assumption": "x"}
     r = mission.compose(_prof(_infer(1, gap_s=1.0), fan="off"), {KEY: _pi()}, {}, Idle(4.0, 4.0, 4.0), offsets=off)
