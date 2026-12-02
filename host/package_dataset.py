@@ -139,6 +139,9 @@ FAMILY_DESC = {
     "lockbox2": "second holdout (R3), hooks off: resnet34, mobilenet_v3_large, efficientnet_b1, swin_s, yolo12m at 2400 MHz, 3 repeats each, measured after the R3 predictions were frozen",
     "v4": "v4 deployment replica, hooks off, perf_event_paranoid=1 (kernel-visible software counters): every hooks-on training configuration of v1 / v2 / v3 / lockbox 1 again, plus 1500 / 2000 MHz for the models measured only at 2400 MHz and 320 px for the torchvision CNNs, 2 repeats each",
     "lockbox3": "third holdout (R4), hooks off, paranoid=1: mobilenet_v2 2400, shufflenet_v2_x1_0 2000, resnet50 1500, efficientnet_b2 2400, vit_b_32 2000, convnext_small 2400 MHz, 3 repeats each, measured after the R4 predictions were frozen",
+    "v5": "v5 training additions (R5), hooks off, paranoid=1: shufflenet_v2_x0_5 and regnet_x_400mf at 1500 / 2400 MHz, mnasnet1_0 at 2000 MHz, shufflenet_v2_x1_0 and vit_b_32 at 1500 / 2400 MHz, 2 repeats each",
+    "lockbox4": "fourth holdout (R5), hooks off, paranoid=1: shufflenet_v2_x1_5 2000, regnet_y_800mf 1500, vit_l_32 2400 (families seen in training) and densenet121 2400, googlenet 2000, squeezenet1_1 1500 MHz (families absent from training), 3 repeats each, measured after the R5 predictions were frozen",
+    "mission": "mission holdout (R5), hooks off, 2400 MHz: scripted profiles P1 (duty-cycled yolo11n), P2 (mobilenet_v3_small serving with 0.5 s gaps), P3 (resnet50 then efficientnet_b0) from host/missions/, run with run.py --mission between the usual baselines, 3 repeats each, measured after the R5 predictions were frozen",
 }
 
 COVERAGE_DIMENSIONS = ("family", "dataset_version", "model", "imgsz", "batch", "threads", "variant",
