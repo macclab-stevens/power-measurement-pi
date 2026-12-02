@@ -146,6 +146,7 @@ class ImageTask(TaskAdapter):
         self._stream = None         # [(path, frame)] when --frames-source stream
         self._k = 0                 # stream cursor
         self._half = False          # --quant fp16: float16 module and input, float32 NMS
+        self._tv = False            # torchvision classifier (handles --quant itself)
         self._variant_oracle = False  # non-fp32 / pruned: the oracle must test the EXECUTED module
         # what run.py records in run_meta (see yolo_variants.py); quantized_modules is None
         # unless an int8 variant was loaded
@@ -164,11 +165,8 @@ class ImageTask(TaskAdapter):
             self._stream = load_stream_frames(getattr(opt, "stream_dir", "inputs/stream50"))
         # torchvision models (e.g. torchvision:efficientnet_b0)
         if model.startswith(("torchvision:", "tv:")):
-            import torchvision.models as tvm
-            m_name = model.split(":", 1)[1]
-            if not hasattr(tvm, m_name):
-                raise ValueError(f"unknown torchvision model: {m_name}")
-            self._module = getattr(tvm, m_name)(weights=None).eval()
+            self._tv = True
+            self._module = self._load_torchvision(model.split(":", 1)[1], opt)
             self._is_detection = False
         # ultralytics detection (yolo11n.pt / yolov8n.pt / .model)
         elif model.endswith(".pt") or model.startswith(("yolo", "yolov")):
@@ -186,10 +184,80 @@ class ImageTask(TaskAdapter):
             if not isinstance(self._module, nn.Module):
                 raise TypeError(f"{model} did not load to an nn.Module")
             self._module.eval()
-        if not self._is_detection and (getattr(opt, "quant", "fp32") != "fp32"
-                                       or getattr(opt, "prune", None)):
-            raise ValueError("--quant / --prune are only supported for ultralytics YOLO models")
+        if not self._is_detection and (getattr(opt, "prune", None)
+                                       or (getattr(opt, "quant", "fp32") != "fp32" and not self._tv)):
+            raise ValueError("--quant / --prune are only supported for ultralytics YOLO models "
+                             "(--quant also for torchvision models)")
         return self
+
+    def _load_torchvision(self, m_name: str, opt) -> nn.Module:
+        """torchvision classifier, weights=None (offline), at opt.imgsz and --quant variant.
+
+        ViT/MaxViT bake the input size into the model (position embeddings / partition grids), so
+        it is passed at construction. int8-static uses torchvision.models.quantization, whose
+        quantize=True fuses and calibrates on its own random input (eager torch.ao, qnnpack):
+        no weights file. int8-dynamic only touches Linear (ViT/Swin); 0 modules is an error."""
+        import re
+        import torchvision.models as tvm
+        import yolo_variants as yv
+        if not hasattr(tvm, m_name):
+            raise ValueError(f"unknown torchvision model: {m_name}")
+        quant = getattr(opt, "quant", "fp32") or "fp32"
+        if quant not in yv.QUANT_CHOICES:
+            raise ValueError(f"unknown --quant {quant!r}; valid: {list(yv.QUANT_CHOICES)}")
+        if getattr(opt, "quant_weights", None):
+            raise ValueError("--quant-weights is only used for YOLO models: torchvision int8-static "
+                             "calibrates itself (weights=None)")
+        S = opt.imgsz
+        kw = {}
+        if m_name.startswith("vit_"):
+            patch = int(re.search(r"_(\d+)$", m_name).group(1))
+            if S % patch:
+                raise ValueError(f"{m_name}: --imgsz {S} must be divisible by the patch size {patch}")
+            kw["image_size"] = S
+        elif m_name == "maxvit_t":
+            if S % 32:
+                raise ValueError(f"{m_name}: --imgsz {S} must be divisible by 32")
+            kw["input_size"] = (S, S)   # partition size handled below (maxvit_t hard-codes 7)
+        elif m_name.startswith("swin_") and S % 32:
+            raise ValueError(f"{m_name}: --imgsz {S} must be divisible by 32")
+        self.variant["quant"] = quant
+        if quant == "int8-static":
+            import torch
+            import torchvision.models.quantization as tvq
+            if not hasattr(tvq, m_name) or not callable(getattr(tvq, m_name)) \
+                    or m_name.startswith(("quantize", "Quantizable")):
+                have = sorted(n for n in dir(tvq) if n[0].islower() and callable(getattr(tvq, n))
+                              and not n.startswith(("quantize", "_")) and hasattr(getattr(tvq, n), "__wrapped__"))
+                raise ValueError(f"--quant int8-static is not supported for torchvision {m_name}; "
+                                 f"supported models: {', '.join(have)}")
+            torch.backends.quantized.engine = "qnnpack"
+            m = getattr(tvq, m_name)(weights=None, quantize=True, backend="qnnpack", **kw).eval()
+            self.variant["quantized_modules"] = yv.count_quantized_modules(m)
+            if not self.variant["quantized_modules"]:
+                raise ValueError(f"torchvision {m_name} int8-static quantized 0 modules")
+        else:
+            if m_name == "maxvit_t":
+                # maxvit_t hard-codes partition_size=7, valid only for multiples of 224. Rebuild its
+                # recipe with partition = S/32 (the last-stage grid; = 7 at 224, so identical there).
+                from torchvision.models.maxvit import _maxvit
+                m = _maxvit(stem_channels=64, block_channels=[64, 128, 256, 512],
+                            block_layers=[2, 2, 5, 2], head_dim=32, stochastic_depth_prob=0.2,
+                            partition_size=S // 32, weights=None, **kw).eval()
+            else:
+                m = getattr(tvm, m_name)(weights=None, **kw).eval()
+            if quant == "int8-dynamic":
+                m, n = yv.quantize_dynamic_counted(m)
+                if not n:
+                    raise ValueError(f"--quant int8-dynamic quantized 0 modules in torchvision {m_name}: "
+                                     "it only replaces Linear layers (use ViT/Swin)")
+                m.eval()
+                self.variant["quantized_modules"] = n
+            elif quant == "fp16":
+                m = m.half()
+                self._half = True
+        self._variant_oracle = quant != "fp32"
+        return m
 
     def _apply_variant(self, model: str, opt) -> None:
         """--quant / --quant-weights / --prune: replace the module that is executed.
@@ -292,6 +360,8 @@ class ImageTask(TaskAdapter):
             mean = torch.tensor([0.485, 0.456, 0.406]).view(3, 1, 1)
             std = torch.tensor([0.229, 0.224, 0.225]).view(3, 1, 1)
             t = (t - mean) / std
+            if self._half:
+                t = t.half()
         return t.unsqueeze(0)
 
     def input_identity(self) -> dict:
@@ -333,6 +403,8 @@ class ImageTask(TaskAdapter):
                 out = _to_float32(out)
             return non_max_suppression(out, conf_thres=self._conf, iou_thres=0.45)
         logits = out[0] if isinstance(out, (list, tuple)) else out
+        if logits.dtype == torch.float16:
+            logits = logits.float()   # fp16 softmax on CPU is slow/unsupported on some builds
         return torch.softmax(logits, dim=-1).topk(min(5, logits.shape[-1]), dim=-1)
 
     def _camera_frame(self):

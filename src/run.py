@@ -334,7 +334,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="feed real camera frames (cam.py) instead of synthetic fixtures")
     ap.add_argument("--quant", default="fp32", choices=list(yolo_variants.QUANT_CHOICES),
                     help="precision variant of a YOLO model: fp32 (default) | int8-dynamic "
-                         "(Linear layers only, qnnpack) | int8-static (needs --quant-weights) | "
+                         "(Linear layers only, qnnpack) | int8-static (needs --quant-weights for YOLO; torchvision self-calibrates) | "
                          "fp16 (module and input .half(); executed dtype verified)")
     ap.add_argument("--quant-weights", default=None,
                     help="int8-static artifact (pi-power-int8s/1 dict from tools/quantize_yolo.py)")
@@ -405,10 +405,13 @@ def parse_args(argv=None):
             ap.error("--soak-minutes is only supported with --task image")
     if args.batch is not None and args.batch < 1:
         ap.error("--batch must be >= 1")
-    if args.quant == "int8-static" and not args.quant_weights:
+    is_tv = args.model.startswith(("torchvision:", "tv:"))   # torchvision int8-static calibrates itself
+    if args.quant == "int8-static" and not args.quant_weights and not is_tv:
         ap.error("--quant int8-static needs --quant-weights PATH")
     if args.quant_weights and args.quant != "int8-static":
         ap.error("--quant-weights is only used with --quant int8-static")
+    if args.quant_weights and is_tv:
+        ap.error("--quant-weights is only used for YOLO models (torchvision int8-static needs none)")
     if args.prune and args.quant != "fp32":
         ap.error("--prune cannot be combined with --quant other than fp32")
     if (args.prune or args.quant != "fp32") and args.task != "image":
