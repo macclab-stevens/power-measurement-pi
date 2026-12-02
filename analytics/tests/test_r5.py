@@ -37,5 +37,5 @@ def test_deploy_cells_real_catalogue(real_data):
 def test_build_table_real_data(real_data):
     t, _ = r5.build_table()
     assert set(r5.LOCKBOX3_MODELS) <= set(t["base_model"])
-    assert t["base_model"].nunique() == len(r4.MODELS) + len(r5.LOCKBOX3_MODELS) == 26
-    assert len(t) == 89 and int(t["n_cells"].sum()) == 203
+    assert t["base_model"].nunique() == len(r4.MODELS) + len(r5.LOCKBOX3_MODELS) + len(r5.V5_MODELS) == 29
+    assert len(t) == 98 and int(t["n_cells"].sum()) == 221   # R4 (83 / 185) + lockbox 3 (6 / 18) + v5 train (9 / 18)
