@@ -133,7 +133,7 @@ OP_COLUMNS = ["name", "input_shapes", "input_dtypes", "concrete_inputs", "calls_
               "cpu_time_ms_per_frame", "self_cpu_time_ms_per_frame"]
 
 
-def _is_top_level_aten(evt) -> bool:
+def is_top_level_aten(evt) -> bool:
     if not evt.name.startswith("aten::"):
         return False
     p = evt.cpu_parent
@@ -149,20 +149,33 @@ def _jstr(v) -> str:
     return json.dumps(list(v), default=str) if v else ""
 
 
-def aggregate_ops(events, k: int) -> list[dict]:
-    """Top-level aten events grouped by (name, shapes, dtypes, concrete inputs), per-frame averages (us -> ms)."""
+def _subtree_flops(e) -> int:
+    """The profiler attaches flops to the op it has a formula for (aten::addmm under aten::linear), not to the
+    top-level wrapper, so a top-level row sums its own and its aten descendants' (0 when absent)."""
+    return (getattr(e, "flops", 0) or 0) + sum(_subtree_flops(c) for c in getattr(e, "cpu_children", None) or ())
+
+
+def aggregate_ops(events, k: int, with_flops: bool = False) -> list[dict]:
+    """Top-level aten events grouped by (name, shapes, dtypes, concrete inputs), per-frame averages (us -> ms).
+    with_flops (tools/op_graph.py, profiler run with with_flops=True) adds flops_per_frame; the timing CSV omits it."""
     agg: dict[tuple, list[float]] = {}
     for e in events:
-        if not _is_top_level_aten(e):
+        if not is_top_level_aten(e):
             continue
         key = (e.name, _jstr(getattr(e, "input_shapes", None)), _jstr(getattr(e, "input_dtypes", None)),
                _jstr(getattr(e, "concrete_inputs", None)))
-        a = agg.setdefault(key, [0, 0.0, 0.0])
+        a = agg.setdefault(key, [0, 0.0, 0.0, 0])
         a[0] += 1
         a[1] += e.cpu_time_total
         a[2] += e.self_cpu_time_total
-    return [dict(zip(OP_COLUMNS, (*key, n / k, round(t / 1000.0 / k, 6), round(st / 1000.0 / k, 6))))
-            for key, (n, t, st) in sorted(agg.items())]
+        if with_flops:
+            a[3] += _subtree_flops(e)
+    rows = [dict(zip(OP_COLUMNS, (*key, n / k, round(t / 1000.0 / k, 6), round(st / 1000.0 / k, 6))))
+            for key, (n, t, st, _) in sorted(agg.items())]
+    if with_flops:
+        for r, (_, v) in zip(rows, sorted(agg.items())):
+            r["flops_per_frame"] = v[3] / k
+    return rows
 
 
 def profile_ops(task, mode: str, k: int, clock=None) -> tuple[list[dict], list[float]]:
@@ -303,10 +316,14 @@ def main(argv=None) -> int:
            "latency_ms_per_image": per_image(s, a.batch), "started_utc": started.isoformat(),
            "wall_s": round(time.time() - t_wall, 3), "hostname": platform.node(), "kernel": platform.release(),
            "torch": torch.__version__, "torchvision": tv, "git_commit": git_commit()}
+    if op_rows is not None:
+        try:
+            write_op_csv(a.op_out, op_rows)      # inside the guard: an unwritable --op-out must not lose the timing JSON
+        except OSError as e:
+            op_err = f"{type(e).__name__}: {e}"
     if op_err:
         out["op_profile_error"] = op_err
     elif op_rows is not None:
-        write_op_csv(a.op_out, op_rows)
         out["op_profile"] = {"frames": a.op_profile, "csv": a.op_out}
         out["profiled_latency_ms_per_frame"] = stats(op_ms)
     with open(a.out, "w") as f:

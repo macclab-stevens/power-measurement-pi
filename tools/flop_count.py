@@ -52,7 +52,8 @@ def _sdpa_cpu_flops(query_shape, key_shape, value_shape, *args, out_shape=None, 
 CUSTOM = {torch.ops.aten._scaled_dot_product_flash_attention_for_cpu: _sdpa_cpu_flops}
 
 
-def count(spec: str) -> dict:
+def build(spec: str):
+    """(base-model key, imgsz, eval module, zeros input), warmed once; shared with op_graph.py."""
     name, imgsz = spec.rsplit(":", 1)
     imgsz = int(imgsz)
     if name.startswith("tv:"):
@@ -66,6 +67,11 @@ def count(spec: str) -> dict:
     x = torch.zeros(1, 3, imgsz, imgsz)
     with torch.no_grad():
         mod(x)                                   # warm (fuses / builds what the first call builds)
+    return key, imgsz, mod, x
+
+
+def count(spec: str) -> dict:
+    key, imgsz, mod, x = build(spec)
     # counted with autograd ON: under no_grad nn.MultiheadAttention takes a fused fast path
     # (aten._native_multi_head_attention) that FlopCounterMode does not see (ViT-B/16 would count 11.3 of 17.6 GMACs)
     fc = FlopCounterMode(display=False, custom_mapping=CUSTOM)

@@ -278,3 +278,25 @@ def test_profiling_failure_keeps_timing_json(rig, tmp_path, monkeypatch):
     assert code == 0 and j["latency_ms_per_frame"]["n"] == 4
     assert j["op_profile_error"] == "RuntimeError: profiler broke"
     assert "op_profile" not in j and "profiled_latency_ms_per_frame" not in j and not csv_path.exists()
+
+
+def test_unwritable_op_out_keeps_timing_json(rig, tmp_path):
+    rig.task = TorchTask(rig.clock)
+    bad = tmp_path / "no_such_dir" / "ops.csv"
+    code, j = _run(tmp_path, "--frames", "4", "--warmup", "1", "--op-profile", "2", "--op-out", str(bad))
+    assert code == 0 and j["latency_ms_per_frame"]["n"] == 4
+    assert j["op_profile_error"].startswith("FileNotFoundError") and "op_profile" not in j
+
+
+def test_aggregate_ops_with_flops_sums_per_group_and_default_schema_is_unchanged():
+    def ev(f):
+        e = types.SimpleNamespace(name="aten::mm", cpu_parent=None, input_shapes=[[2, 3]], input_dtypes=["float"],
+                                  concrete_inputs=[None], cpu_time_total=1000.0, self_cpu_time_total=500.0)
+        if f is not None:
+            e.flops = f
+        return e
+    (plain,) = timing.aggregate_ops([ev(10), ev(None)], 2)
+    assert "flops_per_frame" not in plain
+    (row,) = timing.aggregate_ops([ev(10), ev(None)], 2, with_flops=True)
+    assert row["flops_per_frame"] == 5.0 and row["calls_per_frame"] == 1.0
+    assert timing.is_top_level_aten(ev(1))
