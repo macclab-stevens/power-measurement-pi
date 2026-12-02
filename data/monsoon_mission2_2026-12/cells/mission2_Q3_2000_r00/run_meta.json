@@ -1,0 +1,251 @@
+{
+  "task": "image",
+  "model": "torchvision:convnext_tiny",
+  "modes": [],
+  "imgsz": 224,
+  "conf": 0.25,
+  "seq_len": 64,
+  "batch": 1,
+  "optimizer": null,
+  "train_loss": null,
+  "bench_skipped": true,
+  "bench_forced_off_by_soak": false,
+  "bench_forced_off": null,
+  "variant": "torchvision:convnext_tiny",
+  "quant": "fp32",
+  "prune": null,
+  "quant_weights_sha256": null,
+  "quantized_modules": null,
+  "quantized_compute_modules": null,
+  "executed_dtype": null,
+  "map_reference": null,
+  "layer_hooks": "off",
+  "serve_requests": 0,
+  "serve_gap_ms": 200.0,
+  "serve_fps": null,
+  "serve_missed_deadlines": null,
+  "serve_wall_s": null,
+  "soak_minutes": null,
+  "concurrent": null,
+  "frames_done": {},
+  "latency_ms_per_frame": null,
+  "latency_ms_per_image": null,
+  "inputs": {
+    "source": "repeat",
+    "files": []
+  },
+  "holdout": null,
+  "dataset_version": 2,
+  "governor": "pinned",
+  "fan_mode": "full",
+  "load_weights_s": 2.5863,
+  "first_call_ms": {
+    "forward": 199.198
+  },
+  "threads": 4,
+  "threads_detail": {
+    "torch": 4,
+    "opencv": 4,
+    "omp_env": "4"
+  },
+  "frames_per_mode": 1,
+  "warmup_passes": 10,
+  "params_M": 28.589,
+  "mean_fps": null,
+  "baseline_W": 4.363094,
+  "baseline_A_W": 4.399362,
+  "baseline_B_W": 4.326826,
+  "baseline_drift_W": 0.072536,
+  "schema_version": 4,
+  "sampler": "monsoon",
+  "recorder_url": "http://192.168.0.11:8051",
+  "recorder_status_start": {
+    "recording": true,
+    "serial": 36517,
+    "vout_V": 5.4,
+    "current_limit_A": 6.0,
+    "sample_hz": 4992.261208428759,
+    "n_total": 105565419,
+    "dropped": 0,
+    "raw_dropped_nonzero_blocks": 823060,
+    "run_dir": "/home/macc2026/power-measurement-pi/host/data/20261201T212835",
+    "disk_free_gb": 317.7
+  },
+  "recorder_status_end": {
+    "recording": true,
+    "serial": 36517,
+    "vout_V": 5.4,
+    "current_limit_A": 6.0,
+    "sample_hz": 4992.299903752775,
+    "n_total": 106894578,
+    "dropped": 0,
+    "raw_dropped_nonzero_blocks": 833423,
+    "run_dir": "/home/macc2026/power-measurement-pi/host/data/20261201T212835",
+    "disk_free_gb": 317.7
+  },
+  "recorder_continuity_errors": [],
+  "perf_counters": {
+    "enabled": true,
+    "available": true,
+    "interval_ms": 100,
+    "events": [
+      "cycles",
+      "instructions",
+      "cache-references",
+      "cache-misses",
+      "branch-misses",
+      "stalled-cycles-backend",
+      "LLC-load-misses",
+      "task-clock",
+      "context-switches",
+      "page-faults",
+      "cpu-migrations"
+    ],
+    "t0_ns": 1796199668780558440,
+    "offset_ns": 29281328,
+    "offset_method": "first-line",
+    "error": null,
+    "paranoid": 1,
+    "scope": "hardware user, software user+kernel",
+    "min_pct_running": 100.0
+  },
+  "sysfs_period_s": 0.1,
+  "max_temp_C": 52.9,
+  "thermal_abort": null,
+  "throttled_start": 0,
+  "throttled_end": 0,
+  "pin_status_start": "governor=performance min_kHz=2000000 max_kHz=2000000 cur_kHz=2000000 fan_state=4/4 fan_rpm=9019 temp_mC=41350",
+  "pin_status_end": "governor=performance min_kHz=2000000 max_kHz=2000000 cur_kHz=2000000 fan_state=4/4 fan_rpm=8992 temp_mC=36400",
+  "t0_real_ns": 1796199664015203893,
+  "sync_tags": [
+    "start",
+    "end"
+  ],
+  "cpu_mhz_pinned": 2000,
+  "fan_full": true,
+  "pin_status": "governor=performance min_kHz=2000000 max_kHz=2000000 cur_kHz=2000000 fan_state=4/4 fan_rpm=9019 temp_mC=41900",
+  "achieved_sample_hz": 4992.3,
+  "throttle_bits": 0,
+  "arch_fingerprint": {},
+  "op_sequence": {},
+  "hostname": "pimacc",
+  "kernel": "6.18.60+rpt-rpi-2712",
+  "ts": "20261202T032103",
+  "outdir": "runs/matrix/mission2_Q3_2000_r00",
+  "torch_version": "2.14.0+cu130",
+  "join_contract": "measurement config_id = op+attrs+shape+dtype; layer_table.config_id <-> perop_power.config_id; path/callsite + mode are structural columns; E_mJ = P_W * t_ms; P_delta = P_mean - baseline_W",
+  "methodology": "steady-state isolation microbench (deepcopy leaf, dtype-aware cache-hot inputs, VDD_CORE PMIC rail); per-op power is attributed, not instantaneous | monsoon: 5 V input power @5 kHz, events on lab PTP wall clock, aligned offline by sync pulses (host/align.py)",
+  "mission": {
+    "name": "Q3",
+    "profile": {
+      "name": "Q3",
+      "phases": [
+        {
+          "kind": "load",
+          "model": "torchvision:convnext_tiny",
+          "imgsz": 224
+        },
+        {
+          "kind": "infer",
+          "model": "torchvision:convnext_tiny",
+          "n_images": 40,
+          "gap_s": 0.0
+        },
+        {
+          "kind": "idle",
+          "duration_s": 180
+        },
+        {
+          "kind": "load",
+          "model": "torchvision:efficientnet_b0",
+          "imgsz": 224
+        },
+        {
+          "kind": "infer",
+          "model": "torchvision:efficientnet_b0",
+          "n_images": 40,
+          "gap_s": 0.0
+        },
+        {
+          "kind": "idle",
+          "duration_s": 60
+        }
+      ]
+    },
+    "phases": [
+      {
+        "i": 0,
+        "label": "mission:0:load",
+        "kind": "load",
+        "model": "torchvision:convnext_tiny",
+        "imgsz": 224,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": null,
+        "load_s": 1.0273,
+        "first_call_ms": 198.828,
+        "wall_s": 1.4054
+      },
+      {
+        "i": 1,
+        "label": "mission:1:infer",
+        "kind": "infer",
+        "model": "torchvision:convnext_tiny",
+        "imgsz": 224,
+        "n_images": 40,
+        "gap_s": 0.0,
+        "duration_s": null,
+        "wall_s": 7.7892
+      },
+      {
+        "i": 2,
+        "label": "mission:2:idle",
+        "kind": "idle",
+        "model": null,
+        "imgsz": null,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": 180,
+        "wall_s": 180.0001
+      },
+      {
+        "i": 3,
+        "label": "mission:3:load",
+        "kind": "load",
+        "model": "torchvision:efficientnet_b0",
+        "imgsz": 224,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": null,
+        "load_s": 0.184,
+        "first_call_ms": 124.797,
+        "wall_s": 0.3089
+      },
+      {
+        "i": 4,
+        "label": "mission:4:infer",
+        "kind": "infer",
+        "model": "torchvision:efficientnet_b0",
+        "imgsz": 224,
+        "n_images": 40,
+        "gap_s": 0.0,
+        "duration_s": null,
+        "wall_s": 3.7852
+      },
+      {
+        "i": 5,
+        "label": "mission:5:idle",
+        "kind": "idle",
+        "model": null,
+        "imgsz": null,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": 60,
+        "wall_s": 60.0001
+      }
+    ]
+  },
+  "lifecycle_modes": [
+    "forward"
+  ]
+}

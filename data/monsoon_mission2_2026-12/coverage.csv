@@ -1,0 +1,26 @@
+dimension,value,n_cells
+family,mission2,9
+dataset_version,2,9
+model,mission_Q1,3
+model,mission_Q2,3
+model,mission_Q3,3
+imgsz,224,6
+imgsz,640,3
+batch,1,9
+threads,4,9
+variant,torchvision:convnext_tiny,3
+variant,torchvision:mobilenet_v3_small,3
+variant,yolov8n,3
+quant,fp32,9
+clock_mhz_or_dvfs,2000,3
+clock_mhz_or_dvfs,2400,6
+governor,pinned,9
+fan_mode,full,9
+serve,"0 requests, 200 ms gaps",9
+soak_minutes,none,9
+input_source,repeat,9
+input_image,bus.jpg,3
+input_image,none,6
+concurrent,none,9
+holdout,none,9
+bench,False,9

@@ -1,0 +1,125 @@
+{
+  "energy_per_frame_mJ": null,
+  "dyn_energy_per_frame_mJ": null,
+  "latency_ms_per_frame": null,
+  "energy_per_image_mJ": null,
+  "n_frames": null,
+  "batch": 1,
+  "baseline_mean_P_W": 4.690957069396973,
+  "by_mode": {},
+  "variant": "yolov8n",
+  "holdout": null,
+  "map_reference": {
+    "dataset": "coco-val2017-first500",
+    "map50": 0.55665,
+    "map50_95": 0.40125,
+    "measured": "2026-11-20",
+    "measured_on": {
+      "hostname": "pimacc",
+      "machine": "aarch64",
+      "quantized_engine": "x86",
+      "torch": "2.14.0+cu130"
+    },
+    "n_images": 500,
+    "tool_version": "bfbc381"
+  },
+  "mission_phases": {
+    "mission:0:idle": {
+      "E_J": 139.828453125,
+      "dur_s": 29.991393375073432
+    },
+    "mission:1:load": {
+      "E_J": 3.32705615234375,
+      "dur_s": 0.39220146151591745
+    },
+    "mission:2:infer": {
+      "E_J": 75.8921484375,
+      "dur_s": 7.415371861756519
+    },
+    "mission:3:idle": {
+      "E_J": 94.4617890625,
+      "dur_s": 19.97383091752872
+    },
+    "mission:4:infer": {
+      "E_J": 75.4418359375,
+      "dur_s": 7.39233653587586
+    },
+    "mission:5:idle": {
+      "E_J": 94.1472109375,
+      "dur_s": 20.000071158314512
+    },
+    "mission:6:infer": {
+      "E_J": 75.9554453125,
+      "dur_s": 7.447220703626301
+    },
+    "mission:7:idle": {
+      "E_J": 94.3483984375,
+      "dur_s": 20.000271465496084
+    },
+    "mission:8:infer": {
+      "E_J": 75.6570625,
+      "dur_s": 7.378715647529035
+    },
+    "mission:9:idle": {
+      "E_J": 94.413859375,
+      "dur_s": 19.996465629046234
+    },
+    "mission:10:infer": {
+      "E_J": 75.85509375,
+      "dur_s": 7.40495588831483
+    },
+    "mission:11:idle": {
+      "E_J": 95.3528125,
+      "dur_s": 20.000271465496084
+    },
+    "mission:12:load": {
+      "E_J": 6.83162646484375,
+      "dur_s": 0.7104895730321549
+    },
+    "mission:13:infer": {
+      "E_J": 62.90215625,
+      "dur_s": 6.190693753631739
+    },
+    "mission:14:idle": {
+      "E_J": 94.4843515625,
+      "dur_s": 20.000271465496084
+    },
+    "mission:15:infer": {
+      "E_J": 62.9179453125,
+      "dur_s": 6.20151034143657
+    },
+    "mission:16:idle": {
+      "E_J": 94.4479375,
+      "dur_s": 20.000071158314512
+    },
+    "mission:17:infer": {
+      "E_J": 62.888640625,
+      "dur_s": 6.198706040894577
+    },
+    "mission:18:idle": {
+      "E_J": 94.454109375,
+      "dur_s": 20.000071158314512
+    },
+    "mission:19:infer": {
+      "E_J": 62.8615234375,
+      "dur_s": 6.201710648618142
+    },
+    "mission:20:idle": {
+      "E_J": 94.468890625,
+      "dur_s": 20.000271465496084
+    },
+    "mission:21:infer": {
+      "E_J": 63.51700390625,
+      "dur_s": 6.213328465149257
+    },
+    "mission:22:idle": {
+      "E_J": 94.9543515625,
+      "dur_s": 20.000071158314512
+    },
+    "mission:23:idle": {
+      "E_J": 563.2049375,
+      "dur_s": 120.0002266427055
+    }
+  },
+  "mission_E_J": 2352.6146396484373
+}
