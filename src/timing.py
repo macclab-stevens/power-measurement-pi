@@ -8,10 +8,26 @@ and after, so a run that was throttled or off its pinned clock is written with "
 (exit 3) and analytics ignores it. Prefer a refused file to a silently wrong latency.
 
   python src/timing.py --model torchvision:resnet18 --imgsz 224 --cpu-mhz 2400 --fan full --out t.json
+
+--op-profile K --op-out ops.csv (R7 Phase 2 data) adds K profiled frames AFTER the timed ones, under
+torch.profiler (CPU, record_shapes), so latency_ms_* stays unprofiled. The JSON gains
+"op_profile": {"frames": K, "csv": path} and "profiled_latency_ms_per_frame" (same stats dict as
+latency_ms_per_frame, from the profiled frames' own wall times, so the profiler's overhead is
+measurable). The profiled frames run after the throttle/clock checks, so they never cause a refusal.
+
+ops.csv has one row per (name, input_shapes, input_dtypes, concrete_inputs) over top-level aten ops
+only (name starts with "aten::", no aten:: ancestor via cpu_parent: no lower-level kernels). Columns:
+name, input_shapes, input_dtypes, concrete_inputs, calls_per_frame, cpu_time_ms_per_frame (inclusive),
+self_cpu_time_ms_per_frame. The three string columns are json.dumps of the profiler's lists, with
+None as null (so parseable by json.loads, no torch needed):
+  input_shapes    [[1, 3, 64, 64], [16, 3, 3, 3], [], [], [], [], []]   (a [] is a non-tensor argument)
+  input_dtypes    ["float", "float", "", "ScalarList", "ScalarList", "ScalarList", "Scalar"]  (the whole column is "" if absent)
+  concrete_inputs [null, null, null, [2, 2], [1, 1], [1, 1], 1]          (conv2d: stride, padding, dilation, groups)
 """
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime
 import json
 import os
@@ -111,6 +127,62 @@ def run_frames(task, mode: str, warmup: int, heat_soak_s: float, frames: int, cl
     return ms
 
 
+OP_COLUMNS = ["name", "input_shapes", "input_dtypes", "concrete_inputs", "calls_per_frame",
+              "cpu_time_ms_per_frame", "self_cpu_time_ms_per_frame"]
+
+
+def _is_top_level_aten(evt) -> bool:
+    if not evt.name.startswith("aten::"):
+        return False
+    p = evt.cpu_parent
+    while p is not None:
+        if p.name.startswith("aten::"):
+            return False
+        p = p.cpu_parent
+    return True
+
+
+def _jstr(v) -> str:
+    """Deterministic string of a profiler list (None -> null); "" when the profiler gave nothing."""
+    return json.dumps(list(v)) if v else ""
+
+
+def aggregate_ops(events, k: int) -> list[dict]:
+    """Top-level aten events grouped by (name, shapes, dtypes, concrete inputs), per-frame averages (us -> ms)."""
+    agg: dict[tuple, list[float]] = {}
+    for e in events:
+        if not _is_top_level_aten(e):
+            continue
+        key = (e.name, _jstr(getattr(e, "input_shapes", None)), _jstr(getattr(e, "input_dtypes", None)),
+               _jstr(getattr(e, "concrete_inputs", None)))
+        a = agg.setdefault(key, [0, 0.0, 0.0])
+        a[0] += 1
+        a[1] += e.cpu_time_total
+        a[2] += e.self_cpu_time_total
+    return [dict(zip(OP_COLUMNS, (*key, n / k, round(t / 1000.0 / k, 6), round(st / 1000.0 / k, 6))))
+            for key, (n, t, st) in sorted(agg.items())]
+
+
+def profile_ops(task, mode: str, k: int, clock=None) -> tuple[list[dict], list[float]]:
+    """k frames under torch.profiler: (op rows, per-frame wall ms with the profiler on)."""
+    from torch.profiler import ProfilerActivity, profile
+    clock = clock or CLOCK
+    ms = []
+    with profile(activities=[ProfilerActivity.CPU], record_shapes=True) as prof:
+        for _ in range(k):
+            t = clock()
+            task.run_one(mode)
+            ms.append((clock() - t) * 1000.0)
+    return aggregate_ops(prof.events(), k), ms
+
+
+def write_op_csv(path: str, rows: list[dict]) -> None:
+    with open(path, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=OP_COLUMNS)
+        w.writeheader()
+        w.writerows(rows)
+
+
 def clock_range(rows: list[dict]) -> tuple[int | None, int | None]:
     mhz = [r[f"cpu{i}_kHz"] / 1000.0 for r in rows for i in range(4) if r.get(f"cpu{i}_kHz") is not None]
     return (round(min(mhz)), round(max(mhz))) if mhz else (None, None)
@@ -154,6 +226,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--frames", type=int, default=50, help="timed frames")
     ap.add_argument("--warmup", type=int, default=10)
     ap.add_argument("--heat-soak-s", type=float, default=0.0, help="untimed frames for this many seconds")
+    ap.add_argument("--op-profile", type=int, default=0, metavar="K",
+                    help="after timing, profile K more frames per op (torch.profiler); needs --op-out")
+    ap.add_argument("--op-out", default=None, help="per-op CSV written by --op-profile")
     ap.add_argument("--out", required=True, help="output JSON")
     return ap
 
@@ -163,6 +238,8 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if a.frames < 1 or a.warmup < 0 or a.batch < 1 or a.threads < 1 or a.heat_soak_s < 0:
         ap.error("--frames/--batch/--threads must be >= 1, --warmup and --heat-soak-s >= 0")
+    if a.op_profile < 0 or (a.op_profile > 0) != bool(a.op_out):
+        ap.error("--op-profile K (K >= 1) and --op-out go together")
     if a.fan and a.cpu_mhz is None:
         ap.error("--fan needs --cpu-mhz")
 
@@ -197,6 +274,9 @@ def main(argv=None) -> int:
     lo, hi = clock_range(rows)
     temps = [r["temp_C"] for r in rows if r.get("temp_C") is not None]
     why = refusal(thr0, thr1, timed_rows, a.cpu_mhz)
+    op_rows = op_ms = None
+    if a.op_profile:                    # after the throttle checks: profiled frames are not part of the verdict
+        op_rows, op_ms = profile_ops(task, mode, a.op_profile)
 
     import torch
     try:
@@ -216,6 +296,10 @@ def main(argv=None) -> int:
            "latency_ms_per_image": per_image(s, a.batch), "started_utc": started.isoformat(),
            "wall_s": round(time.time() - t_wall, 3), "hostname": platform.node(), "kernel": platform.release(),
            "torch": torch.__version__, "torchvision": tv, "git_commit": git_commit()}
+    if op_rows is not None:
+        write_op_csv(a.op_out, op_rows)
+        out["op_profile"] = {"frames": a.op_profile, "csv": a.op_out}
+        out["profiled_latency_ms_per_frame"] = stats(op_ms)
     with open(a.out, "w") as f:
         json.dump(out, f, indent=1)
     print(f"{a.model} @ {a.imgsz} b{a.batch} t{a.threads}: {s['median']} ms/frame median "

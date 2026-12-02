@@ -184,3 +184,75 @@ def test_missing_default_check_image_is_a_usage_error(rig, tmp_path, monkeypatch
     with pytest.raises(SystemExit) as e:
         timing.main(["--model", "yolo11n.pt", "--imgsz", "64", "--out", str(tmp_path / "t.json")])
     assert e.value.code == 2 and rig.opts == []
+
+
+# ---- per-op profiling (--op-profile K / --op-out) -------------------------------------------------
+import csv
+
+torch = pytest.importorskip("torch")
+
+
+class TorchTask:
+    """A real tiny model so the profiler sees real aten events; advances the fake clock per call."""
+    def __init__(self, clock, per_call=0.010):
+        self.clock, self.per_call, self.calls = clock, per_call, 0
+        torch.manual_seed(0)
+        self.net = torch.nn.Sequential(torch.nn.Conv2d(3, 4, 3, stride=2, padding=1), torch.nn.ReLU(),
+                                       torch.nn.Flatten(), torch.nn.Linear(4 * 4 * 4, 2)).eval()
+        self.x = torch.zeros(1, 3, 8, 8)
+
+    def modes(self): return ["forward"]
+
+    def run_one(self, mode):
+        self.calls += 1
+        self.clock.t += self.per_call
+        with torch.no_grad():
+            self.net(self.x)
+
+
+def _op_run(rig, tmp_path, k=3, extra=()):
+    rig.task = TorchTask(rig.clock)
+    csv_path = tmp_path / "ops.csv"
+    code, j = _run(tmp_path, "--frames", "4", "--warmup", "1", "--op-profile", str(k), "--op-out", str(csv_path), *extra)
+    return code, j, list(csv.DictReader(open(csv_path)))
+
+
+def test_op_profile_csv_has_top_level_aten_rows_only(rig, tmp_path):
+    code, j, rows = _op_run(rig, tmp_path)
+    names = [r["name"] for r in rows]
+    assert code == 0
+    assert {"aten::conv2d", "aten::relu", "aten::linear"} <= set(names)
+    assert "aten::convolution" not in names and "aten::_convolution" not in names
+    assert "aten::addmm" not in names and "aten::mkldnn_convolution" not in names
+    assert all(n.startswith("aten::") for n in names)
+    assert list(rows[0]) == ["name", "input_shapes", "input_dtypes", "concrete_inputs", "calls_per_frame",
+                             "cpu_time_ms_per_frame", "self_cpu_time_ms_per_frame"]
+
+
+def test_op_profile_calls_per_frame_and_args(rig, tmp_path):
+    _, _, rows = _op_run(rig, tmp_path, k=3)
+    conv = next(r for r in rows if r["name"] == "aten::conv2d")
+    assert float(conv["calls_per_frame"]) == 1.0                  # 3 calls over 3 frames
+    assert json.loads(conv["input_shapes"])[0] == [1, 3, 8, 8]
+    assert json.loads(conv["concrete_inputs"].replace("None", "null"))[3:] == [[2, 2], [1, 1], [1, 1], 1]
+    assert float(conv["cpu_time_ms_per_frame"]) >= float(conv["self_cpu_time_ms_per_frame"]) >= 0
+
+
+def test_op_profile_frames_run_after_timing_and_stay_out_of_latency(rig, tmp_path):
+    code, j, _ = _op_run(rig, tmp_path, k=3)
+    assert rig.task.calls == 1 + 4 + 3                            # warm-up, timed, profiled
+    assert j["latency_ms_per_frame"]["n"] == 4 and j["latency_ms_per_frame"]["median"] == 10.0
+    p = j["profiled_latency_ms_per_frame"]
+    assert p["n"] == 3 and p["median"] == 10.0                    # profiled frames' own wall times
+    assert j["op_profile"] == {"frames": 3, "csv": str(tmp_path / "ops.csv")}
+
+
+def test_no_op_profile_leaves_json_unchanged(rig, tmp_path):
+    _, j = _run(tmp_path, "--frames", "3", "--warmup", "1")
+    assert "profiled_latency_ms_per_frame" not in j and "op_profile" not in j
+
+
+def test_op_profile_needs_op_out(rig, tmp_path):
+    with pytest.raises(SystemExit) as e:
+        timing.main(["--model", "tm", "--imgsz", "64", "--out", str(tmp_path / "t.json"), "--op-profile", "2"])
+    assert e.value.code == 2
