@@ -1,0 +1,212 @@
+"""Time a model on the Pi without the Monsoon: the latency half of the R7 calibrated quote.
+
+The calibrated tier quotes energy = latency measured here x predicted power, so this tool uses
+run.py's latency definition (wall time of one task.run_one(mode) per frame, divided by batch) and
+nothing else: no layer hooks, no op profiler, no PMIC sampler, no recorder. A 1 Hz sysfs sampler
+watches the arm clock, temperature and under-voltage alarm, and the throttle word is read before
+and after, so a run that was throttled or off its pinned clock is written with "refused": true
+(exit 3) and analytics ignores it. Prefer a refused file to a silently wrong latency.
+
+  python src/timing.py --model torchvision:resnet18 --imgsz 224 --cpu-mhz 2400 --fan full --out t.json
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import os
+import platform
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+
+import pinning
+from powersampler import _get_throttled
+from run import apply_threads, latency_stats
+from sysfs_sampler import SysfsSampler
+from tasks import make_task
+
+SCHEMA = "r7-timing-1"
+CLOCK = time.perf_counter            # module attribute so tests can inject a fake clock
+CLOCK_TOL_MHZ = 25                   # same tolerance as pinning.clock_errors
+EXIT_OK, EXIT_USAGE, EXIT_REFUSED = 0, 2, 3
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def read_throttled() -> int | None:
+    """vcgencmd get_throttled (the source run.py's snapshot_env uses), or None if unreadable."""
+    try:
+        return _get_throttled()
+    except Exception:   # noqa: BLE001 - a missing vcgencmd must not kill the timing run
+        return None
+
+
+def read_governor() -> str | None:
+    try:
+        with open("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor") as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def git_commit() -> str | None:
+    try:
+        p = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True, timeout=10)
+        return p.stdout.strip() or None if p.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def make_opts(task: str, imgsz: int, batch: int, quant: str) -> SimpleNamespace:
+    """The run.py arguments make_task reads, as tools/static_features.py _opts builds them, plus
+    batch and quant. Camera, check image and stream frames only affect the input tensor."""
+    return SimpleNamespace(imgsz=imgsz, conf=0.25, check_image=None, live_camera=False, batch=batch,
+                           input_image=None, frames_source="repeat", quant=quant, prune=None,
+                           quant_weights=None)
+
+
+def percentile(xs: list[float], q: float) -> float:
+    """Linear interpolation, as run.latency_stats does for p95."""
+    xs = sorted(xs)
+    pos = q * (len(xs) - 1)
+    lo = int(pos)
+    return xs[lo] + (xs[min(lo + 1, len(xs) - 1)] - xs[lo]) * (pos - lo)
+
+
+def stats(ms: list[float]) -> dict:
+    s = latency_stats(ms)
+    s["p90"] = round(percentile(ms, 0.90), 3)
+    return {k: s[k] for k in ("mean", "median", "p90", "p95", "n")}
+
+
+def per_image(s: dict, batch: int) -> dict:
+    return {k: (v if k == "n" else round(v / batch, 3)) for k, v in s.items()}
+
+
+def run_frames(task, mode: str, warmup: int, heat_soak_s: float, frames: int, clock=None, on_timing=None):
+    """Warm-up, untimed heat soak, then `frames` timed frames. Returns per-frame ms (timed only)."""
+    clock = clock or CLOCK
+    for _ in range(warmup):
+        task.run_one(mode)
+    if heat_soak_s > 0:
+        t0 = clock()
+        while clock() - t0 < heat_soak_s:
+            task.run_one(mode)
+    if on_timing:
+        on_timing()
+    ms = []
+    for _ in range(frames):
+        t = clock()
+        task.run_one(mode)
+        ms.append((clock() - t) * 1000.0)
+    return ms
+
+
+def clock_range(rows: list[dict]) -> tuple[int | None, int | None]:
+    mhz = [r[f"cpu{i}_kHz"] / 1000.0 for r in rows for i in range(4) if r.get(f"cpu{i}_kHz") is not None]
+    return (round(min(mhz)), round(max(mhz))) if mhz else (None, None)
+
+
+def refusal(thr0, thr1, timed_rows: list[dict], cpu_mhz: int | None) -> list[str]:
+    """Why this run cannot be used: throttling / under-voltage during timing, or an off-pin clock."""
+    why = []
+    mask, sticky = pinning.CURRENT_THROTTLE_MASK, pinning.STICKY_UNDERVOLT
+    for tag, thr in (("start", thr0), ("end", thr1)):
+        if thr is not None and thr & mask:
+            why.append(f"throttled at {tag} (get_throttled 0x{thr:x})")
+    if pinning.new_undervoltage(thr0, thr1):
+        why.append("under-voltage occurred during timing (sticky bit newly set)")
+    elif thr0 is not None and thr1 is not None and (thr1 & ~thr0) & ~mask:
+        why.append(f"throttling occurred during timing (new bits 0x{thr1 & ~thr0:x})")
+    if any(r.get("uv_alarm") == 1 for r in timed_rows):
+        why.append("live under-voltage alarm during timing")
+    if cpu_mhz is not None:
+        lo, hi = clock_range(timed_rows)
+        if lo is None:
+            why.append("no arm clock readings during timing")
+        elif lo < cpu_mhz - CLOCK_TOL_MHZ or hi > cpu_mhz + CLOCK_TOL_MHZ:
+            why.append(f"arm clock {lo}..{hi} MHz left {cpu_mhz} +/- {CLOCK_TOL_MHZ} MHz")
+    return why
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--model", required=True, help="yolo11n.pt | torchvision:resnet18")
+    ap.add_argument("--imgsz", type=int, required=True)
+    ap.add_argument("--task", default="image")
+    ap.add_argument("--quant", default="fp32")
+    ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--batch", type=int, default=1)
+    ap.add_argument("--cpu-mhz", type=int, default=None, choices=[1500, 2000, 2400],
+                    help="pin the clock (needs the sudo helper); omitted: do not pin, record the governor")
+    ap.add_argument("--fan", default=None, choices=["full", "auto"], help="fan mode; with --cpu-mhz only")
+    ap.add_argument("--frames", type=int, default=50, help="timed frames")
+    ap.add_argument("--warmup", type=int, default=10)
+    ap.add_argument("--heat-soak-s", type=float, default=0.0, help="untimed frames for this many seconds")
+    ap.add_argument("--out", required=True, help="output JSON")
+    return ap
+
+
+def main(argv=None) -> int:
+    ap = build_parser()
+    a = ap.parse_args(argv)
+    if a.frames < 1 or a.warmup < 0 or a.batch < 1 or a.threads < 1 or a.heat_soak_s < 0:
+        ap.error("--frames/--batch/--threads must be >= 1, --warmup and --heat-soak-s >= 0")
+    if a.fan and a.cpu_mhz is None:
+        ap.error("--fan needs --cpu-mhz")
+
+    started = datetime.datetime.now(datetime.timezone.utc)
+    t_wall = time.time()
+    apply_threads(a.threads)
+    if a.cpu_mhz is not None:
+        governor, fan = "pinned", a.fan or "none"
+        pinning.apply_mode(a.cpu_mhz, fan, governor)
+    else:
+        governor, fan = read_governor(), None
+    task = make_task(a.task, a.model, make_opts(a.task, a.imgsz, a.batch, a.quant))
+    mode = task.modes()[0]
+
+    sysfs = SysfsSampler(period_s=1.0)
+    thr0 = read_throttled()
+    sysfs.start()
+    timed_from = []
+    try:
+        ms = run_frames(task, mode, a.warmup, a.heat_soak_s, a.frames,
+                        on_timing=lambda: (sysfs.read_once(), timed_from.append(len(sysfs.rows()) - 1)))
+        sysfs.read_once()               # a reading at the end of timing, even for a sub-second run
+    finally:
+        sysfs.stop()
+    thr1 = read_throttled()
+    rows = sysfs.rows()
+    timed_rows = rows[timed_from[0]:]
+    lo, hi = clock_range(rows)
+    temps = [r["temp_C"] for r in rows if r.get("temp_C") is not None]
+    why = refusal(thr0, thr1, timed_rows, a.cpu_mhz)
+
+    import torch
+    try:
+        import torchvision
+        tv = torchvision.__version__
+    except ImportError:
+        tv = None
+    s = stats(ms)
+    out = {"schema": SCHEMA, "model": a.model, "task": a.task, "imgsz": a.imgsz, "quant": a.quant,
+           "threads": a.threads, "batch": a.batch, "cpu_mhz_requested": a.cpu_mhz, "governor": governor,
+           "fan": fan, "arm_mhz_min": lo, "arm_mhz_max": hi,
+           "temp_c_start": temps[0] if temps else None, "temp_c_max": max(temps) if temps else None,
+           "throttled_start": thr0, "throttled_end": thr1, "refused": bool(why),
+           "refused_reason": "; ".join(why) or None, "frames": a.frames, "warmup": a.warmup,
+           "heat_soak_s": a.heat_soak_s, "latency_ms_per_frame": s,
+           "latency_ms_per_image": per_image(s, a.batch), "started_utc": started.isoformat(),
+           "wall_s": round(time.time() - t_wall, 3), "hostname": platform.node(), "kernel": platform.release(),
+           "torch": torch.__version__, "torchvision": tv, "git_commit": git_commit()}
+    with open(a.out, "w") as f:
+        json.dump(out, f, indent=1)
+    print(f"{a.model} @ {a.imgsz} b{a.batch} t{a.threads}: {s['median']} ms/frame median "
+          f"(n={s['n']}){' REFUSED: ' + out['refused_reason'] if why else ''} -> {a.out}")
+    return EXIT_REFUSED if why else EXIT_OK
+
+
+if __name__ == "__main__":
+    sys.exit(main())

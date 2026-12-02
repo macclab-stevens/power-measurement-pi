@@ -1,0 +1,154 @@
+# tests/test_timing.py -- src/timing.py end to end with a fake task, sysfs, pinning and clock:
+# the Pi-side timing run behind the R7 calibrated tier (latency measured here x predicted power).
+import json
+import os
+import sys
+import types
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+import pytest
+
+import timing
+
+KEYS = {"schema", "model", "task", "imgsz", "quant", "threads", "batch", "cpu_mhz_requested", "governor", "fan",
+        "arm_mhz_min", "arm_mhz_max", "temp_c_start", "temp_c_max", "throttled_start", "throttled_end", "refused",
+        "refused_reason", "frames", "warmup", "heat_soak_s", "latency_ms_per_frame", "latency_ms_per_image",
+        "started_utc", "wall_s", "hostname", "kernel", "torch", "torchvision", "git_commit"}
+
+
+class FakeClock:
+    """perf_counter stand-in: every run_one advances it by the task's per-call cost."""
+    def __init__(self): self.t = 0.0
+    def __call__(self): return self.t
+
+
+class FakeTask:
+    def __init__(self, clock, costs=None):
+        self.clock, self.calls, self.costs = clock, 0, costs or []
+        self.timed_from = None
+
+    def modes(self): return ["forward"]
+
+    def run_one(self, mode):
+        # first frames (warm-up) cost 1 s; later ones follow `costs`, then 0.010 s
+        i = self.calls
+        self.calls += 1
+        self.clock.t += self.costs[i] if i < len(self.costs) else 0.010
+
+
+class FakeSysfs:
+    mhz = 2400
+    temps = (50.0, 61.0)
+
+    def __init__(self, period_s=1.0):
+        self._rows = []
+
+    def _row(self, mhz, t):
+        return {"t_real_ns": 0, **{f"cpu{i}_kHz": mhz * 1000 for i in range(4)}, "temp_C": t, "fan_state": 4,
+                "uv_alarm": 0}
+
+    def start(self): self._rows.append(self._row(self.mhz, self.temps[0]))
+    def stop(self): pass
+    def read_once(self):
+        self._rows.append(self._row(self.mhz, self.temps[1]))
+        return self._rows[-1]
+    def rows(self): return list(self._rows)
+
+
+@pytest.fixture
+def rig(monkeypatch):
+    clock = FakeClock()
+    rig = types.SimpleNamespace(clock=clock, task=FakeTask(clock), applied=[], thr=[0, 0], uv=False)
+    monkeypatch.setattr(timing, "make_task", lambda name, model, opt: rig.task)
+    monkeypatch.setattr(timing, "SysfsSampler", FakeSysfs)
+    monkeypatch.setattr(timing, "apply_threads", lambda n: {"torch": n})
+    monkeypatch.setattr(timing.pinning, "apply_mode", lambda *a: rig.applied.append(a) or "ok")
+    monkeypatch.setattr(timing.pinning, "status", lambda: "pinned 2400")
+    seq = iter(lambda: rig.thr.pop(0) if len(rig.thr) > 1 else rig.thr[0], None)
+    monkeypatch.setattr(timing, "read_throttled", lambda: next(seq))
+    monkeypatch.setattr(timing, "CLOCK", clock)
+    monkeypatch.setattr(timing, "git_commit", lambda: "abc123")
+    monkeypatch.setattr(timing, "read_governor", lambda: "ondemand")
+    FakeSysfs.mhz = 2400
+    return rig
+
+
+def _run(tmp_path, *argv):
+    out = tmp_path / "t.json"
+    code = timing.main(["--model", "tm", "--imgsz", "64", "--out", str(out), *argv])
+    return code, json.loads(out.read_text())
+
+
+def test_frame_counts_and_every_key(rig, tmp_path):
+    code, j = _run(tmp_path, "--frames", "7", "--warmup", "3")
+    assert code == 0 and set(j) == KEYS and j["schema"] == "r7-timing-1"
+    assert rig.task.calls == 3 + 7
+    assert j["frames"] == 7 and j["warmup"] == 3 and j["latency_ms_per_frame"]["n"] == 7
+    assert not j["refused"] and j["refused_reason"] is None and j["git_commit"] == "abc123"
+    assert j["temp_c_start"] == 50.0 and j["temp_c_max"] == 61.0
+    assert j["arm_mhz_min"] == j["arm_mhz_max"] == 2400 and j["cpu_mhz_requested"] is None
+
+
+def test_stats_come_from_timed_frames_only(rig, tmp_path):
+    rig.task.costs = [5.0, 5.0]                   # slow warm-up frames
+    _, j = _run(tmp_path, "--frames", "5", "--warmup", "2")
+    s = j["latency_ms_per_frame"]
+    assert s["mean"] == s["median"] == s["p95"] == s["p90"] == 10.0 and s["n"] == 5
+
+
+def test_p90_interpolates_like_p95(rig, tmp_path):
+    rig.task.costs = [0.0] + [0.001 * k for k in range(1, 11)]       # warm-up 1, then 1..10 ms
+    _, j = _run(tmp_path, "--frames", "10", "--warmup", "1")
+    assert j["latency_ms_per_frame"]["p90"] == pytest.approx(9.1, abs=1e-2)
+
+
+def test_per_image_is_divided_by_batch(rig, tmp_path):
+    _, j = _run(tmp_path, "--frames", "4", "--warmup", "1", "--batch", "4")
+    f, i = j["latency_ms_per_frame"], j["latency_ms_per_image"]
+    assert j["batch"] == 4 and i["n"] == f["n"]
+    for k in ("mean", "median", "p90", "p95"):
+        assert i[k] == pytest.approx(f[k] / 4, abs=1e-3)
+
+
+def test_throttle_during_timing_is_refused(rig, tmp_path):
+    rig.thr[:] = [0, 0x5]                         # under-voltage + capped active at the end
+    code, j = _run(tmp_path, "--frames", "3", "--warmup", "1")
+    assert code == 3 and j["refused"] and "throttl" in j["refused_reason"]
+    assert j["throttled_start"] == 0 and j["throttled_end"] == 0x5
+
+
+def test_new_sticky_undervoltage_is_refused(rig, tmp_path):
+    rig.thr[:] = [0, 0x10000]
+    code, j = _run(tmp_path, "--frames", "3", "--warmup", "1")
+    assert code == 3 and "under-voltage" in j["refused_reason"]
+
+
+def test_clock_outside_tolerance_is_refused(rig, tmp_path):
+    FakeSysfs.mhz = 2000
+    code, j = _run(tmp_path, "--frames", "3", "--warmup", "1", "--cpu-mhz", "2400")
+    assert code == 3 and j["refused"] and "2400" in j["refused_reason"]
+    assert j["arm_mhz_min"] == 2000
+
+
+def test_pinned_clock_inside_tolerance_passes(rig, tmp_path):
+    code, j = _run(tmp_path, "--frames", "3", "--warmup", "1", "--cpu-mhz", "2400", "--fan", "full")
+    assert code == 0 and rig.applied == [(2400, "full", "pinned")]
+    assert j["cpu_mhz_requested"] == 2400 and j["governor"] == "pinned" and j["fan"] == "full"
+
+
+def test_no_cpu_mhz_means_no_pinning(rig, tmp_path):
+    code, j = _run(tmp_path, "--frames", "3", "--warmup", "1")
+    assert code == 0 and rig.applied == [] and j["governor"] == "ondemand"
+
+
+def test_heat_soak_runs_untimed_frames_for_at_least_the_time(rig, tmp_path):
+    _, j = _run(tmp_path, "--frames", "5", "--warmup", "2", "--heat-soak-s", "1")
+    # 0.010 s per frame: >= 100 soak frames on top of warm-up and timed frames, none of them timed
+    assert rig.task.calls >= 2 + 100 + 5
+    assert j["latency_ms_per_frame"]["n"] == 5 and j["heat_soak_s"] == 1.0
+
+
+def test_usage_error_exits_2(rig, tmp_path):
+    with pytest.raises(SystemExit) as e:
+        timing.main(["--model", "tm", "--imgsz", "64", "--out", str(tmp_path / "x.json"), "--frames", "0"])
+    assert e.value.code == 2
