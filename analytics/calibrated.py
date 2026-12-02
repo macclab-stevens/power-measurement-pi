@@ -6,12 +6,14 @@ timing file's MEAN per image: the R6 table's `latency_ms` is the mean of the tra
 a mean of per-frame energy, so mean latency x mean power is the consistent product (the median is kept for reports).
 
 Bare `timing.py` latency runs about 1.5 % below `run.py` under measurement conditions (perf counters, Monsoon sampler, sysfs
-sampler), so `t = timing mean x scale` with `scale` and the spread `rel` from `reports/r7/timing_calibration.json` (written by
-`calibrated-check`); absent that file the scale is 1 and the flag `timing scale uncalibrated` is raised. A timing taken at another
-clock than the mission's is moved by the bundle's latency-model ratio t_hat(f_mission) / t_hat(f_timed) and flagged.
+sampler), so `t = timing mean x scale + offset_ms` (affine: bare timing also misses a fixed per-frame cost) with `scale`, `offset_ms` and the
+spread `rel` from `reports/r7/timing_calibration.json` (written by `calibrated-check`); absent that file the scale is 1 and the flag
+`timing scale uncalibrated` is raised. A timing taken at another clock than the mission's is calibrated at the clock it was timed
+at, then moved by the bundle's latency-model ratio t_hat(f_mission) / t_hat(f_timed) and flagged; its band uses the measured
+`transfer_rel` when the file has it.
 
 Band: half-width in log space sqrt(q_P^2 + q_t^2) around e (lo = e exp(-q), hi = e exp(q)); q_P is the conformal half-width of the
-power model (`qcf`, a log-space half-width like every lockbox5 band) and q_t = log(1 + rel) for the timing. Exploratory until
+power model (`qcf`, a log-space half-width like every lockbox5 band) and q_t = log(1 + rel) for the timing (log(1 + transfer_rel) for a clock-transferred one). Exploratory until
 lockbox 6: nothing here has been scored on a held-out set.
 """
 from __future__ import annotations
@@ -137,20 +139,27 @@ def load_timing(paths, warnings: list | None = None, prefer_mhz: int | None = No
 
 
 def load_timing_calibration(path=None) -> dict:
-    """{scale, rel, sha256, flags} of the timing calibration file (default `TIMING_CALIBRATION`). Absent: scale 1.0, rel
-    `LATENCY_TRANSFER_REL`, no sha and the flag `timing scale uncalibrated`."""
+    """{scale, offset_ms, rel, transfer_rel, sha256, flags} of the timing calibration file (default `TIMING_CALIBRATION`). Absent: scale 1.0, rel
+    `LATENCY_TRANSFER_REL`, no sha and the flag `timing scale uncalibrated`. A file without offset_ms reads 0, without transfer_rel None."""
     p = Path(TIMING_CALIBRATION if path is None else path)
     if not p.is_file():
-        return {"scale": 1.0, "rel": LATENCY_TRANSFER_REL, "sha256": None, "flags": [UNCALIBRATED_FLAG]}
+        return {"scale": 1.0, "offset_ms": 0.0, "rel": LATENCY_TRANSFER_REL, "transfer_rel": None,
+                "sha256": None, "flags": [UNCALIBRATED_FLAG]}
     raw = p.read_bytes()
     try:
         d = json.loads(raw)
         scale, rel = float(d["scale"]), float(d["rel"])
+        off = float(d.get("offset_ms", 0.0))
+        tr = None if d.get("transfer_rel") is None else float(d["transfer_rel"])
     except (ValueError, KeyError, TypeError) as exc:
         raise lb.LockboxError(f"timing calibration {p} is unreadable or lacks scale / rel: {exc!r}") from None
     if not (math.isfinite(scale) and scale > 0 and math.isfinite(rel) and 0 <= rel < 1):
         raise lb.LockboxError(f"timing calibration {p}: need a finite scale > 0 and rel in [0, 1), got scale={scale}, rel={rel}")
-    return {"scale": scale, "rel": rel, "sha256": hashlib.sha256(raw).hexdigest(), "flags": []}
+    if not (math.isfinite(off) and abs(off) < 50):
+        raise lb.LockboxError(f"timing calibration {p}: need a finite |offset_ms| < 50, got {off}")
+    if tr is not None and not (math.isfinite(tr) and 0 <= tr < 1):
+        raise lb.LockboxError(f"timing calibration {p}: transfer_rel must be null or in [0, 1), got {tr}")
+    return {"scale": scale, "offset_ms": off, "rel": rel, "transfer_rel": tr, "sha256": hashlib.sha256(raw).hexdigest(), "flags": []}
 
 
 def load_power_model(man: dict) -> tuple:
@@ -186,15 +195,20 @@ def predict_per_image_calibrated(ctx, keys, cpu_mhz, timings: dict, power: tuple
     pmodel, qp = power
     blind, feats = lockbox5.predict_per_image(ctx, have, mhz, rig)
     P = dict(zip(zip(feats["base_model"], feats["imgsz"].astype(int)), (float(x) for x in pmodel.predict(feats))))
-    qt = math.log1p(cal["rel"])
-    q = math.hypot(qp, qt)
+    off = cal.get("offset_ms", 0.0)
     out = {}
     for k in have:
         r = timings[(*k, "fp32")]
-        t = r.t_mean_ms * cal["scale"]
+        t = r.t_mean_ms * cal["scale"] + off
+        rel = cal["rel"]
         if r.clock_mhz != mhz:
             t *= latency_clock_ratio(ctx, k[0], k[1], r.clock_mhz, mhz, rig)
-            notes["flags"].append(f"{k[0]}@{k[1]}: clock-transferred latency (timed at {r.clock_mhz} MHz)")
+            flag = f"{k[0]}@{k[1]}: clock-transferred latency (timed at {r.clock_mhz} MHz)"
+            if cal.get("transfer_rel") is not None:
+                rel, flag = cal["transfer_rel"], flag + " (band from the measured transfer spread)"
+            notes["flags"].append(flag)
+        qt = math.log1p(rel)
+        q = math.hypot(qp, qt)
         e = t * P[k]
         b = blind[k]            # the power is still the blind prediction: keep its novelty and extrapolation verdict
         out[k] = mission.PerImage(e, e * math.exp(-q), e * math.exp(q), t, t * math.exp(-qt), t * math.exp(qt), b.flagged,

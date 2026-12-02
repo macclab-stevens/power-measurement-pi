@@ -53,9 +53,11 @@ def test_check_one_session_ratios_and_summary(tmp_path):
     assert df.at["A2400", "ratio_median"] == pytest.approx(1.0) and df.at["B2400", "ratio_median"] == pytest.approx(195 / 190)
     assert np.isnan(df.at["C2000", "ratio_median"]) and s["n_median"] == 4
     assert s["median_abs_dev"] == pytest.approx(0.0125) and s["worst_abs_dev"] == pytest.approx(0.02)
-    assert s["scale"] == pytest.approx(np.median([100 / 98, 125 / 124, 160 / 158, 200 / 196, 1.0]))
-    ratios = np.array([0.98, 124 / 125, 158 / 160, 0.98, 1.0])
-    assert s["rel"] == pytest.approx(np.percentile(np.abs(ratios / np.median(ratios) - 1), 90))
+    t = df["timing_mean_ms"].to_numpy()
+    y = df["table_latency_ms"].to_numpy()
+    sc, off = cc.fit_affine(t, y)
+    assert s["scale"] == pytest.approx(sc) and s["offset_ms"] == pytest.approx(off) and s["method"] == "affine-lomo"
+    assert s["rel"] == pytest.approx(s["lomo_p90"]) and s["transfer_rel"] is None      # 2 transfer predictions < 10
     assert "n_spread" not in s
 
 
@@ -66,7 +68,7 @@ def test_check_two_sessions_spread_and_averaged_timing(tmp_path):
     assert df.at["A2400", "session_spread"] == pytest.approx(101 / 98 - 1) and df.at["B2400", "session_spread"] == pytest.approx(0.0)
     assert s["n_spread"] == 2 and s["spread_max"] == pytest.approx(101 / 98 - 1)
     assert s["spread_median"] == pytest.approx((101 / 98 - 1) / 2) and s["spread_p90"] == pytest.approx(0.9 * (101 / 98 - 1))
-    assert s["rel"] == max(s["rel_resid_p90"], s["spread_p90"]) and "n_median" not in s and "n_transfer" not in s
+    assert s["rel"] == max(s["lomo_p90"], s["spread_p90"]) and "n_median" not in s and "n_transfer" not in s
 
 
 def test_clock_transfer_from_2400_to_1500_and_2000(tmp_path):
@@ -99,7 +101,8 @@ def test_cli_check_writes_csv_and_calibration(tmp_path, capsys, monkeypatch):
     assert doc["n"] == 5 and doc["exploratory"] is False and doc["timing_dirs"] == [str(d1), str(d2)]
     assert doc["table"]["path"] == str(t) and len(doc["table"]["sha256"]) == 64 and doc["computed_utc"]
     loaded = calibrated.load_timing_calibration(cal)           # the file Task 3 reads validates
-    assert loaded["scale"] == doc["scale"] and loaded["rel"] == doc["rel"]
+    assert loaded["scale"] == doc["scale"] and loaded["rel"] == doc["rel"] and loaded["offset_ms"] == doc["offset_ms"]
+    assert doc["method"] == "affine-lomo" and doc["transfer_rel"] is None
     assert "cross-session spread" in capsys.readouterr().out
 
 
@@ -130,6 +133,62 @@ def test_validate_calibration():
     for bad in ({"n": 9, "scale": 1.0, "rel": 0.1}, {"n": 12, "scale": 0.0, "rel": 0.1}, {"n": 12, "scale": float("nan"), "rel": 0.1},
                 {"n": 12, "scale": 1.0, "rel": 1.0}, {"n": 12, "scale": 1.0, "rel": float("inf")}):
         assert cc.validate_calibration(bad)
+
+
+def test_validate_calibration_new_fields():
+    ok = {"n": 12, "scale": 1.02, "rel": 0.03}
+    assert cc.validate_calibration({**ok, "offset_ms": 0.9, "transfer_rel": 0.06}) is None
+    assert cc.validate_calibration({**ok, "offset_ms": -49.0, "transfer_rel": None}) is None
+    for bad in ({"offset_ms": 50.0}, {"offset_ms": -50.0}, {"offset_ms": float("nan")}, {"offset_ms": 0.0, "transfer_rel": 1.0},
+                {"offset_ms": 0.0, "transfer_rel": -0.1}, {"offset_ms": 0.0, "transfer_rel": float("nan")}):
+        assert cc.validate_calibration({**ok, **bad})
+
+
+def synth(n_models=6, per=3, s=1.02, a=0.9, noise=0.0, seed=0):
+    rng = np.random.default_rng(seed)
+    t = np.repeat(np.linspace(5.0, 400.0, n_models), per) * rng.uniform(0.9, 1.1, n_models * per)
+    y = (t * s + a) * (1 + noise * rng.standard_normal(t.size))
+    return pd.DataFrame({"model": np.repeat([f"m{i}" for i in range(n_models)], per), "t": t, "y": y})
+
+
+def test_affine_fit_recovers_scale_and_offset():
+    d = synth()
+    s, a = cc.fit_affine(d["t"].to_numpy(), d["y"].to_numpy())
+    assert s == pytest.approx(1.02, abs=1e-9) and a == pytest.approx(0.9, abs=1e-9)
+    s, a = cc.fit_affine(*(synth(noise=0.01, seed=3)[["t", "y"]].to_numpy().T))
+    assert s == pytest.approx(1.02, abs=0.01) and a == pytest.approx(0.9, abs=1.0)
+
+
+def test_lomo_residual_excludes_the_held_out_model():
+    d = synth()
+    d.loc[d["model"] == "m0", "y"] *= 1.5                     # an outlier model: in-sample fit would partly absorb it
+    r = cc.lomo_residuals(d["model"].to_numpy(), d["t"].to_numpy(), d["y"].to_numpy())
+    m0 = (d["model"] == "m0").to_numpy()
+    rest = ~m0
+    s, a = cc.fit_affine(d["t"][rest].to_numpy(), d["y"][rest].to_numpy())
+    assert r[m0] == pytest.approx((s * d["t"][m0] + a) / d["y"][m0] - 1)       # fitted without m0, evaluated on m0
+    assert np.all(np.abs(r[m0]) > 0.3)                                          # the held-out model is badly predicted
+    assert np.abs(r[rest]).max() > 0.01                                         # others lose a little (their refit includes m0)
+
+
+def test_transfer_rel_computed_with_ten_or_more_predictions(tmp_path):
+    specs, rows = [], []
+    for i in range(6):
+        m = f"resnet{i}"
+        for mhz, lat in ((2400, 100.0 + i), (2000, 125.0 + i), (1500, 160.0 + i)):
+            specs.append((m, mhz, lat * 0.98, lat * 0.98))
+            rows.append({"config_key": f"{m}{mhz}", "base_model": m, "imgsz": 224, "precision": "fp32", "threads": 4, "batch": 1,
+                         "cpu_mhz": mhz, "cell_ids": "x", "latency_ms": lat})
+    d = tmp_path / "d"
+    d.mkdir()
+    for i, (m, mhz, mean, med) in enumerate(specs):
+        write(d, f"{i}.json", timing_doc(model=f"torchvision:{m}", mean=mean, median=med, mhz=mhz, arm_max=mhz))
+    res = cc.check(pd.DataFrame(rows), [d], None, lambda m, s, a, b: {(2400, 2000): 1.30, (2400, 1500): 1.6}[(a, b)])
+    s, df = res["summary"], res["rows"]
+    assert s["n_transfer"] == 12
+    assert s["transfer_rel"] == pytest.approx(np.percentile(df["transfer_err"].dropna().abs(), 90)) and s["transfer_rel"] > 0
+    assert cc.validate_calibration(s) is None
+    assert "transfer" in cc.format_summary(s) and "leave-one-model-out" in cc.format_summary(s)
 
 
 def lockbox_csv(path, cand, rows):

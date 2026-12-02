@@ -35,6 +35,19 @@ mission-holdout scores (`analytics/reports/r5/lockbox4.md`), never from cross-va
   3.26 A on single samples and 3.19 A over 1 ms windows. These are Monsoon-side values, taken at 5.40 V through the
   harness. They are not part of the quote yet (R7 Phase 6).
 
+### R7 calibrated tier
+
+- **Time the model at the mission clock.** Energy per image is latency measured on the Pi (`src/timing.py`) times predicted
+  power. Bare timing runs a little faster than a measurement run (the R6 table's latency), so `calibrated-check` fits an
+  affine correction, t = scale x timing + offset_ms, to the 88 R6 configurations re-timed on 2026-12-02: scale 1.0131,
+  offset 0.92 ms (small models fall about 1 ms short per frame). Left out one model at a time, it reproduces the table's
+  latency with a median error of 0.56 %, p90 1.56 % and a maximum of 4.8 % (swin_t at 1500 and 2000 MHz). A scale alone
+  gave 0.95 %, 2.5 % and 4.7 %.
+- **A clock-transferred quote has a wider band.** A model timed at 2400 MHz and quoted at another clock is moved by the
+  bundle's latency ratio and flagged. Over the 34 predictions to 1500 and 2000 MHz the transfer error has a median of
+  2.0 %, p90 6.0 % and a maximum of 10.4 % (yolov8m at 640, 1500 MHz). Such a quote takes its timing band from that
+  measured p90 (`transfer_rel`) instead of the 1.6 % above. Timing at the mission clock avoids it.
+
 ## Not covered
 
 Camera capture, radio (Wi-Fi is off during every measurement), training, language models, and missions longer than

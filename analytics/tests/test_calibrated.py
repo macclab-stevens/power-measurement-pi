@@ -210,6 +210,33 @@ def test_calibration_scale_and_rel_enter_the_latency_and_band():
     assert notes["flags"] == [] and notes["calibration_sha256"] == "abc"
 
 
+def test_calibration_offset_is_applied_at_the_timed_clock_before_transfer():
+    ctx = make_ctx()
+    cal = {"scale": 1.02, "offset_ms": 1.0, "rel": 0.05, "sha256": "abc", "flags": []}
+    out, _ = calibrated.predict_per_image_calibrated(ctx, [("resnet18", 224)], 2400, {("resnet18", 224, "fp32"): rec()},
+                                                     (Fake(1.0), 0.2), cal)
+    assert out[("resnet18", 224)].t_ms == pytest.approx(80.0 * 1.02 + 1.0)
+    out, _ = calibrated.predict_per_image_calibrated(ctx, [("resnet18", 224)], 1500, {("resnet18", 224, "fp32"): rec()},
+                                                     (Fake(1.0), 0.2), cal)
+    assert out[("resnet18", 224)].t_ms == pytest.approx((80.0 * 1.02 + 1.0) * 40.0 / 24.0)
+
+
+def test_transferred_entry_uses_transfer_rel_band_and_flag_text():
+    ctx = make_ctx()
+    cal = {"scale": 1.0, "offset_ms": 0.0, "rel": 0.02, "transfer_rel": 0.06, "sha256": "abc", "flags": []}
+    t = {("resnet18", 224, "fp32"): rec(clock=2400)}
+    out, notes = calibrated.predict_per_image_calibrated(ctx, [("resnet18", 224)], 1500, t, (Fake(1.0), 0.2), cal)
+    pi, qt = out[("resnet18", 224)], np.log(1.06)
+    assert pi.t_hi_ms == pytest.approx(pi.t_ms * np.exp(qt)) and pi.e_hi_mJ == pytest.approx(pi.e_mJ * np.exp(np.hypot(0.2, qt)))
+    assert any("(timed at 2400 MHz) (band from the measured transfer spread)" in f for f in notes["flags"])
+    out, notes = calibrated.predict_per_image_calibrated(ctx, [("resnet18", 224)], 2400, t, (Fake(1.0), 0.2), cal)   # not transferred
+    assert out[("resnet18", 224)].t_hi_ms == pytest.approx(80.0 * 1.02)
+    old = {"scale": 1.0, "rel": 0.02, "sha256": "abc", "flags": []}                    # old-format calibration: rel for transfers
+    out, notes = calibrated.predict_per_image_calibrated(ctx, [("resnet18", 224)], 1500, t, (Fake(1.0), 0.2), old)
+    pi = out[("resnet18", 224)]
+    assert pi.t_hi_ms == pytest.approx(pi.t_ms * 1.02) and not any("measured transfer spread" in f for f in notes["flags"])
+
+
 def test_clock_transfer_scales_latency_and_flags():
     ctx = make_ctx()
     out, notes = calibrated.predict_per_image_calibrated(ctx, [("resnet18", 224)], 1500,
@@ -297,3 +324,14 @@ def test_cli_mission_predict_timing_missing_path_is_an_error(frozen, tmp_path, c
     p = write(tmp_path, "prof.json", PROF)
     assert cli.main(["mission-predict", str(p), "--timing", str(tmp_path / "nope.json")]) == 1
     assert "nope.json" in capsys.readouterr().err
+
+
+def test_timing_calibration_offset_and_transfer_rel_load(tmp_path):
+    p = write(tmp_path, "c2.json", {"scale": 1.01, "offset_ms": 0.9, "rel": 0.02, "transfer_rel": 0.06})
+    c = calibrated.load_timing_calibration(p)
+    assert c["offset_ms"] == 0.9 and c["transfer_rel"] == 0.06
+    old = calibrated.load_timing_calibration(write(tmp_path, "c3.json", {"scale": 1.01, "rel": 0.02}))
+    assert old["offset_ms"] == 0.0 and old["transfer_rel"] is None
+    for bad in ({"offset_ms": 80.0}, {"offset_ms": float("nan")}, {"transfer_rel": 1.0}, {"transfer_rel": -0.1}):
+        with pytest.raises(lb.LockboxError):
+            calibrated.load_timing_calibration(write(tmp_path, "bad.json", {"scale": 1.0, "rel": 0.02, **bad}))

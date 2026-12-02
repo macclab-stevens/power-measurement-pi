@@ -7,10 +7,13 @@ median ratio uses the timing median against the median of the table cells' own p
 skipped for a configuration whose cells cannot be reached. With two timing directories (two sessions) the per-configuration
 timing is the mean of the two, and the cross-session spread is |t2 / t1 - 1| per configuration.
 
-`scale` of the calibration file is the median of (table latency / timing mean): the factor that turns a bare timing into what
-`run.py` measures. `rel` is the 90th percentile of |ratio_i / median ratio - 1| (the timing's residual spread after the scale), or
-the larger of that and the cross-session p90 spread. The configurations are R6 training configurations, not holdouts, so
-`exploratory` is false; the replay is on spent lockboxes and says so.
+The calibration is affine, t = scale x timing mean + offset_ms: bare timing runs faster than `run.py` under measurement
+conditions by a fixed per-frame cost (small models fall ~1 ms short) as well as a proportional one. Both are fitted by relative
+least squares, minimising sum(((s t_i + a) / y_i - 1)^2). `rel` is the 90th percentile of the absolute LEAVE-ONE-MODEL-OUT
+residual (every model's configurations predicted by a fit that never saw that model; the honest spread for a model that was never
+re-timed), or the larger of that and the cross-session p90 spread. `transfer_rel` is the p90 of |error| of the clock-transfer
+predictions (2400 timing moved to 1500 / 2000 with the bundle's ratio), null below 10 predictions. The configurations are R6
+training configurations, not holdouts, so `exploratory` is false; the replay is on spent lockboxes and says so.
 """
 from __future__ import annotations
 
@@ -28,6 +31,9 @@ import settings
 TABLE = settings.HERE / "reports" / "r6" / "mode_a_configs_r6.csv"
 CALIBRATION_OUT = settings.HERE / "reports" / "r7" / "timing_calibration.json"
 MIN_CALIBRATION_N = 10          # fewest matched configurations a calibration file may rest on
+MIN_TRANSFER_N = 10             # fewest clock-transfer predictions a transfer_rel may rest on
+MAX_OFFSET_MS = 50.0            # |offset_ms| at or above this is not a calibration
+METHOD = "affine-lomo"
 CLOCK_FROM = 2400
 CLOCK_TO = (1500, 2000)
 REPLAY_FILES = (("lockbox3", settings.HERE / "reports" / "r4" / "lockbox3_mode_a.csv", ("AUTO", "M4Physics")),
@@ -63,6 +69,25 @@ def _cell_median(cell_ids: str, index: dict) -> float | None:
 
 def _q(x, q) -> float:
     return float(np.percentile(np.asarray(x, float), q))
+
+
+def fit_affine(t, y) -> tuple:
+    """(scale, offset_ms) minimising sum(((s t_i + a) / y_i - 1)^2): relative least squares of y on t."""
+    t, y = np.asarray(t, float), np.asarray(y, float)
+    sol = np.linalg.lstsq(np.column_stack([t / y, 1.0 / y]), np.ones(len(t)), rcond=None)[0]
+    return float(sol[0]), float(sol[1])
+
+
+def lomo_residuals(models, t, y) -> np.ndarray:
+    """(s t + a) / y - 1 per configuration, with (s, a) refitted without that configuration's model. A single model has no
+    held-out fit: its residual is the in-sample one."""
+    models, t, y = np.asarray(models), np.asarray(t, float), np.asarray(y, float)
+    out = np.empty(len(t))
+    for m in np.unique(models):
+        held = models == m
+        s, a = fit_affine(t[~held], y[~held]) if (~held).any() else fit_affine(t, y)
+        out[held] = (s * t[held] + a) / y[held] - 1
+    return out
 
 
 def check(table: pd.DataFrame, timing_dirs: list, cell_index: dict | None = None, ratio_fn=None, warnings: list | None = None) -> dict:
@@ -106,22 +131,26 @@ def check(table: pd.DataFrame, timing_dirs: list, cell_index: dict | None = None
                 df.at[i, "transfer_err"] = pred / df.at[i, "timing_mean_ms"] - 1
     s = {"n": len(df), "median_abs_dev": float(df["abs_dev"].median()), "worst_abs_dev": float(df["abs_dev"].max()),
          "median_ratio": float(df["ratio"].median())}
-    s["scale"] = float((df["table_latency_ms"] / df["timing_mean_ms"]).median())
-    resid = (df["ratio"] / s["median_ratio"] - 1).abs()
-    s["rel_resid_p90"] = _q(resid, 90)
+    t_, y_ = df["timing_mean_ms"].to_numpy(), df["table_latency_ms"].to_numpy()
+    s["scale"], s["offset_ms"] = fit_affine(t_, y_)
+    df["lomo_resid"] = lomo_residuals(df["model"].to_numpy(), t_, y_)
+    lo = df["lomo_resid"].abs()
+    s.update(method=METHOD, lomo_median=float(lo.median()), lomo_p90=_q(lo, 90), lomo_max=float(lo.max()))
     mr = df["ratio_median"].dropna()
     if len(mr):
         s["n_median"] = len(mr)
         s["median_abs_dev_median_ratio"] = float((mr - 1).abs().median())
         s["worst_abs_dev_median_ratio"] = float((mr - 1).abs().max())
     sp = df["session_spread"].dropna()
-    s["rel"] = s["rel_resid_p90"]
+    s["rel"] = s["lomo_p90"]
     if len(sp):
         s.update(n_spread=len(sp), spread_median=float(sp.median()), spread_p90=_q(sp, 90), spread_max=float(sp.max()))
-        s["rel"] = max(s["rel_resid_p90"], s["spread_p90"])
+        s["rel"] = max(s["lomo_p90"], s["spread_p90"])
     tr = df["transfer_err"].dropna().abs()
     if len(tr):
-        s.update(n_transfer=len(tr), transfer_median_abs=float(tr.median()), transfer_max_abs=float(tr.max()))
+        s.update(n_transfer=len(tr), transfer_median_abs=float(tr.median()), transfer_max_abs=float(tr.max()),
+                 transfer_p90=_q(tr, 90))
+    s["transfer_rel"] = s["transfer_p90"] if len(tr) >= MIN_TRANSFER_N else None
     return {"rows": df, "summary": s}
 
 
@@ -137,10 +166,15 @@ def format_summary(s: dict) -> str:
     if "n_spread" in s:
         L.append(f"cross-session spread ({s['n_spread']} configs): median {s['spread_median']:.4f}, p90 {s['spread_p90']:.4f}, "
                  f"max {s['spread_max']:.4f}")
+    L.append(f"leave-one-model-out residual of the affine fit: |resid| median {s['lomo_median']:.4f}, p90 {s['lomo_p90']:.4f}, "
+             f"max {s['lomo_max']:.4f}")
     if "n_transfer" in s:
         L.append(f"clock transfer from 2400 ({s['n_transfer']} predictions at 1500/2000): |error| median "
-                 f"{s['transfer_median_abs']:.4f}, max {s['transfer_max_abs']:.4f}")
-    L.append(f"calibration: scale {s['scale']:.4f}, rel {s['rel']:.4f}")
+                 f"{s['transfer_median_abs']:.4f}, p90 {s['transfer_p90']:.4f}, max {s['transfer_max_abs']:.4f}"
+                 + ("" if s["transfer_rel"] is not None else f" (fewer than {MIN_TRANSFER_N}: no transfer_rel)"))
+    tr = s.get("transfer_rel")
+    L.append(f"calibration ({s['method']}): scale {s['scale']:.4f}, offset_ms {s['offset_ms']:.4f}, rel {s['rel']:.4f}, "
+             f"transfer_rel {'null' if tr is None else format(tr, '.4f')}")
     return "\n".join(L)
 
 
@@ -153,11 +187,18 @@ def validate_calibration(s: dict) -> str | None:
         return f"scale {s['scale']} is not a finite positive number"
     if not (math.isfinite(s["rel"]) and 0 <= s["rel"] < 1):
         return f"rel {s['rel']} is not finite in [0, 1)"
+    off = s.get("offset_ms", 0.0)
+    if not (math.isfinite(off) and abs(off) < MAX_OFFSET_MS):
+        return f"offset_ms {off} is not finite with |offset_ms| < {MAX_OFFSET_MS:g}"
+    tr = s.get("transfer_rel")
+    if tr is not None and not (math.isfinite(tr) and 0 <= tr < 1):
+        return f"transfer_rel {tr} is not null or finite in [0, 1)"
     return None
 
 
 def calibration_doc(s: dict, timing_dirs, table_path) -> dict:
-    return {"scale": s["scale"], "rel": s["rel"], "n": s["n"], "timing_dirs": [str(d) for d in timing_dirs],
+    return {"method": s["method"], "scale": s["scale"], "offset_ms": s["offset_ms"], "rel": s["rel"],
+            "transfer_rel": s["transfer_rel"], "n": s["n"], "timing_dirs": [str(d) for d in timing_dirs],
             "table": {"path": str(table_path), "sha256": hashlib.sha256(Path(table_path).read_bytes()).hexdigest()},
             "computed_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "exploratory": False}
 
