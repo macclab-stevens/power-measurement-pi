@@ -170,11 +170,12 @@ def aggregate_ops(events, k: int, with_flops: bool = False) -> list[dict]:
         a[2] += e.self_cpu_time_total
         if with_flops:
             a[3] += _subtree_flops(e)
-    rows = [dict(zip(OP_COLUMNS, (*key, n / k, round(t / 1000.0 / k, 6), round(st / 1000.0 / k, 6))))
-            for key, (n, t, st, _) in sorted(agg.items())]
-    if with_flops:
-        for r, (_, v) in zip(rows, sorted(agg.items())):
-            r["flops_per_frame"] = v[3] / k
+    rows = []
+    for key, (n, t, st, fl) in sorted(agg.items()):
+        r = dict(zip(OP_COLUMNS, (*key, n / k, round(t / 1000.0 / k, 6), round(st / 1000.0 / k, 6))))
+        if with_flops:
+            r["flops_per_frame"] = fl / k
+        rows.append(r)
     return rows
 
 

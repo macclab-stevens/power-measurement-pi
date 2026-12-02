@@ -46,3 +46,26 @@ def test_conv_bytes_by_hand(tmp_path):
 def test_output_file_name_uses_the_keys_rule(tmp_path):
     assert og.main(["--out-dir", str(tmp_path), "tv:alexnet:64"]) == 0
     assert (tmp_path / "alexnet_64.csv").is_file()
+
+
+def test_unknown_dtype_counts_zero_and_is_collected():
+    unknown = set()
+    assert og.tensor_bytes([2, 3], "c10::Float8", unknown) == 0 and unknown == {"c10::Float8"}
+    assert og.bytes_in(json.dumps([[2, 3], [4]]), json.dumps(["c10::Float8", "float"]), unknown) == 16
+
+
+def test_unknown_dtype_warns_once_per_op_and_dtype(monkeypatch, capsys):
+    import types
+    ev = lambda: types.SimpleNamespace(name="aten::foo", cpu_parent=None, input_shapes=[[2]], input_dtypes=["weird"],
+                                       concrete_inputs=[None], cpu_time_total=1.0, self_cpu_time_total=1.0, flops=0)
+    unknown = set()
+    rows = og.finish_rows(og.timing.aggregate_ops([ev(), ev()], 1, with_flops=True), "tv:x:1", unknown)
+    err = capsys.readouterr().err
+    assert rows[0]["bytes_in_per_frame"] == 0 and err.count("weird") == 1
+    assert "tv:x:1" in err and "aten::foo" in err and unknown == {"weird"}
+
+
+def test_a_failing_spec_does_not_stop_the_next_and_exits_1(tmp_path, capsys):
+    assert og.main(["--out-dir", str(tmp_path), "tv:no_such_model_xyz:32", "tv:resnet18:32"]) == 1
+    assert (tmp_path / "resnet18_32.csv").is_file()
+    assert "tv:no_such_model_xyz:32" in capsys.readouterr().err

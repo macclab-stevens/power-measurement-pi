@@ -300,3 +300,11 @@ def test_aggregate_ops_with_flops_sums_per_group_and_default_schema_is_unchanged
     (row,) = timing.aggregate_ops([ev(10), ev(None)], 2, with_flops=True)
     assert row["flops_per_frame"] == 5.0 and row["calls_per_frame"] == 1.0
     assert timing.is_top_level_aten(ev(1))
+
+
+def test_subtree_flops_sums_own_children_and_grandchildren():
+    ns = types.SimpleNamespace
+    grand = ns(flops=5, cpu_children=[])
+    child = ns(flops=7, cpu_children=[grand])
+    parent = ns(cpu_children=[child, ns(cpu_children=[])])            # parent has no flops attribute
+    assert timing._subtree_flops(parent) == 12
