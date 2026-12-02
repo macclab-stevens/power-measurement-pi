@@ -22,7 +22,6 @@ import math
 import warnings
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 import calibrated
@@ -233,7 +232,7 @@ def _feature_rows(rows: list[dict]) -> pd.DataFrame:
 
 
 FRAME_COLUMNS = ["profile_id", "base_model", "imgsz", "clock_mhz", "threads", "quant", "latency_ms", "profiled_ms", "overhead",
-                 "name", "input_shapes", "op_class", "calls", "flops", "bytes", "total_calls", "raw_time_ms", "time_ms"]
+                 "name", "input_shapes", "op_class", "calls", "flops", "bytes", "total_calls", "raw_time_ms", "time_ms", "started_utc"]
 
 
 def _profile_frame(p: Path, d: dict, csvp: Path) -> pd.DataFrame:
@@ -250,7 +249,8 @@ def _profile_frame(p: Path, d: dict, csvp: Path) -> pd.DataFrame:
     fr = fr.rename(columns={"cpu_time_ms": "raw_time_ms"})
     meta = {"profile_id": p.stem, "base_model": mission.short_model(d["model"]), "imgsz": int(d["imgsz"]),
             "clock_mhz": calibrated.record_clock(d), "threads": int(d["threads"]), "quant": str(d["quant"]),
-            "latency_ms": unprof, "profiled_ms": prof, "overhead": overhead, "total_calls": total_calls}
+            "latency_ms": unprof, "profiled_ms": prof, "overhead": overhead, "total_calls": total_calls,
+            "started_utc": str(d["started_utc"])}
     for k, v in meta.items():
         fr[k] = v
     return fr[FRAME_COLUMNS]
@@ -307,34 +307,39 @@ OP_COLUMNS = ["name", "input_shapes", "op_class", "calls", "flops", "bytes"]
 
 
 class OpGraphStore:
-    """(base_model, imgsz) -> op rows (OP_COLUMNS; no times, no dispatch row). A Pi profile is preferred over a NUC graph, the same
-    analytic features either way. `profiles` is a `load_profiles` frame, `graph_dir` a tools/op_graph.py output directory
-    (<base_model>_<imgsz>.csv)."""
+    """(base_model, imgsz, quant) -> op rows (OP_COLUMNS; no times, no dispatch row). A Pi profile is preferred over a NUC graph,
+    the same analytic features either way; NUC graphs are fp32 only (quant "fp32"). Of several Pi profiles of one key (other clocks,
+    reruns) the one with the latest `started_utc` is served, ties broken by profile_id, so the answer does not depend on file
+    order. `profiles` is a `load_profiles` frame, `graph_dir` a tools/op_graph.py output directory (<base_model>_<imgsz>.csv)."""
 
     def __init__(self, profiles: pd.DataFrame | None = None, graph_dir=None):
         self._pi: dict = {}
         self._nuc: dict = {}
         if profiles is not None and len(profiles):
             ops = profiles[profiles["op_class"] != "dispatch"]
-            for (m, s, pid), g in ops.groupby(["base_model", "imgsz", "profile_id"], sort=True):
-                self._pi.setdefault((m, int(s)), g[OP_COLUMNS].reset_index(drop=True))
+            best: dict = {}
+            for (m, s, q, pid, started), g in ops.groupby(["base_model", "imgsz", "quant", "profile_id", "started_utc"], sort=True):
+                k = (m, int(s), q)
+                if k not in best or (started, pid) > best[k][0]:
+                    best[k] = ((started, pid), g[OP_COLUMNS].reset_index(drop=True))
+            self._pi = {k: v[1] for k, v in best.items()}
         if graph_dir is not None:
             for p in sorted(Path(graph_dir).glob("*.csv")):
                 m, _, s = p.stem.rpartition("_")
                 if m and s.isdigit():
-                    self._nuc[(m, int(s))] = p
+                    self._nuc[(m, int(s), "fp32")] = p
 
-    def source(self, base_model: str, imgsz: int) -> str | None:
-        k = (base_model, int(imgsz))
+    def source(self, base_model: str, imgsz: int, quant: str = "fp32") -> str | None:
+        k = (base_model, int(imgsz), quant)
         return "pi" if k in self._pi else "nuc" if k in self._nuc else None
 
-    def has(self, base_model: str, imgsz: int) -> bool:
-        return self.source(base_model, imgsz) is not None
+    def has(self, base_model: str, imgsz: int, quant: str = "fp32") -> bool:
+        return self.source(base_model, imgsz, quant) is not None
 
-    def get(self, base_model: str, imgsz: int) -> pd.DataFrame:
-        k = (base_model, int(imgsz))
+    def get(self, base_model: str, imgsz: int, quant: str = "fp32") -> pd.DataFrame:
+        k = (base_model, int(imgsz), quant)
         if k in self._pi:
             return self._pi[k].copy()
         if k in self._nuc:
             return load_op_graph(self._nuc[k])[OP_COLUMNS]
-        raise KeyError(f"no op graph or profile for {base_model} at {imgsz}")
+        raise KeyError(f"no op graph or profile for {base_model} at {imgsz} ({quant})")

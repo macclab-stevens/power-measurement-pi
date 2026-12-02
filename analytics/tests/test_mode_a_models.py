@@ -292,6 +292,8 @@ M3_SPEC = {"latency": {"name": "M1Ridge", "params": {"alpha": 1.0}},
 
 def all_runs():
     for name in mm.CANDIDATES:
+        if name == "M6OpSum":      # latency only, fits per-op profile frames and needs an op-graph store: tested on its own below
+            continue
         yield name, (M3_SPEC if name == "M3Factored" else {})
 
 
@@ -596,3 +598,127 @@ def test_m5_is_deterministic_and_registered():
         mm.grid_for(mm.GRIDS, "M5Pooled", "energy_mJ")
     with pytest.raises(ValueError):
         mm.M5Pooled().fit(df, "latency_ms", {"lam": -1.0})
+
+
+# ---- M6OpSum (R7 Task 8b): latency as a sum of per-op costs ---------------------------------------
+import opdata  # noqa: E402
+
+TRUE = {"conv_kxk": (2.0e-9, 3.0e-10, 4.0e-4), "act": (0.0, 5.0e-10, 1.0e-4)}   # (a flops, b bytes, c calls), per ms at 1 GHz
+DISPATCH = 2.0e-4                                                               # ms per call at 1 GHz
+
+
+def _op_rows(i):
+    """Op rows of synthetic model i: shapes of (flops, bytes, calls) differ across ops and models so the NNLS is identified."""
+    rows = []
+    for j in range(6):
+        cls = "conv_kxk" if j % 2 == 0 else "act"
+        rows.append({"name": f"aten::{cls}{j}", "input_shapes": "", "op_class": cls, "calls": float(1 + (i + j) % 5),
+                     "flops": 0.0 if cls == "act" else 1e8 * (1 + j * 1.7 + i * 0.9) ** 1.3,
+                     "bytes": 1e6 * (1 + (j * 3 + i * 7) % 11), "flops_": 0})
+    return pd.DataFrame(rows).drop(columns="flops_")
+
+
+def _op_time(r, ghz, threads, beta):
+    a, b, c = TRUE[r["op_class"]]
+    return (a * r["flops"] / threads ** beta + b * r["bytes"] + c * r["calls"]) / ghz
+
+
+def synth_profiles(models=("m0", "m1", "m2"), beta=1.0, clocks=(1500, 2400), threads=4):
+    frames = []
+    for i, m in enumerate(models):
+        ops = _op_rows(opdata_index(m))
+        for mhz in clocks:
+            g = mhz / 1000.0
+            f = ops.copy()
+            f["time_ms"] = [_op_time(r, g, threads, beta) for _, r in f.iterrows()]
+            tc = float(f["calls"].sum())
+            f = pd.concat([f, pd.DataFrame([{"name": "dispatch", "input_shapes": "", "op_class": "dispatch", "calls": 0.0,
+                                             "flops": 0.0, "bytes": 0.0, "time_ms": DISPATCH * tc / g}])], ignore_index=True)
+            f["profile_id"] = f"{m}_{mhz}"
+            f["base_model"], f["imgsz"], f["clock_mhz"], f["threads"], f["quant"] = m, 224, mhz, threads, "fp32"
+            f["total_calls"] = tc
+            f["latency_ms"] = f["time_ms"].sum()
+            frames.append(f)
+    return pd.concat(frames, ignore_index=True)
+
+
+def opdata_index(m):
+    return int(m.lstrip("m"))
+
+
+class FakeStore:
+    """The OpGraphStore interface over {(base_model, imgsz, quant): op rows}."""
+
+    def __init__(self, graphs):
+        self.graphs = graphs
+
+    def has(self, m, s, q="fp32"):
+        return (m, int(s), q) in self.graphs
+
+    def get(self, m, s, q="fp32"):
+        return self.graphs[(m, int(s), q)].copy()
+
+
+def true_latency(i, ghz, threads, beta):
+    ops = _op_rows(i)
+    return sum(_op_time(r, ghz, threads, beta) for _, r in ops.iterrows()) + DISPATCH * ops["calls"].sum() / ghz
+
+
+def test_m6_nnls_recovers_known_costs_and_predicts_an_unseen_graph():
+    train = synth_profiles(("m0", "m1", "m2"))
+    m = mm.M6OpSum().fit(train, "latency_ms", {"beta": 1.0})
+    for cls, (a, b, c) in TRUE.items():
+        np.testing.assert_allclose(m.coef_[cls], [a, b, c], rtol=1e-6, atol=1e-12)
+    assert m.dispatch_coef_ == pytest.approx(DISPATCH, rel=1e-6)
+    store = FakeStore({("m7", 224, "fp32"): _op_rows(7)})
+    test = pd.DataFrame({"base_model": ["m7", "m7", "m7", "nogr"], "imgsz": [224] * 4, "threads": [4, 4, 4, 4],
+                         "cpu_ghz": [1.5, 2.4, 2.0, 2.4]})
+    p = mm.M6OpSum(store).fit(train, "latency_ms", {"beta": 1.0}).predict(test)
+    np.testing.assert_allclose(p[:3], [true_latency(7, g, 4, 1.0) for g in (1.5, 2.4, 2.0)], rtol=1e-6)
+    assert np.isnan(p[3])                                   # no op graph for that (model, imgsz): NaN, not a guess
+
+
+def test_m6_threads_enter_flops_term_as_threads_to_minus_beta():
+    train = synth_profiles(("m0", "m1", "m2"), beta=0.5, threads=1)           # fitted at one thread, so beta is exact at threads 1
+    store = FakeStore({("m7", 224, "fp32"): _op_rows(7)})
+    test = pd.DataFrame({"base_model": ["m7"], "imgsz": [224], "threads": [4], "cpu_ghz": [2.4]})
+    p = mm.M6OpSum(store).fit(train, "latency_ms", {"beta": 0.5}).predict(test)
+    assert p[0] == pytest.approx(true_latency(7, 2.4, 4, 0.5), rel=1e-6)
+    q = mm.M6OpSum(store).fit(train, "latency_ms", {"beta": 1.0}).predict(test)
+    assert q[0] < p[0]                                                          # a larger beta speeds up more threads
+
+
+def test_m6_quant_selects_the_graph_and_unknown_quant_is_nan():
+    store = FakeStore({("m7", 224, "fp32"): _op_rows(7)})
+    test = pd.DataFrame({"base_model": ["m7", "m7"], "imgsz": [224, 224], "threads": [4, 4], "cpu_ghz": [2.4, 2.4],
+                         "quant": ["fp32", "int8-static"]})
+    p = mm.M6OpSum(store).fit(synth_profiles(), "latency_ms", {}).predict(test)
+    assert np.isfinite(p[0]) and np.isnan(p[1])
+
+
+def test_m6_contract_latency_only_fit_first_store_needed_no_mutation():
+    train = synth_profiles()
+    before = train.copy(deep=True)
+    test = pd.DataFrame({"base_model": ["m7"], "imgsz": [224], "threads": [4], "cpu_ghz": [2.4]})
+    with pytest.raises(ValueError):
+        mm.M6OpSum(FakeStore({})).predict(test)                                  # before fit
+    for target in ("energy_mJ", "mean_P_W"):
+        with pytest.raises(ValueError):
+            mm.M6OpSum(FakeStore({})).fit(train, target, {})
+    m = mm.M6OpSum().fit(train, "latency_ms", {})
+    assert m.fit(train, "latency_ms", {}) is m
+    pd.testing.assert_frame_equal(train, before)
+    with pytest.raises(ValueError):
+        m.predict(test)                                                          # no op-graph store injected
+    with pytest.raises(ValueError):
+        mm.M6OpSum().fit(train.iloc[0:0], "latency_ms", {})
+
+
+def test_m6_registered_without_joining_any_selection():
+    import mode_a
+    assert mm.CANDIDATES["M6OpSum"] is mm.M6OpSum and set(mm.CANDIDATES) == set(mm.GRIDS)
+    assert [g["beta"] for g in mm.GRIDS["M6OpSum"]["latency_ms"]] == [0.5, 0.75, 1.0]
+    for names in mode_a.CANDIDATES_BY_TARGET.values():
+        assert "M6OpSum" not in names                                            # AUTO / AUTO_R6 selections are untouched
+    with pytest.raises(ValueError):
+        mm.grid_for(mm.GRIDS, "M6OpSum", "energy_mJ")

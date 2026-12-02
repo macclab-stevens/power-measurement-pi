@@ -495,10 +495,79 @@ class ExtrapolationGuard:
         return out
 
 
+class M6OpSum:
+    """R7 per-operator latency: the latency of a model is the sum of per-op costs learned from the Pi op profiles (latency only).
+
+    `fit(train, "latency_ms", {"beta"})` takes the normalized training frame of `opdata.load_profiles` (one row per op plus one
+    `dispatch` row per profile; columns base_model, clock_mhz, threads, op_class, flops, bytes, calls, total_calls, time_ms), NOT
+    a Mode A configuration table. Per op class c, non-negative least squares on the normalized per-op times:
+      time = a_c*flops/(GHz*threads**beta) + b_c*bytes/GHz + c_c*calls/GHz,
+    plus one per-call dispatch cost: dispatch_ms = d*total_calls/GHz (the `dispatch` rows). Columns are scaled before the NNLS
+    (flops and bytes differ by many orders of magnitude); a class absent from the training profiles costs 0.
+    `predict(test)` reads base_model, imgsz, threads, cpu_ghz and, if present, quant (default fp32) of each configuration row,
+    gets its op graph from the injected `store` (opdata.OpGraphStore: has/get(base_model, imgsz, quant)) and returns the sum over
+    that graph, so a row with no graph is NaN (never a guess) and the caller counts those. Deterministic, takes no seed.
+    Registered in CANDIDATES/GRIDS but in no AUTO candidate list: it needs a store and profile frames."""
+    FLOOR = 1e-9
+
+    def __init__(self, store=None):
+        self.store = store
+
+    @staticmethod
+    def _design(flops, nbytes, calls, ghz, threads, beta) -> np.ndarray:
+        return np.column_stack([flops / (ghz * threads ** beta), nbytes / ghz, calls / ghz])
+
+    def fit(self, train, target, params=None):
+        if target != "latency_ms":
+            raise ValueError(f"M6OpSum predicts latency_ms only, not {target!r}")
+        beta = float((params or {}).get("beta", 1.0))
+        d = train[np.isfinite(train["clock_mhz"].to_numpy(float))]
+        ops, disp = d[d["op_class"] != "dispatch"], d[d["op_class"] == "dispatch"]
+        if ops.empty:
+            raise ValueError("M6OpSum needs at least one profiled op with a finite clock")
+        coef = {}
+        for cls, g in ops.groupby("op_class", sort=True):
+            A = self._design(g["flops"].to_numpy(float), g["bytes"].to_numpy(float), g["calls"].to_numpy(float),
+                             g["clock_mhz"].to_numpy(float) / 1000.0, g["threads"].to_numpy(float), beta)
+            y = g["time_ms"].to_numpy(float)
+            if not (np.isfinite(A).all() and np.isfinite(y).all()):
+                raise ValueError(f"M6OpSum: non-finite features or times in op class {cls!r}")
+            scale = np.maximum(np.linalg.norm(A, axis=0), self.FLOOR)
+            coef[cls] = nnls(A / scale, y)[0] / scale
+        x = (disp["total_calls"].to_numpy(float) / (disp["clock_mhz"].to_numpy(float) / 1000.0))
+        self.dispatch_coef_ = float(max(0.0, x @ disp["time_ms"].to_numpy(float) / (x @ x))) if len(x) and (x @ x) > 0 else 0.0
+        self.coef_, self.beta_, self.train_models_ = coef, beta, sorted(d["base_model"].unique())
+        self._fitted = True
+        return self
+
+    def predict(self, test):
+        _need_fit(self)
+        if self.store is None:
+            raise ValueError("M6OpSum.predict needs an op-graph store (M6OpSum(store=opdata.OpGraphStore(...)))")
+        quant = test["quant"].to_numpy(object) if "quant" in test else np.full(len(test), "fp32", object)
+        cache: dict = {}
+        out = np.full(len(test), np.nan)
+        for i, (m, s, q, T, g) in enumerate(zip(test["base_model"], test["imgsz"], quant, test["threads"].to_numpy(float),
+                                                 test["cpu_ghz"].to_numpy(float))):
+            k = (m, int(s), q)
+            if k not in cache:
+                cache[k] = self.store.get(*k) if self.store.has(*k) else None
+            ops = cache[k]
+            if ops is None:
+                continue
+            t = self.dispatch_coef_ * float(ops["calls"].sum()) / g
+            for cls, o in ops.groupby("op_class", sort=False):
+                c = self.coef_.get(cls)
+                if c is not None:
+                    t += float(self._design(o["flops"].sum(), o["bytes"].sum(), o["calls"].sum(), g, T, self.beta_)[0] @ c)
+            out[i] = t
+        return out
+
+
 CANDIDATES: dict[str, type] = {"B0Median": B0Median, "B1MacsProportional": B1MacsProportional,
                                "B2NearestModel": B2NearestModel, "B3LogLinear": B3LogLinear,
                                "M1Ridge": M1Ridge, "M2Trees": M2Trees, "M3Factored": M3Factored,
-                               "M4Physics": M4Physics, "M5Pooled": M5Pooled}
+                               "M4Physics": M4Physics, "M5Pooled": M5Pooled, "M6OpSum": M6OpSum}
 
 GRIDS: dict[str, list[dict] | dict | None] = {
     "B0Median": [{}], "B1MacsProportional": [{}], "B2NearestModel": [{}], "B3LogLinear": [{}],
@@ -514,6 +583,8 @@ GRIDS: dict[str, list[dict] | dict | None] = {
     "M5Pooled": {"latency_ms": [{"beta": b, "lam": float(lam)} for b, lam in itertools.product((0.5, 0.75, 1.0), (0.5, 1, 2, 4))],
                  "mean_P_W": [{"alpha": float(a), "lam": float(lam)} for a, lam in itertools.product((0.01, 0.1, 1, 10, 100), (0.5, 1, 2, 4))],
                  "energy_mJ": None},
+    # M6OpSum: latency only, beta of the flops term (threads**beta)
+    "M6OpSum": {"latency_ms": [{"beta": b} for b in (0.5, 0.75, 1.0)], "mean_P_W": None, "energy_mJ": None},
 }
 
 

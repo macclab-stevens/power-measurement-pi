@@ -211,3 +211,19 @@ def test_op_graph_store_prefers_pi(tmp_path):
     with pytest.raises(KeyError):
         store.get("nothing", 224)
     assert store.has("mbv2", 224) and not store.has("mbv2", 320)
+
+
+def test_store_keys_on_quant_and_picks_latest_profile(tmp_path):
+    """8a review fix: an int8 profile is not served for an fp32 lookup; of several profiles of one key the latest started_utc wins
+    (not the lexicographic profile_id, not the iteration order)."""
+    two_ops = OPS_CSV.splitlines()
+    write_pair(tmp_path, "aa_old", mhz=2400, started_utc="2026-12-01T10:00:00+00:00")
+    write_pair(tmp_path, "zz_new", mhz=1500, started_utc="2026-12-05T10:00:00+00:00")
+    write_pair(tmp_path, "q8", quant="int8", imgsz=320)
+    (tmp_path / "zz_new_ops.csv").write_text("\n".join(two_ops[:2]) + "\n")        # the latest profile has one op only
+    store = opdata.OpGraphStore(profiles=opdata.load_profiles(tmp_path))
+    assert len(store.get("resnet18", 224)) == 1                                       # zz_new, though aa_old sorts after it
+    assert store.has("resnet18", 320, "int8") and not store.has("resnet18", 320)      # default quant is fp32
+    assert store.source("resnet18", 320, "int8") == "pi" and store.source("resnet18", 320) is None
+    with pytest.raises(KeyError):
+        store.get("resnet18", 320)

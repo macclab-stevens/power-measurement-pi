@@ -553,6 +553,44 @@ def add_mode_l_args(p) -> None:
 
 
 # name -> (help, handler, optional function adding arguments to the subparser)
+def add_opsum_lomo_args(p) -> None:
+    p.add_argument("--profiles", required=True, help="directory of Pi op profiles (r7-timing-1 JSON + _ops.csv, searched recursively)")
+    p.add_argument("--out", required=True, help="per-row CSV of predictions and APEs")
+    p.add_argument("--graphs", help="directory of NUC op graphs <base_model>_<imgsz>.csv (default <data root>/r7/opgraph)")
+    p.add_argument("--table", help="R6 configuration table (default reports/r6/mode_a_configs_r6.csv)")
+
+
+def cmd_opsum_lomo(args) -> int:
+    """Leave-one-model-out M6OpSum (per-op latency) vs M4Physics on the R6 configurations of the profiled models."""
+    import pandas as pd
+    import lockbox5
+    import opdata
+    import opsum_lomo
+    import settings
+    warns: list = []
+    profiles = opdata.load_profiles(args.profiles, warnings_out=warns)
+    for w in warns:
+        print(f"warning: {w}")
+    table = pd.read_csv(args.table or REPORTS / "r6" / "mode_a_configs_r6.csv")
+    graphs = args.graphs or settings.data_root() / "r7" / "opgraph"
+    m4_params = lockbox5.load_bundle()["man"]["mode_a"]["latency_ms/M4Physics"]["params"]
+    rows, s = opsum_lomo.run(profiles, table, graphs, m4_params)
+    rows.to_csv(args.out, index=False)
+    print(f"opsum-lomo exploratory=false (R6 training configurations, not holdouts); M4Physics params {m4_params}")
+    print(f"{s['n_models']} held-out models, {s['n_rows']} configurations scored, {s['n_skipped']} skipped (no op graph); "
+          f"{profiles['profile_id'].nunique() if len(profiles) else 0} profiles")
+    for k, name in (("m6", "M6OpSum"), ("m4", "M4Physics")):
+        print(f"{name:10s} MdAPE {100 * s[k + '_mdape']:.2f} %  MaxAPE {100 * s[k + '_maxape']:.2f} %")
+    print(f"criterion (median <= {100 * opsum_lomo.MEDIAN_LIMIT:.1f} %, worst <= {100 * opsum_lomo.WORST_LIMIT:.0f} %): "
+          f"{'met' if s['criterion_met'] else 'NOT met'} by M6OpSum")
+    if len(rows):
+        print("worst M6OpSum rows:")
+        print(rows.nlargest(5, "m6_ape")[["base_model", "imgsz", "threads", "cpu_mhz", "latency_ms", "m6_pred_ms", "m4_pred_ms"]]
+              .to_string(index=False))
+    print(f"-> {args.out}")
+    return 0
+
+
 COMMANDS = {
     "catalogue": ("write reports/catalogue.csv and print counts by source and family", cmd_catalogue, None),
     "derive": ("write the derive.parquet cache; print row counts and the worst raw vs derived.json "
@@ -584,6 +622,8 @@ COMMANDS = {
     "battery-ready": ("evaluate gates G0-G6 (docs/battery-ready.md) from the lockbox-4 and mission scores in reports/r5/ (--round r6: "
                       "lockbox-5 and mission-2 scores in reports/r6/, AUTO_R6); prints BATTERY_READY: true|false",
                       cmd_battery_ready, add_round_arg),
+    "opsum-lomo": ("leave-one-model-out of the per-op latency model M6OpSum (Pi op profiles in --profiles, NUC op graphs) vs M4Physics on the "
+                   "R6 configurations; MdAPE / MaxAPE, exploratory=false -> --out CSV", cmd_opsum_lomo, add_opsum_lomo_args),
     "windows": ("build derived/windows_r2.parquet (100 ms counter windows) and derived/pmic_windows_r2.parquet "
                 "(5 s PMIC windows); print drop, guard and memory figures", cmd_windows, add_derive_args),
     "mode-l": ("Mode L ladder (leave one YOLO model out), PMIC-only check and probe mode -> "
