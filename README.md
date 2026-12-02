@@ -679,12 +679,14 @@ the `ref` family exists to measure how much that changes the same workloads. A f
 (2026-11-20) drew 9.29 W in `forward` and 5.01 W at baseline, against 9.61 W and 5.15 W for the
 matching v1 cell; see [docs/dataset-v2.md](docs/dataset-v2.md#7-phase-1-and-phase-2).
 
-**Prediction results** live in `analytics/reports/`. Latest, R5 (2026-12-01,
-[analytics/reports/r5/README.md](analytics/reports/r5/README.md)):
-- **Per-image energy.** Never-measured models (lockbox 4, scored once) come within 5.4 % median.
-- **Missions.** Scripted missions (idle, model load, inference bursts, serving) come within 4.2 % median.
-- **Battery planning.** It is not battery-ready yet ([docs/battery-ready.md](docs/battery-ready.md)): the composer
-  overcharges in-process model swaps, and the band covered 6 of 9 missions.
+**Prediction results** live in `analytics/reports/`. Latest is R6 (2026-12-02,
+[analytics/reports/r6/README.md](analytics/reports/r6/README.md)):
+- **Missions.** Scripted missions (idle, in-process model swaps, inference bursts, serving), measured blind, are
+  predicted within 1.4 % median, with all 9 inside the 90 % band.
+- **Per-image energy of never-measured architectures.** Over 18 blind models the median error is 6–7 % and the worst
+  case 30–40 %.
+- **Battery planning.** It is not battery-ready ([docs/battery-ready.md](docs/battery-ready.md)): the lockbox-5
+  accuracy and band-sharpness gates failed.
 
 ---
 
