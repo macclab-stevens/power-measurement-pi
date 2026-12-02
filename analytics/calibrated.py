@@ -53,6 +53,8 @@ class TimingRecord:
     source: str
     sha256: str
     started_utc: str
+    threads: int = 4
+    batch: int = 1
 
 
 def _nearest_clock(mhz: float) -> int:
@@ -92,26 +94,38 @@ def _record(p: Path) -> TimingRecord:
         raise ValueError(f"latency mean {lat['mean']!r} is not positive")
     dt.datetime.fromisoformat(str(d["started_utc"]))          # ValueError (skipped with a warning) when unparseable
     return TimingRecord(mission.short_model(d["model"]), int(d["imgsz"]), str(d["quant"]), t, float(lat["median"]), clock,
-                        str(p), hashlib.sha256(raw).hexdigest(), str(d["started_utc"]))
+                        str(p), hashlib.sha256(raw).hexdigest(), str(d["started_utc"]), int(d["threads"]), int(d["batch"]))
 
 
-def load_timing(paths, warnings: list | None = None, prefer_mhz: int | None = None) -> dict:
-    """{(base_model, imgsz, quant): TimingRecord} from `r7-timing-1` files (a path, or a directory of *.json, or a list of them).
-    A refused, unreadable or foreign file is skipped with a line appended to `warnings`. Of several files of one key and clock the
-    latest `started_utc` wins; across clocks the one nearest `prefer_mhz` (ondemand reads 2400; a tie goes to the higher clock), then the latest."""
+def load_timing_by_clock(paths, warnings: list | None = None) -> dict:
+    """{((base_model, imgsz, quant), clock_mhz): TimingRecord}: every clock kept, the latest `started_utc` winning per key and clock.
+    A refused, unreadable or foreign file is skipped with a line appended to `warnings`; so is a file of threads != 4 or batch != 1
+    (the frozen power model covers only `lockbox4.FIXED`, so such a timing must not feed the calibrated tier)."""
     warnings = [] if warnings is None else warnings
-    best: dict = {}                                  # (key, clock) -> record
+    best: dict = {}
     for p in _files(paths):
         try:
             r = _record(p)
         except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
             warnings.append(f"skipped timing file {p}: {exc}")
             continue
+        if r.threads != 4 or r.batch != 1:
+            warnings.append(f"skipped timing file {p}: threads {r.threads} batch {r.batch} (the frozen power model covers "
+                            "threads 4, batch 1 only)")
+            continue
         if r.quant != "fp32":
             warnings.append(f"{p}: quant {r.quant} timings are not used yet (fp32 only); {r.model} stays blind")
         k = ((r.model, r.imgsz, r.quant), r.clock_mhz)
         if k not in best or _when(r) > _when(best[k]):
             best[k] = r
+    return best
+
+
+def load_timing(paths, warnings: list | None = None, prefer_mhz: int | None = None) -> dict:
+    """{(base_model, imgsz, quant): TimingRecord} from `r7-timing-1` files (a path, or a directory of *.json, or a list of them),
+    collapsed from `load_timing_by_clock`: across clocks the one nearest `prefer_mhz` (ondemand reads 2400; a tie goes to the
+    higher clock), then the latest."""
+    best = load_timing_by_clock(paths, warnings)
     want = None if prefer_mhz is None else _mhz(prefer_mhz)
     # nearest clock to the wanted one (a tie goes to the higher clock), then the latest start
     rank = lambda x: (0 if want is None else (-abs(x.clock_mhz - want), x.clock_mhz), _when(x))   # noqa: E731

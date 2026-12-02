@@ -19,9 +19,9 @@ from test_lockbox5 import frozen  # noqa: F401  (fixture)
 
 
 def timing_doc(model="torchvision:resnet18", imgsz=224, quant="fp32", mean=80.0, median=79.0, mhz=2400, arm_max=2400,
-               started="2026-12-01T10:00:00+00:00", refused=False, schema="r7-timing-1"):
-    return {"schema": schema, "model": model, "task": "image", "imgsz": imgsz, "quant": quant, "check_image": None, "threads": 4,
-            "batch": 1, "cpu_mhz_requested": mhz, "arm_mhz_max": arm_max, "refused": refused,
+               started="2026-12-01T10:00:00+00:00", refused=False, schema="r7-timing-1", threads=4, batch=1):
+    return {"schema": schema, "model": model, "task": "image", "imgsz": imgsz, "quant": quant, "check_image": None, "threads": threads,
+            "batch": batch, "cpu_mhz_requested": mhz, "arm_mhz_max": arm_max, "refused": refused,
             "refused_reason": "throttled" if refused else None, "started_utc": started,
             "latency_ms_per_image": {"mean": mean, "median": median, "p90": mean + 3, "p95": mean + 4, "n": 50}}
 
@@ -89,6 +89,32 @@ def test_only_a_1500_timing_for_ondemand_is_clock_transferred():
     _, notes = calibrated.predict_per_image_calibrated(ctx, [("resnet18", 224)], "ondemand",
                                                        {("resnet18", 224, "fp32"): rec(clock=1500)}, (Fake(1.0), 0.2), CAL)
     assert any("clock-transferred latency (timed at 1500 MHz)" in f for f in notes["flags"])
+
+
+def test_timing_record_carries_threads_and_batch(tmp_path):
+    p = write(tmp_path, "a.json", timing_doc())
+    rec = calibrated.load_timing([p])[("resnet18", 224, "fp32")]
+    assert (rec.threads, rec.batch) == (4, 1)
+
+
+def test_load_timing_skips_files_outside_the_frozen_config_with_a_warning(tmp_path):
+    """The frozen power model covers threads 4, batch 1 only (lockbox4.FIXED): other timings are skipped, not used."""
+    write(tmp_path, "ok.json", timing_doc(imgsz=224))
+    write(tmp_path, "t2.json", timing_doc(imgsz=160, threads=2))
+    write(tmp_path, "b8.json", timing_doc(imgsz=96, batch=8))
+    warns = []
+    out = calibrated.load_timing([tmp_path], warnings=warns)
+    assert set(out) == {("resnet18", 224, "fp32")}
+    assert len(warns) == 2 and any("t2.json" in w and "threads" in w for w in warns) and any("b8.json" in w and "batch" in w for w in warns)
+
+
+def test_load_timing_by_clock_keeps_every_clock_and_the_latest_per_clock(tmp_path):
+    write(tmp_path, "a.json", timing_doc(mean=80.0, mhz=2400))
+    write(tmp_path, "b.json", timing_doc(mean=120.0, mhz=1500, arm_max=1500))
+    write(tmp_path, "c.json", timing_doc(mean=79.0, mhz=2400, started="2026-12-02T10:00:00+00:00"))
+    out = calibrated.load_timing_by_clock([tmp_path])
+    key = ("resnet18", 224, "fp32")
+    assert set(out) == {(key, 2400), (key, 1500)} and out[(key, 2400)].t_mean_ms == 79.0
 
 
 def test_non_fp32_timing_warns_that_the_model_stays_blind(tmp_path):

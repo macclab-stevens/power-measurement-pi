@@ -1,0 +1,252 @@
+"""R7 calibrated tier checks: `calibrated-check` (how well does a bare Pi timing reproduce the R6 table's latency, how stable is a
+repeated timing, how well does the clock transfer work; writes `reports/r7/timing_calibration.json`) and `calibrated-replay`
+(measured latency x frozen predicted power on the spent lockboxes 3-5; exploratory).
+
+Ratios use the MEAN latency per image of the timing file against the table's `latency_ms` (also a mean of per-frame durations); the
+median ratio uses the timing median against the median of the table cells' own per-frame medians (cell `run_meta.json`), and is
+skipped for a configuration whose cells cannot be reached. With two timing directories (two sessions) the per-configuration
+timing is the mean of the two, and the cross-session spread is |t2 / t1 - 1| per configuration.
+
+`scale` of the calibration file is the median of (table latency / timing mean): the factor that turns a bare timing into what
+`run.py` measures. `rel` is the 90th percentile of |ratio_i / median ratio - 1| (the timing's residual spread after the scale), or
+the larger of that and the cross-session p90 spread. The configurations are R6 training configurations, not holdouts, so
+`exploratory` is false; the replay is on spent lockboxes and says so.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+import settings
+
+TABLE = settings.HERE / "reports" / "r6" / "mode_a_configs_r6.csv"
+CALIBRATION_OUT = settings.HERE / "reports" / "r7" / "timing_calibration.json"
+CLOCK_FROM = 2400
+CLOCK_TO = (1500, 2000)
+REPLAY_FILES = (("lockbox3", settings.HERE / "reports" / "r4" / "lockbox3_mode_a.csv", ("AUTO", "M4Physics")),
+                ("lockbox4", settings.HERE / "reports" / "r5" / "lockbox4_mode_a.csv", ("AUTO", "M4Physics")),
+                ("lockbox5", settings.HERE / "reports" / "r6" / "lockbox5_mode_a.csv", ("AUTO_R6", "M4Physics")))
+REPLAY_LABEL = "exploratory: lockboxes 3-5 are spent; measured latency x frozen predicted power, not a held-out score"
+
+
+def _cal():
+    import calibrated                      # lazy: pulls in the lockbox stack, which `--help` need not
+    return calibrated
+
+
+def _cell_index(root=None) -> dict:
+    import data
+    return {p.name: p for p in data.cell_dirs(root)}
+
+
+def _cell_median(cell_ids: str, index: dict) -> float | None:
+    """Median of the cells' per-frame median latency (ms) / batch, or None when any cell or its run_meta is unreachable."""
+    vals = []
+    for cid in str(cell_ids).split(";"):
+        p = index.get(cid)
+        if p is None:
+            return None
+        try:
+            m = json.loads((p / "run_meta.json").read_text())
+            vals.append(float(m["latency_ms_per_frame"]["median"]) / float(m.get("batch", 1)))
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+    return float(np.median(vals)) if vals else None
+
+
+def _q(x, q) -> float:
+    return float(np.percentile(np.asarray(x, float), q))
+
+
+def check(table: pd.DataFrame, timing_dirs: list, cell_index: dict | None = None, ratio_fn=None, warnings: list | None = None) -> dict:
+    """The calibrated check. `timing_dirs`: one or two timing paths (sessions); `cell_index`: {cell id: cell dir} for the median
+    ratio (None: skipped); `ratio_fn(model, imgsz, f_from, f_to)`: the clock-transfer ratio t_hat(f_to) / t_hat(f_from) (None:
+    the transfer check is skipped). Returns {"rows": DataFrame, "summary": dict}."""
+    cal = _cal()
+    warnings = [] if warnings is None else warnings
+    sessions = [cal.load_timing_by_clock(d, warnings) for d in timing_dirs]
+    t = table[(table["precision"] == "fp32") & (table["threads"] == 4) & (table["batch"] == 1)]
+    rows = []
+    for r in t.itertuples():
+        k = ((str(r.base_model), int(r.imgsz), "fp32"), int(r.cpu_mhz))
+        recs = [s[k] for s in sessions if k in s]
+        if not recs:
+            continue
+        mean = float(np.mean([x.t_mean_ms for x in recs]))
+        med = float(np.mean([x.t_median_ms for x in recs]))
+        cm = None if cell_index is None else _cell_median(r.cell_ids, cell_index)
+        row = {"config_key": r.config_key, "model": r.base_model, "imgsz": int(r.imgsz), "clock_mhz": int(r.cpu_mhz),
+               "n_sessions": len(recs), "timing_mean_ms": mean, "timing_median_ms": med, "table_latency_ms": float(r.latency_ms),
+               "ratio": mean / float(r.latency_ms), "cell_median_ms": cm,
+               "ratio_median": None if cm is None else med / cm}
+        if len(sessions) == 2 and k in sessions[0] and k in sessions[1]:
+            row["session_spread"] = abs(sessions[1][k].t_mean_ms / sessions[0][k].t_mean_ms - 1)
+        rows.append(row)
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return {"rows": df, "summary": {"n": 0}}
+    df["abs_dev"] = (df["ratio"] - 1).abs()
+    if "session_spread" not in df:
+        df["session_spread"] = np.nan
+    # clock transfer: the 2400 timing moved to 1500 and 2000 with the bundle's ratio, against the measured timing there
+    df["transfer_pred_ms"], df["transfer_err"] = np.nan, np.nan
+    if ratio_fn is not None:
+        by = {(r.model, r.imgsz, r.clock_mhz): r.Index for r in df.itertuples()}
+        for (m, s, c), i in by.items():
+            if c in CLOCK_TO and all((m, s, f) in by for f in (CLOCK_FROM, *CLOCK_TO)):
+                pred = df.at[by[(m, s, CLOCK_FROM)], "timing_mean_ms"] * ratio_fn(m, s, CLOCK_FROM, c)
+                df.at[i, "transfer_pred_ms"] = pred
+                df.at[i, "transfer_err"] = pred / df.at[i, "timing_mean_ms"] - 1
+    s = {"n": len(df), "median_abs_dev": float(df["abs_dev"].median()), "worst_abs_dev": float(df["abs_dev"].max()),
+         "median_ratio": float(df["ratio"].median())}
+    s["scale"] = float((df["table_latency_ms"] / df["timing_mean_ms"]).median())
+    resid = (df["ratio"] / s["median_ratio"] - 1).abs()
+    s["rel_resid_p90"] = _q(resid, 90)
+    mr = df["ratio_median"].dropna()
+    if len(mr):
+        s["n_median"] = len(mr)
+        s["median_abs_dev_median_ratio"] = float((mr - 1).abs().median())
+        s["worst_abs_dev_median_ratio"] = float((mr - 1).abs().max())
+    sp = df["session_spread"].dropna()
+    s["rel"] = s["rel_resid_p90"]
+    if len(sp):
+        s.update(n_spread=len(sp), spread_median=float(sp.median()), spread_p90=_q(sp, 90), spread_max=float(sp.max()))
+        s["rel"] = max(s["rel_resid_p90"], s["spread_p90"])
+    tr = df["transfer_err"].dropna().abs()
+    if len(tr):
+        s.update(n_transfer=len(tr), transfer_median_abs=float(tr.median()), transfer_max_abs=float(tr.max()))
+    return {"rows": df, "summary": s}
+
+
+def format_summary(s: dict) -> str:
+    if not s.get("n"):
+        return "no timing record matches a table configuration"
+    L = [f"matched configurations: {s['n']}",
+         f"mean ratio (timing mean / table latency_ms): median {s['median_ratio']:.4f}; |ratio - 1| median {s['median_abs_dev']:.4f}, "
+         f"worst {s['worst_abs_dev']:.4f}"]
+    if "n_median" in s:
+        L.append(f"median ratio ({s['n_median']} configs with reachable cells): |ratio - 1| median "
+                 f"{s['median_abs_dev_median_ratio']:.4f}, worst {s['worst_abs_dev_median_ratio']:.4f}")
+    if "n_spread" in s:
+        L.append(f"cross-session spread ({s['n_spread']} configs): median {s['spread_median']:.4f}, p90 {s['spread_p90']:.4f}, "
+                 f"max {s['spread_max']:.4f}")
+    if "n_transfer" in s:
+        L.append(f"clock transfer from 2400 ({s['n_transfer']} predictions at 1500/2000): |error| median "
+                 f"{s['transfer_median_abs']:.4f}, max {s['transfer_max_abs']:.4f}")
+    L.append(f"calibration: scale {s['scale']:.4f}, rel {s['rel']:.4f}")
+    return "\n".join(L)
+
+
+def calibration_doc(s: dict, timing_dirs, table_path) -> dict:
+    return {"scale": s["scale"], "rel": s["rel"], "n": s["n"], "timing_dirs": [str(d) for d in timing_dirs],
+            "table": {"path": str(table_path), "sha256": hashlib.sha256(Path(table_path).read_bytes()).hexdigest()},
+            "computed_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "exploratory": False}
+
+
+def replay_table(files=REPLAY_FILES) -> pd.DataFrame:
+    """One row per (lockbox, candidate, configuration): energy_hat = truth latency_ms x predicted mean_P_W, APE against the truth
+    energy_mJ. `files`: (name, csv path, candidates)."""
+    out = []
+    for name, path, cands in files:
+        d = pd.read_csv(path)
+        for c in cands:
+            x = d[d["candidate"] == c]
+            lat = x[x["target"] == "latency_ms"].set_index("config_key")["truth"]
+            pw = x[x["target"] == "mean_P_W"].set_index("config_key")["pred"]
+            en = x[x["target"] == "energy_mJ"].set_index("config_key")
+            for k in en.index:
+                if k in lat.index and k in pw.index:
+                    hat = float(lat[k] * pw[k])
+                    truth = float(en.at[k, "truth"])
+                    out.append({"lockbox": name, "candidate": c, "config_key": k, "model": en.at[k, "model"],
+                                "imgsz": int(en.at[k, "imgsz"]), "truth_latency_ms": float(lat[k]), "pred_mean_P_W": float(pw[k]),
+                                "energy_hat_mJ": hat, "truth_energy_mJ": truth, "ape": abs(hat - truth) / truth,
+                                "exploratory": True})
+    return pd.DataFrame(out)
+
+
+def replay_summary(df: pd.DataFrame) -> pd.DataFrame:
+    """MdAPE and MaxAPE per candidate (pooled over lockboxes) and per (lockbox, candidate)."""
+    g = df.groupby("candidate")["ape"].agg(n="size", mdape="median", maxape="max").reset_index()
+    g.insert(0, "lockbox", "all")
+    h = df.groupby(["lockbox", "candidate"])["ape"].agg(n="size", mdape="median", maxape="max").reset_index()
+    fam = df.assign(candidate=df["candidate"].where(df["candidate"] == "M4Physics", "AUTO family"))
+    f = fam.groupby("candidate")["ape"].agg(n="size", mdape="median", maxape="max").reset_index()
+    f.insert(0, "lockbox", "all")
+    return pd.concat([h, g, f[f["candidate"] == "AUTO family"]], ignore_index=True)
+
+
+# ---------------------------------------------------------------- CLI
+
+def _ratio_fn():
+    """Clock-transfer ratio from the frozen R6 bundle, or None (printed) when there is no bundle."""
+    import lockbox5
+    if not lockbox5.MANIFEST.is_file():
+        print("note: no frozen R6 bundle: clock-transfer check skipped", file=sys.stderr)
+        return None
+    ctx = lockbox5.load_bundle()["ctx"]
+    cal = _cal()
+    return lambda m, s, f0, f1: cal.latency_clock_ratio(ctx, m, s, f0, f1)
+
+
+def cmd_calibrated_check(args) -> int:
+    try:
+        table = pd.read_csv(args.table)
+        warns: list = []
+        res = check(table, args.timing, _cell_index(), _ratio_fn(), warns)
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    for w in warns:
+        print(f"warning: {w}", file=sys.stderr)
+    print(format_summary(res["summary"]))
+    if not res["summary"].get("n"):
+        return 1
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    res["rows"].to_csv(args.out, index=False)
+    out = Path(args.calibration_out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(calibration_doc(res["summary"], args.timing, args.table), indent=2) + "\n")
+    print(f"{len(res['rows'])} configurations -> {args.out}; calibration -> {out}")
+    return 0
+
+
+def cmd_calibrated_replay(args) -> int:
+    try:
+        df = replay_table()
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(REPLAY_LABEL)
+    s = replay_summary(df)
+    print((s.assign(mdape=s["mdape"] * 100, maxape=s["maxape"] * 100)).round(2).to_string(index=False))
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(args.out, index=False)
+    print(f"{len(df)} rows -> {args.out}")
+    return 0
+
+
+def add_check_args(p) -> None:
+    p.add_argument("--timing", action="append", required=True, metavar="DIR",
+                   help="directory (or file) of r7-timing-1 files; repeat for a second session (cross-session spread)")
+    p.add_argument("--out", required=True, help="per-configuration CSV")
+    p.add_argument("--table", default=str(TABLE), help="R6 Mode A configuration table (default reports/r6/mode_a_configs_r6.csv)")
+    p.add_argument("--calibration-out", default=str(CALIBRATION_OUT), help="timing calibration JSON (default reports/r7/timing_calibration.json)")
+
+
+def add_replay_args(p) -> None:
+    p.add_argument("--out", required=True, help="per-configuration CSV (exploratory column set to true)")
+
+
+COMMANDS = {
+    "calibrated-check": ("timing vs the R6 table latency (mean and median ratio), cross-session spread, clock-transfer check; writes "
+                         "the CSV and reports/r7/timing_calibration.json", cmd_calibrated_check, add_check_args),
+    "calibrated-replay": ("exploratory: measured latency x frozen predicted power on lockboxes 3-5 -> CSV, MdAPE/MaxAPE per candidate",
+                          cmd_calibrated_replay, add_replay_args),
+}

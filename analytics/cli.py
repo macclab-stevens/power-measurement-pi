@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import cli_lockbox
+import calibrated_check
 import cli_report
 import settings
 
@@ -557,6 +558,7 @@ COMMANDS = {
 
 
 COMMANDS.update(cli_report.COMMANDS)
+COMMANDS.update(calibrated_check.COMMANDS)
 COMMANDS.update(cli_lockbox.COMMANDS)
 
 
