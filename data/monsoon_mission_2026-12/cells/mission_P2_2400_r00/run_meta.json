@@ -1,0 +1,186 @@
+{
+  "task": "image",
+  "model": "torchvision:mobilenet_v3_small",
+  "modes": [],
+  "imgsz": 224,
+  "conf": 0.25,
+  "seq_len": 64,
+  "batch": 1,
+  "optimizer": null,
+  "train_loss": null,
+  "bench_skipped": true,
+  "bench_forced_off_by_soak": false,
+  "bench_forced_off": null,
+  "variant": "torchvision:mobilenet_v3_small",
+  "quant": "fp32",
+  "prune": null,
+  "quant_weights_sha256": null,
+  "quantized_modules": null,
+  "quantized_compute_modules": null,
+  "executed_dtype": null,
+  "map_reference": null,
+  "layer_hooks": "off",
+  "serve_requests": 0,
+  "serve_gap_ms": 200.0,
+  "serve_fps": null,
+  "serve_missed_deadlines": null,
+  "serve_wall_s": null,
+  "soak_minutes": null,
+  "concurrent": null,
+  "frames_done": {},
+  "latency_ms_per_frame": null,
+  "latency_ms_per_image": null,
+  "inputs": {
+    "source": "repeat",
+    "files": []
+  },
+  "holdout": null,
+  "dataset_version": 2,
+  "governor": "pinned",
+  "fan_mode": "full",
+  "load_weights_s": 1.4089,
+  "first_call_ms": {
+    "forward": 36.008
+  },
+  "threads": 4,
+  "threads_detail": {
+    "torch": 4,
+    "opencv": 4,
+    "omp_env": "4"
+  },
+  "frames_per_mode": 1,
+  "warmup_passes": 10,
+  "params_M": 2.543,
+  "mean_fps": null,
+  "baseline_W": 4.73022,
+  "baseline_A_W": 4.755083,
+  "baseline_B_W": 4.705358,
+  "baseline_drift_W": 0.049724,
+  "schema_version": 4,
+  "sampler": "monsoon",
+  "recorder_url": "http://192.168.0.11:8051",
+  "recorder_status_start": {
+    "recording": true,
+    "serial": 36517,
+    "vout_V": 5.4,
+    "current_limit_A": 6.0,
+    "sample_hz": 4992.2285260860945,
+    "n_total": 21035227,
+    "dropped": 0,
+    "raw_dropped_nonzero_blocks": 163936,
+    "run_dir": "/home/macc2026/power-measurement-pi/host/data/20261201T212835",
+    "disk_free_gb": 319.2
+  },
+  "recorder_status_end": {
+    "recording": true,
+    "serial": 36517,
+    "vout_V": 5.4,
+    "current_limit_A": 6.0,
+    "sample_hz": 4993.631197853524,
+    "n_total": 21871822,
+    "dropped": 0,
+    "raw_dropped_nonzero_blocks": 170461,
+    "run_dir": "/home/macc2026/power-measurement-pi/host/data/20261201T212835",
+    "disk_free_gb": 319.2
+  },
+  "recorder_continuity_errors": [],
+  "perf_counters": {
+    "enabled": true,
+    "available": true,
+    "interval_ms": 100,
+    "events": [
+      "cycles",
+      "instructions",
+      "cache-references",
+      "cache-misses",
+      "branch-misses",
+      "stalled-cycles-backend",
+      "LLC-load-misses",
+      "task-clock",
+      "context-switches",
+      "page-faults",
+      "cpu-migrations"
+    ],
+    "t0_ns": 1796182732445036567,
+    "offset_ns": 24772350,
+    "offset_method": "first-line",
+    "error": null,
+    "paranoid": 1,
+    "scope": "hardware user, software user+kernel",
+    "min_pct_running": 100.0
+  },
+  "sysfs_period_s": 0.1,
+  "max_temp_C": 48.5,
+  "thermal_abort": null,
+  "throttled_start": 0,
+  "throttled_end": 0,
+  "pin_status_start": "governor=performance min_kHz=2000000 max_kHz=2000000 cur_kHz=2000000 fan_state=4/4 fan_rpm=9088 temp_mC=43550",
+  "pin_status_end": "governor=performance min_kHz=2400000 max_kHz=2400000 cur_kHz=2400000 fan_state=4/4 fan_rpm=9041 temp_mC=39150",
+  "t0_real_ns": 1796182730699786051,
+  "sync_tags": [
+    "start",
+    "end"
+  ],
+  "cpu_mhz_pinned": 2400,
+  "fan_full": true,
+  "pin_status": "governor=performance min_kHz=2400000 max_kHz=2400000 cur_kHz=2400000 fan_state=4/4 fan_rpm=9088 temp_mC=42450",
+  "achieved_sample_hz": 4993.6,
+  "throttle_bits": 0,
+  "arch_fingerprint": {},
+  "op_sequence": {},
+  "hostname": "pimacc",
+  "kernel": "6.18.60+rpt-rpi-2712",
+  "ts": "20261201T223850",
+  "outdir": "runs/matrix/mission_P2_2400_r00",
+  "torch_version": "2.14.0+cu130",
+  "join_contract": "measurement config_id = op+attrs+shape+dtype; layer_table.config_id <-> perop_power.config_id; path/callsite + mode are structural columns; E_mJ = P_W * t_ms; P_delta = P_mean - baseline_W",
+  "methodology": "steady-state isolation microbench (deepcopy leaf, dtype-aware cache-hot inputs, VDD_CORE PMIC rail); per-op power is attributed, not instantaneous | monsoon: 5 V input power @5 kHz, events on lab PTP wall clock, aligned offline by sync pulses (host/align.py)",
+  "mission": {
+    "name": "P2",
+    "profile": {
+      "name": "P2",
+      "phases": [
+        {
+          "kind": "load",
+          "model": "torchvision:mobilenet_v3_small",
+          "imgsz": 224
+        },
+        {
+          "kind": "infer",
+          "model": "torchvision:mobilenet_v3_small",
+          "n_images": 300,
+          "gap_s": 0.5
+        }
+      ]
+    },
+    "phases": [
+      {
+        "i": 0,
+        "label": "mission:0:load",
+        "kind": "load",
+        "model": "torchvision:mobilenet_v3_small",
+        "imgsz": 224,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": null,
+        "load_s": 0.0865,
+        "first_call_ms": 25.471,
+        "wall_s": 0.2781
+      },
+      {
+        "i": 1,
+        "label": "mission:1:infer",
+        "kind": "infer",
+        "model": "torchvision:mobilenet_v3_small",
+        "imgsz": 224,
+        "n_images": 300,
+        "gap_s": 0.5,
+        "duration_s": null,
+        "wall_s": 157.5198
+      }
+    ]
+  },
+  "lifecycle_modes": [
+    "forward"
+  ]
+}

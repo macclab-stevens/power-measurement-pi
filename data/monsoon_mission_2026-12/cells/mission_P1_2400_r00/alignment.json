@@ -1,0 +1,56 @@
+{
+  "rise_bias_ms": 0.08137953544075947,
+  "fall_bias_ms": -0.08137953544075972,
+  "rise_minus_fall_ms": 0.1627590708815192,
+  "lag_note": "c0 includes USB latency + any common Pi-timestamp-to-power lag; not separable from pulses alone",
+  "c0_ns": 680747.0068257799,
+  "c1": 1.1780036543012982e-06,
+  "drift_ppm": 1.1780036543012982,
+  "ref_ns": 1.7961824333285775e+18,
+  "max_residual_ms": 0.2027039776014539,
+  "rms_residual_ms": 0.10444767795427128,
+  "n_edges": 12,
+  "trains": [
+    {
+      "name": "start",
+      "edges_found": 6,
+      "edges_logged": 6
+    },
+    {
+      "name": "end",
+      "edges_found": 6,
+      "edges_logged": 6
+    }
+  ],
+  "coarse_clock": {
+    "a_ns": 1.7961785171461888e+18,
+    "b_ns": 200307.9969977963
+  },
+  "raw_dropped_nonzero_blocks_in_run": 11099,
+  "envelope_max_dev_ms": 2.405376,
+  "drift_warning": false,
+  "slip_rate_hz": 4992.329520831035,
+  "slips": [
+    {
+      "t_ns": 1796182500044880213,
+      "step_ms": 1.4994599221496583,
+      "samples": 7
+    },
+    {
+      "t_ns": 1796182582853929170,
+      "step_ms": 4.998167884368897,
+      "samples": 25
+    }
+  ],
+  "slip_corrected": true,
+  "slip_samples_total": 32,
+  "warnings": [
+    "coarse clock envelope nonlinear (sample-index slip?)",
+    "2 sample-loss slip(s), 32 samples"
+  ],
+  "slip_warning": true,
+  "nan_fraction": 0.0,
+  "max_block_gap_ms": 33.240101,
+  "fail_reasons": [],
+  "pass": true
+}

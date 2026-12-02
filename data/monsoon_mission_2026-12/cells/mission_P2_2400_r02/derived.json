@@ -1,0 +1,24 @@
+{
+  "energy_per_frame_mJ": null,
+  "dyn_energy_per_frame_mJ": null,
+  "latency_ms_per_frame": null,
+  "energy_per_image_mJ": null,
+  "n_frames": null,
+  "batch": 1,
+  "baseline_mean_P_W": 4.74484920501709,
+  "by_mode": {},
+  "variant": "torchvision:mobilenet_v3_small",
+  "holdout": null,
+  "map_reference": null,
+  "mission_phases": {
+    "mission:0:load": {
+      "E_J": 1.7489085693359374,
+      "dur_s": 0.28403570457111205
+    },
+    "mission:1:infer": {
+      "E_J": 773.866875,
+      "dur_s": 157.4300943284439
+    }
+  },
+  "mission_E_J": 775.615783569336
+}

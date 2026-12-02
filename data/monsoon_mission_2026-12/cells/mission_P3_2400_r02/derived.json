@@ -1,0 +1,36 @@
+{
+  "energy_per_frame_mJ": null,
+  "dyn_energy_per_frame_mJ": null,
+  "latency_ms_per_frame": null,
+  "energy_per_image_mJ": null,
+  "n_frames": null,
+  "batch": 1,
+  "baseline_mean_P_W": 4.779045104980469,
+  "by_mode": {},
+  "variant": "torchvision:resnet50",
+  "holdout": null,
+  "map_reference": null,
+  "mission_phases": {
+    "mission:0:load": {
+      "E_J": 7.4166328125,
+      "dur_s": 1.0828609836326144
+    },
+    "mission:1:infer": {
+      "E_J": 116.279203125,
+      "dur_s": 11.468992108740768
+    },
+    "mission:2:load": {
+      "E_J": 1.9397437744140624,
+      "dur_s": 0.2610003443716789
+    },
+    "mission:3:infer": {
+      "E_J": 42.02771484375,
+      "dur_s": 4.388531500260257
+    },
+    "mission:4:idle": {
+      "E_J": 284.2520625,
+      "dur_s": 60.0004337327563
+    }
+  },
+  "mission_E_J": 451.91535705566406
+}

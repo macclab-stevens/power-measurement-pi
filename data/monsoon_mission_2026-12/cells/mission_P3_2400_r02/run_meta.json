@@ -1,0 +1,236 @@
+{
+  "task": "image",
+  "model": "torchvision:resnet50",
+  "modes": [],
+  "imgsz": 224,
+  "conf": 0.25,
+  "seq_len": 64,
+  "batch": 1,
+  "optimizer": null,
+  "train_loss": null,
+  "bench_skipped": true,
+  "bench_forced_off_by_soak": false,
+  "bench_forced_off": null,
+  "variant": "torchvision:resnet50",
+  "quant": "fp32",
+  "prune": null,
+  "quant_weights_sha256": null,
+  "quantized_modules": null,
+  "quantized_compute_modules": null,
+  "executed_dtype": null,
+  "map_reference": null,
+  "layer_hooks": "off",
+  "serve_requests": 0,
+  "serve_gap_ms": 200.0,
+  "serve_fps": null,
+  "serve_missed_deadlines": null,
+  "serve_wall_s": null,
+  "soak_minutes": null,
+  "concurrent": null,
+  "frames_done": {},
+  "latency_ms_per_frame": null,
+  "latency_ms_per_image": null,
+  "inputs": {
+    "source": "repeat",
+    "files": []
+  },
+  "holdout": null,
+  "dataset_version": 2,
+  "governor": "pinned",
+  "fan_mode": "full",
+  "load_weights_s": 2.0372,
+  "first_call_ms": {
+    "forward": 244.465
+  },
+  "threads": 4,
+  "threads_detail": {
+    "torch": 4,
+    "opencv": 4,
+    "omp_env": "4"
+  },
+  "frames_per_mode": 1,
+  "warmup_passes": 10,
+  "params_M": 25.557,
+  "mean_fps": null,
+  "baseline_W": 4.774654,
+  "baseline_A_W": 4.834452,
+  "baseline_B_W": 4.714857,
+  "baseline_drift_W": 0.119595,
+  "schema_version": 4,
+  "sampler": "monsoon",
+  "recorder_url": "http://192.168.0.11:8051",
+  "recorder_status_start": {
+    "recording": true,
+    "serial": 36517,
+    "vout_V": 5.4,
+    "current_limit_A": 6.0,
+    "sample_hz": 4992.3616451177995,
+    "n_total": 29683491,
+    "dropped": 0,
+    "raw_dropped_nonzero_blocks": 231366,
+    "run_dir": "/home/macc2026/power-measurement-pi/host/data/20261201T212835",
+    "disk_free_gb": 318.9
+  },
+  "recorder_status_end": {
+    "recording": true,
+    "serial": 36517,
+    "vout_V": 5.4,
+    "current_limit_A": 6.0,
+    "sample_hz": 4992.421912918666,
+    "n_total": 30132061,
+    "dropped": 0,
+    "raw_dropped_nonzero_blocks": 234846,
+    "run_dir": "/home/macc2026/power-measurement-pi/host/data/20261201T212835",
+    "disk_free_gb": 318.9
+  },
+  "recorder_continuity_errors": [],
+  "perf_counters": {
+    "enabled": true,
+    "available": true,
+    "interval_ms": 100,
+    "events": [
+      "cycles",
+      "instructions",
+      "cache-references",
+      "cache-misses",
+      "branch-misses",
+      "stalled-cycles-backend",
+      "LLC-load-misses",
+      "task-clock",
+      "context-switches",
+      "page-faults",
+      "cpu-migrations"
+    ],
+    "t0_ns": 1796184467758181572,
+    "offset_ns": 28828514,
+    "offset_method": "first-line",
+    "error": null,
+    "paranoid": 1,
+    "scope": "hardware user, software user+kernel",
+    "min_pct_running": 100.0
+  },
+  "sysfs_period_s": 0.1,
+  "max_temp_C": 57.3,
+  "thermal_abort": null,
+  "throttled_start": 0,
+  "throttled_end": 0,
+  "pin_status_start": "governor=performance min_kHz=2400000 max_kHz=2400000 cur_kHz=2400000 fan_state=4/4 fan_rpm=9009 temp_mC=45200",
+  "pin_status_end": "governor=performance min_kHz=2400000 max_kHz=2400000 cur_kHz=2400000 fan_state=4/4 fan_rpm=9055 temp_mC=42450",
+  "t0_real_ns": 1796184463111945943,
+  "sync_tags": [
+    "start",
+    "end"
+  ],
+  "cpu_mhz_pinned": 2400,
+  "fan_full": true,
+  "pin_status": "governor=performance min_kHz=2400000 max_kHz=2400000 cur_kHz=2400000 fan_state=4/4 fan_rpm=9009 temp_mC=44650",
+  "achieved_sample_hz": 4992.4,
+  "throttle_bits": 0,
+  "arch_fingerprint": {},
+  "op_sequence": {},
+  "hostname": "pimacc",
+  "kernel": "6.18.60+rpt-rpi-2712",
+  "ts": "20261201T230743",
+  "outdir": "runs/matrix/mission_P3_2400_r02",
+  "torch_version": "2.14.0+cu130",
+  "join_contract": "measurement config_id = op+attrs+shape+dtype; layer_table.config_id <-> perop_power.config_id; path/callsite + mode are structural columns; E_mJ = P_W * t_ms; P_delta = P_mean - baseline_W",
+  "methodology": "steady-state isolation microbench (deepcopy leaf, dtype-aware cache-hot inputs, VDD_CORE PMIC rail); per-op power is attributed, not instantaneous | monsoon: 5 V input power @5 kHz, events on lab PTP wall clock, aligned offline by sync pulses (host/align.py)",
+  "mission": {
+    "name": "P3",
+    "profile": {
+      "name": "P3",
+      "phases": [
+        {
+          "kind": "load",
+          "model": "torchvision:resnet50",
+          "imgsz": 224
+        },
+        {
+          "kind": "infer",
+          "model": "torchvision:resnet50",
+          "n_images": 50,
+          "gap_s": 0.0
+        },
+        {
+          "kind": "load",
+          "model": "torchvision:efficientnet_b0",
+          "imgsz": 224
+        },
+        {
+          "kind": "infer",
+          "model": "torchvision:efficientnet_b0",
+          "n_images": 50,
+          "gap_s": 0.0
+        },
+        {
+          "kind": "idle",
+          "duration_s": 60
+        }
+      ]
+    },
+    "phases": [
+      {
+        "i": 0,
+        "label": "mission:0:load",
+        "kind": "load",
+        "model": "torchvision:resnet50",
+        "imgsz": 224,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": null,
+        "load_s": 0.6812,
+        "first_call_ms": 235.445,
+        "wall_s": 1.0826
+      },
+      {
+        "i": 1,
+        "label": "mission:1:infer",
+        "kind": "infer",
+        "model": "torchvision:resnet50",
+        "imgsz": 224,
+        "n_images": 50,
+        "gap_s": 0.0,
+        "duration_s": null,
+        "wall_s": 11.4689
+      },
+      {
+        "i": 2,
+        "label": "mission:2:load",
+        "kind": "load",
+        "model": "torchvision:efficientnet_b0",
+        "imgsz": 224,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": null,
+        "load_s": 0.1555,
+        "first_call_ms": 105.181,
+        "wall_s": 0.2607
+      },
+      {
+        "i": 3,
+        "label": "mission:3:infer",
+        "kind": "infer",
+        "model": "torchvision:efficientnet_b0",
+        "imgsz": 224,
+        "n_images": 50,
+        "gap_s": 0.0,
+        "duration_s": null,
+        "wall_s": 4.3884
+      },
+      {
+        "i": 4,
+        "label": "mission:4:idle",
+        "kind": "idle",
+        "model": null,
+        "imgsz": null,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": 60,
+        "wall_s": 60.0001
+      }
+    ]
+  },
+  "lifecycle_modes": [
+    "forward"
+  ]
+}
