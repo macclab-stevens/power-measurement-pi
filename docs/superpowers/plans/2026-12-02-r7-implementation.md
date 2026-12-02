@@ -427,6 +427,40 @@ one conv row, and no child aten rows.
 - predict from an op graph;
 - LOMO fold isolation: the held-out model's rows never enter its fit.
 
+### Task 8c: M6OpSum diagnosis and one round of model iteration
+
+**Goal.** Bring M6OpSum's leave-one-model-out latency error toward the Phase 2 exit (median ≤ 7.9 %, worst ≤ 20 %) on the
+full Phase 2 profile set (`r6ops_d1`, 88 R6 configurations). The data are training configurations, not holdouts, so
+iteration is allowed. It must be disciplined: a fixed list of variants, all reported, and one pick.
+
+**Files.** Modify `analytics/mode_a_models.py` (M6OpSum only), `analytics/opsum_lomo.py`, `analytics/opdata.py` if a
+feature changes, and their tests. Write the diagnostic report to `analytics/reports/r7/opsum_diagnosis.md` and the
+per-variant LOMO table to `analytics/reports/r7/opsum_variants.csv`.
+
+**Requirements.**
+- **Diagnose first:**
+  - in-sample error (fit on all profiled models, predict each);
+  - LOMO error per model;
+  - per op class, the share of the held-out error;
+  - for each held-out model, how its NUC op graph compares with its own Pi profile: the same ops, and the same features
+    summed per class.
+
+  This separates "the model form is too weak" from "the held-out graph differs from what the Pi runs" and from "too few
+  training models of that kind".
+- **Variants, declared in the report before they are run (at most 6):**
+  - weighting each model equally (relative error) in the NNLS;
+  - splitting a class by arithmetic intensity (flops/bytes) into two bins at a fixed threshold;
+  - a per-class roofline-style feature;
+  - anything the diagnosis points to.
+
+  Report every variant's LOMO MdAPE / MaxAPE on the same rows. Pick by LOMO MdAPE, with MaxAPE as the tie-break.
+- **Keep M6OpSum's interface** (fit / predict / unseen_classes, store injection). It stays out of AUTO.
+- If no variant meets the exit, say so in the report. The op graph remains used for features and for the tier's
+  op-coverage check (Task 15).
+
+**Tests:** each new feature or weighting is unit-tested on synthetic data, and the LOMO fold isolation tests stay
+green.
+
 ### Task 9: image tasks: ViT/MaxViT input size, torchvision int8, fp16 classifiers (Phase 3 Pi side)
 
 **Files.** Modify `src/tasks.py` (ImageTask.load, around lines 160–200), `src/run.py` (guard at about line 414) and
