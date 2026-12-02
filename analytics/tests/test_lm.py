@@ -212,6 +212,7 @@ def test_predict_before_fit_raises():
 class FakeLM:
     """A fitted-LMModel stand-in with hand-set per-token prefill / decode time (ms) and power (W), 10 % band."""
     band_ = 0.10
+    band_source_ = "lomo"
 
     def predict(self, model, quant, seq, cpu_mhz, threads=4):
         return {"prefill_ms_per_token": 10.0, "decode_ms_per_token": 50.0, "prefill_P_W": 6.0, "decode_P_W": 5.0,
@@ -299,3 +300,54 @@ def test_generate_with_a_real_fitted_model():
     r = mission.compose(_prof(_gen(prompt_tokens=64, new_tokens=1, requests=1, gap_s=0.0)), {}, {}, IDLE, lm=m)
     # new_tokens 1: decode context = prompt (64); E = 64 prefill tokens + 1 decode token
     assert r["E_J"] == pytest.approx((64 * p["prefill_mJ_per_token"] + p["decode_mJ_per_token"]) / 1000.0, rel=1e-6)
+
+
+# ------------------------------------------------------------------ fix round 1
+
+def test_in_sample_band_is_flagged_and_lomo_band_is_not():
+    t = _synthetic_table(models=("smollm2-135m", "smollm2-360m", "qwen2.5-0.5b"), quants=("fp32",))
+    m = lm.LMModel().fit(t, params={"alpha": 1e-9})
+    assert m.band_source_ == "in-sample"
+    g = _gen(prompt_tokens=64, requests=1)
+    r = mission.compose(_prof(g), {}, {}, IDLE, lm=m)
+    assert mission.LM_BAND_IN_SAMPLE in r["flags"]
+    m.calibrate_band(t, params={"alpha": 1e-9})
+    assert m.band_source_ == "lomo"
+    r2 = mission.compose(_prof(g), {}, {}, IDLE, lm=m)
+    assert mission.LM_BAND_IN_SAMPLE not in r2["flags"]
+    m.set_band(0.3, "lomo")
+    ph = mission.compose(_prof(g), {}, {}, IDLE, lm=m)["phases"][0]
+    assert ph["hi_J"] - ph["E_J"] == pytest.approx(0.3 * (ph["E_J"] - 2.0 * 4.0))   # band on the busy energy, gap at idle excluded
+
+
+def test_model_without_a_band_raises():
+    class NoBand(FakeLM):
+        band_ = None
+    with pytest.raises(ValueError, match="band"):
+        mission.compose(_prof(_gen()), {}, {}, IDLE, lm=NoBand())
+    with pytest.raises(ValueError, match="source"):
+        lm.LMModel().set_band(0.1, "guess")
+
+
+def test_flag_for_model_or_quant_not_in_training_data():
+    t = _synthetic_table(models=("smollm2-135m", "smollm2-360m"), quants=("fp32",))
+    m = lm.LMModel().fit(t, params={"alpha": 1e-9}).set_band(0.2, "lomo")
+    ok = mission.compose(_prof(_gen(prompt_tokens=64)), {}, {}, IDLE, lm=m)
+    assert not any("not in training data" in f for f in ok["flags"])
+    for kw, what in (({"model": "qwen2.5-0.5b"}, "qwen2.5-0.5b fp32"), ({"quant": "bf16"}, "smollm2-135m bf16")):
+        r = mission.compose(_prof(_gen(prompt_tokens=64, **kw)), {}, {}, IDLE, lm=m)
+        assert f"LM {what} not in training data: predicted from its config" in r["flags"]
+
+
+def test_calibrated_generate_flags_the_blind_band():
+    r = mission.compose(_prof(_gen(tokens_per_s=40.0)), {}, {}, IDLE, lm=FakeLM())
+    assert mission.LM_CALIBRATED_BAND in r["flags"]
+    assert mission.LM_CALIBRATED_BAND not in mission.compose(_prof(_gen()), {}, {}, IDLE, lm=FakeLM())["flags"]
+
+
+def test_lm_table_duplicate_cell_mode_raises(tmp_path):
+    _cell(tmp_path, "a0")
+    cat, der = _catalogue(tmp_path)
+    dup = pd.concat([der, der[der["mode"] == "decode"]], ignore_index=True)
+    with pytest.raises(ValueError, match="duplicate"):
+        lm.lm_table(cat, dup)

@@ -28,8 +28,11 @@ Model (all times ms per token, GHz = the pinned clock, one thread count per fit:
   prefill = d x macs_per_token(seq)/GHz + e x attn_term(seq)/GHz + f            (non-negative least squares, row weights as M4Physics)
   power per phase = ridge of mean_P_W on [v2f, v2f x log(weight_bytes / macs), is_int8]   (decode macs = decode_macs, prefill = macs_per_token)
   energy per token = time x power.
-`LMModel.lomo` leaves each model out in turn. `band_` is the 90th percentile of the in-sample relative energy error: an
-optimistic band (the honest one is lomo's), used by the mission composer as the phase's +/- fraction.
+`LMModel.lomo` leaves each model out in turn. `band_` (+/- fraction of energy, used by the mission composer) starts as the 90th
+percentile of the in-sample energy error (`band_source_` "in-sample", flagged by the composer); `calibrate_band` replaces it by
+the lomo 90th percentile (source "lomo").
+Open until real LM cells exist: one MAC coefficient d for every quant (M4Physics has one per precision) and no thread term (fit
+requires one thread count); both are to be decided at fit time on data.
 """
 import json
 import warnings
@@ -189,6 +192,8 @@ def lm_table(cat: pd.DataFrame, derived: pd.DataFrame) -> pd.DataFrame:
             continue
         try:
             pre, dec = der.loc[(c.cell_id, "prefill")], der.loc[(c.cell_id, "decode")]
+            if isinstance(pre, pd.DataFrame) or isinstance(dec, pd.DataFrame):
+                raise ValueError(f"lm_table: duplicate (cell_id, mode) rows in `derived` for cell {c.cell_id}")
         except KeyError:
             skipped["mode missing or empty"] += 1
             continue
@@ -280,11 +285,28 @@ class LMModel:
             pipe.fit(self.power_design(train, macs), y, ridge__sample_weight=sw)
             self.power_[ph] = pipe
         self._fitted = True
+        self.seen_ = {(str(m), str(q)) for m, q in zip(train["model"], train["quant"])}
         pred = self.predict_table(train)
         err = np.abs(np.log(np.concatenate([pred["decode_mJ_per_token"], pred["prefill_mJ_per_token"]]) /
                             np.concatenate([train["decode_mJ_per_token"], train["prefill_mJ_per_token"]])))
-        self.band_ = float(np.expm1(np.quantile(err, 0.9)))         # in-sample, optimistic (lomo is the honest figure)
+        self.set_band(float(np.expm1(np.quantile(err, 0.9))), "in-sample")   # optimistic: calibrate_band replaces it
         return self
+
+    BAND_SOURCES = ("in-sample", "lomo")
+
+    def set_band(self, value: float, source: str):
+        """The +/- fraction of the energy the mission composer quotes, and where it comes from: `in-sample` (90th percentile
+        of the training error, not validated) or `lomo` (validated leave-one-model-out)."""
+        if source not in self.BAND_SOURCES:
+            raise ValueError(f"band source must be one of {self.BAND_SOURCES}, got {source!r}")
+        self.band_, self.band_source_ = float(value), source
+        return self
+
+    def calibrate_band(self, table: pd.DataFrame, params: dict | None = None):
+        """Replace the in-sample band by the 90th percentile of the leave-one-model-out energy error of `table` (both phases)."""
+        r = self.lomo(table, params)
+        ape = np.concatenate([r["ape_prefill_mJ"].to_numpy(float), r["ape_decode_mJ"].to_numpy(float)])
+        return self.set_band(float(np.quantile(ape, 0.9)), "lomo")
 
     def coefficients(self) -> dict:
         mam._need_fit(self)

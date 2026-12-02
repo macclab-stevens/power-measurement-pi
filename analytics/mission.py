@@ -72,6 +72,8 @@ BYTES_PER_PARAM = {"fp32": 4.0, "fp16": 2.0, "int8": 1.0}
 QUANTS = tuple(BYTES_PER_PARAM)   # the phase `quant` field (R7); absent means fp32
 GENERATE_QUANTS = ("fp32", "int8-dynamic", "bf16")   # the LM's own quant (lm.LM_QUANTS), distinct from the image QUANTS above
 NO_LM_DATA = "no LM training data"
+LM_BAND_IN_SAMPLE = "LM band is in-sample (not validated)"
+LM_CALIBRATED_BAND = "calibrated generate: the band is the blind model's band, unchanged"
 FP16_FLAG = "fp16 is slower than fp32 on the Pi 5 CPU (eager PyTorch): expect more energy"
 
 
@@ -217,8 +219,8 @@ def _infer(profile, ph, pi: PerImage, tab, offsets, soak) -> tuple[dict, float, 
 SOAK_NOT_MODELLED = f"longer than {deploy.SOAK_RAMP_S / 60:.0f} min: soak (thermal drift) not modelled"
 
 
-def _generate(profile: dict, ph: dict, lm_model) -> tuple[float, float, float, float, str, float]:
-    """(busy E_J, lower delta J, upper delta J, busy duration_s, tier, gap_s in total) of a `generate` phase (R7): R requests
+def _generate(profile: dict, ph: dict, lm_model) -> tuple[float, float, float, float, str, float, list]:
+    """(busy E_J, lower delta J, upper delta J, busy duration_s, tier, gap_s in total, flags) of a `generate` phase (R7): R requests
     of a prefill over `prompt_tokens` and `new_tokens` decode steps, each followed by a gap of gap_s; `compose` charges the
     gaps at idle power and adds their band to the idle group, as for an infer phase.
 
@@ -231,6 +233,15 @@ def _generate(profile: dict, ph: dict, lm_model) -> tuple[float, float, float, f
     if str(profile["cpu_mhz"]) == "ondemand":
         raise ValueError("a generate phase needs a pinned cpu_mhz (the LM model is fitted at pinned clocks)")
     name, q, mhz = lm.bare_name(ph["model"]), ph.get("quant") or "fp32", float(profile["cpu_mhz"])
+    band = getattr(lm_model, "band_", None)
+    if band is None:
+        raise ValueError("the LM model has no band (set_band / calibrate_band / fit): a generate phase needs its +/- fraction")
+    flags = []
+    if getattr(lm_model, "band_source_", "in-sample") != "lomo":
+        flags.append(LM_BAND_IN_SAMPLE)
+    seen = getattr(lm_model, "seen_", None)
+    if seen is not None and (name, q) not in seen:
+        flags.append(f"LM {name} {q} not in training data: predicted from its config")
     pre = lm_model.predict(name, q, P, mhz)
     dec = lm_model.predict(name, q, lm.decode_context(P, N), mhz)
     t_pre, e_pre = pre["prefill_ms_per_token"], pre["prefill_mJ_per_token"]
@@ -246,8 +257,10 @@ def _generate(profile: dict, ph: dict, lm_model) -> tuple[float, float, float, f
         tier = "calibrated"
     busy_s = R * (P * t_pre + N * t_dec) / 1000.0
     e_busy = R * (P * e_pre + N * e_dec) / 1000.0
-    band = float(getattr(lm_model, "band_", 0.0))
-    return e_busy, band * e_busy, band * e_busy, busy_s, tier, R * float(ph.get("gap_s", 0.0) or 0.0)
+    if tier == "calibrated":
+        flags.append(LM_CALIBRATED_BAND)
+    band = float(band)
+    return e_busy, band * e_busy, band * e_busy, busy_s, tier, R * float(ph.get("gap_s", 0.0) or 0.0), flags
 
 
 def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: dict | None = None,
@@ -307,7 +320,8 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
             if pi.flagged and f"novelty-flagged model {ph['model']}" not in flags:
                 flags.append(f"novelty-flagged model {ph['model']}")
         elif k == "generate" and lm is not None:
-            eb, dlo, dhi, busy_s, tier, gap_s = _generate(profile, ph, lm)
+            eb, dlo, dhi, busy_s, tier, gap_s, gflags = _generate(profile, ph, lm)
+            flags += [f for f in gflags if f not in flags]
             q = ph.get("quant") or "fp32"
             add(("lm", ph["model"], q), dlo, dhi)
             e, d = eb + idle.P_W * gap_s, busy_s + gap_s
