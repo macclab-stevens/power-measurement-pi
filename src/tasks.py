@@ -540,7 +540,9 @@ class TokenLMTask(TaskAdapter):
     that cache, then crops the cache back to --seq, so every iteration sees the same context length
     (the power cell measures one steady decode step, not a context that grows over the cell). The
     oracle additionally runs a real uncropped --gen token generation and checks the cache grew to
-    seq+gen. --quant int8-dynamic (nn.Linear, qnnpack) and bf16 (model.to(bfloat16)) apply to every LM.
+    seq+gen. Caveat: the first decode call also pays the cache-filling prefill; run.py's warm-up and
+    frame 0 keep it out of the latency stats, but it shows in the --op-profile op rows of decode mode.
+    --quant int8-dynamic (nn.Linear, qnnpack) and bf16 (model.to(bfloat16)) apply to every LM.
     """
     name = "lm"
 
@@ -642,6 +644,20 @@ class TokenLMTask(TaskAdapter):
             self._cache = out.past_key_values
             self._next = self._greedy(out)
 
+    # Cache restore. cache.crop() cannot undo a step on a sliding-window layer once the context has
+    # reached the window (it raises: the layer dropped the oldest token). transformers 5.17 dynamic
+    # layers never update in place (update() rebinds keys/values to a new torch.cat result), so holding
+    # the old tensor references and the cumulative-length counter and putting them back is an exact
+    # rollback for full, sliding and hybrid caches. It costs O(layers) pointer assignments, no copy.
+    def _snapshot_cache(self) -> list[tuple]:
+        return [(l, l.keys, l.values, getattr(l, "cumulative_length", None)) for l in self._cache.layers]
+
+    def _restore_cache(self, snap: list[tuple]) -> None:
+        for l, k, v, cum in snap:
+            l.keys, l.values = k, v
+            if cum is not None:
+                l.cumulative_length = cum
+
     def generate(self) -> torch.Tensor:
         """--gen greedy new tokens from the prompt, no EOS stop, own cache (uncropped: it grows to seq+gen)."""
         with torch.no_grad():
@@ -668,11 +684,12 @@ class TokenLMTask(TaskAdapter):
             self._ensure_cache()         # the first decode call also pays the cache-filling prefill
             with self.step("preprocess"):
                 idx = self._next
+                snap = self._snapshot_cache()
             with self.step("forward"):
                 out = self._module(idx, past_key_values=self._cache, use_cache=True)
             with self.step("postprocess"):
                 self._next = self._greedy(out)
-                self._cache.crop(-1)   # drop the step's one token: same context length (seq) every iteration; a negative value is the non-deprecated form
+                self._restore_cache(snap)   # same context (seq) for every iteration, any cache layer type
             return out
 
     def run_one(self, mode: str):

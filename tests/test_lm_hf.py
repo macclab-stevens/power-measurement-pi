@@ -122,3 +122,56 @@ def test_timing_cli_can_time_an_lm_decode():
                                           "--seq", "32", "--gen", "8", "--mode", "decode", "--quant", "bf16"])
     o = timing.make_opts(a.task, a.imgsz, a.batch, a.quant, None, seq=a.seq, gen=a.gen)
     assert (o.seq, o.gen, a.mode, o.quant) == (32, 8, "decode", "bf16")
+
+
+# ---- fix round 1: sliding-window caches, reduced-depth repo configs ---------------------------------
+GEMMA_TINY = {"model_type": "gemma3_text", "hidden_size": 64, "intermediate_size": 128, "num_hidden_layers": 3,
+              "num_attention_heads": 4, "num_key_value_heads": 1, "head_dim": 16, "vocab_size": 300,
+              "max_position_embeddings": 256, "sliding_window": 8, "sliding_window_pattern": 3,
+              "layer_types": ["sliding_attention", "sliding_attention", "full_attention"],
+              "query_pre_attn_scalar": 16, "tie_word_embeddings": True}
+
+
+def _gemma(tmp_path, seq, quant="fp32"):
+    (tmp_path / "gtiny.json").write_text(json.dumps(GEMMA_TINY))
+    return make_task("lm", "hf-config:gtiny",
+                     SimpleNamespace(seq=seq, gen=4, quant=quant, hf_config_dir=str(tmp_path)))
+
+
+def _layer_state(t):
+    return [(l.keys.shape[-2], l.get_seq_length()) for l in t._cache.layers]
+
+
+@pytest.mark.parametrize("seq", [6, 20])    # below and beyond sliding_window=8
+def test_sliding_window_decode_restores_every_layer(tmp_path, seq):
+    t = _gemma(tmp_path, seq)
+    t.run_one("decode")
+    s0 = _layer_state(t)
+    for _ in range(3):
+        t.run_one("decode")
+        assert _layer_state(t) == s0
+    assert t.cache_len() == seq
+
+
+@pytest.mark.parametrize("seq", [6, 20])
+def test_sliding_window_decode_matches_full_forward(tmp_path, seq):
+    t = _gemma(tmp_path, seq)
+    for _ in range(2):
+        tok = t.next_token()
+        out = t.run_one("decode")
+        full = t.module(torch.cat([t.prompt_ids(), tok], dim=1)).logits[:, -1]
+        assert torch.allclose(out.logits[:, -1], full, atol=1e-4)
+
+
+@pytest.mark.parametrize("name", ["smollm2-135m", "smollm2-360m", "qwen2.5-0.5b", "tinyllama-1.1b", "gemma-3-270m"])
+def test_repo_configs_reduced_depth_decode(tmp_path, name):
+    d = os.path.join(os.path.dirname(__file__), "..", "data", "hf_configs")
+    cfg = json.load(open(os.path.join(d, name + ".json")))
+    cfg["num_hidden_layers"] = 2
+    if "layer_types" in cfg:
+        cfg["layer_types"] = cfg["layer_types"][:2]
+    (tmp_path / "red.json").write_text(json.dumps(cfg))
+    t = make_task("lm", "hf-config:red", SimpleNamespace(seq=16, gen=2, quant="fp32", hf_config_dir=str(tmp_path)))
+    assert t.run_one("prefill").logits.shape[1] == 16
+    assert t.run_one("decode").logits.shape[1] == 1
+    assert t.cache_len() == 16
