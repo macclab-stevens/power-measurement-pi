@@ -105,7 +105,9 @@ S-LOMO, AUTO, 29 base models:
 | latency | 8.35 % | 70.5 % | 92.9 % |
 | power | 2.05 % | 15.9 % | 91.8 % |
 
-On the 26-model table before v5 the energy MdAPE was 3.7 %. Mission replay of the 185 R4 cells with held-out R5
+Board label: energy MdAPE 6.25 %. On the 26-model table before v5 the energy MdAPE was 3.7 %. On the held-out tiny
+shufflenet_v2_x0_5, M4Physics is at 8.7 % while AUTO (M1Ridge) is at 115 %. The physics form extrapolates in model
+size where the ridge does not, which points R6 at a size-aware selector. Mission replay of the 185 R4 cells with held-out R5
 predictions gives MdAPE 5.1 % and 94.6 % coverage; ignoring load and idle gives 28 %. That replay uses cold-start loads
 on both sides, so it did not expose problem 1.
 
