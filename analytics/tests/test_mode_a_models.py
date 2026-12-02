@@ -722,3 +722,30 @@ def test_m6_registered_without_joining_any_selection():
         assert "M6OpSum" not in names                                            # AUTO / AUTO_R6 selections are untouched
     with pytest.raises(ValueError):
         mm.grid_for(mm.GRIDS, "M6OpSum", "energy_mJ")
+
+
+def test_m6_reports_op_classes_without_a_fitted_coefficient():
+    """Fix 1: a class absent from training still costs 0 (numeric prediction), but is reported per row and by a helper."""
+    odd = pd.concat([_op_rows(7), pd.DataFrame([{"name": "aten::weird", "input_shapes": "", "op_class": "other", "calls": 5.0,
+                                                 "flops": 1e9, "bytes": 1e6}]),
+                     pd.DataFrame([{"name": "aten::z", "input_shapes": "", "op_class": "pool", "calls": 0.0, "flops": 0.0,
+                                    "bytes": 0.0}])], ignore_index=True)     # an all-zero row of an unseen class is no use
+    store = FakeStore({("m7", 224, "fp32"): _op_rows(7), ("m8", 224, "fp32"): odd})
+    m = mm.M6OpSum(store).fit(synth_profiles(), "latency_ms", {})
+    assert m.unseen_classes(odd) == ["other"] and m.unseen_classes(_op_rows(7)) == []
+    test = pd.DataFrame({"base_model": ["m7", "m8", "nogr"], "imgsz": [224] * 3, "threads": [4] * 3, "cpu_ghz": [2.4] * 3})
+    p = m.predict(test)
+    assert m.unseen_classes_ == [[], ["other"], []] and np.isfinite(p[:2]).all() and np.isnan(p[2])
+    assert p[1] - p[0] == pytest.approx(m.dispatch_coef_ * 5.0 / 2.4)    # the unseen class itself adds 0 (only its calls' dispatch)
+
+
+def test_m6_warns_once_about_training_rows_with_a_non_finite_clock():
+    tr = synth_profiles()
+    tr.loc[tr.index[:3], "clock_mhz"] = np.nan
+    with pytest.warns(UserWarning, match="3 training rows"):
+        m = mm.M6OpSum().fit(tr, "latency_ms", {})
+    assert m.n_dropped_ == 3
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        mm.M6OpSum().fit(synth_profiles(), "latency_ms", {})             # a clean frame does not warn

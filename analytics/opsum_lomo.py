@@ -29,16 +29,21 @@ def _ape(pred, y) -> np.ndarray:
     return np.abs(np.asarray(pred, float) - np.asarray(y, float)) / np.asarray(y, float)
 
 
-def pick_beta(train_profiles: pd.DataFrame, train_rows: pd.DataFrame, store) -> float:
-    """beta from the M6OpSum grid with the lowest median APE on the training models' own R6 rows (in-sample, one parameter)."""
+def pick_beta(train_profiles: pd.DataFrame, train_rows: pd.DataFrame, store) -> tuple[float, bool]:
+    """(beta, scored). beta of the M6OpSum grid with the lowest median APE on the training models' own R6 rows whose thread count
+    no training profile has (beta only matters there; at the profiled thread count it cancels into the fitted coefficient). With no
+    such row nothing can choose beta: (1.0, False). Ties keep the first grid point, so the choice is deterministic."""
+    rows = train_rows[~train_rows["threads"].isin(set(train_profiles["threads"]))]
     best, best_score = None, np.inf
     for g in mm.grid_for(mm.GRIDS, "M6OpSum", "latency_ms"):
-        p = mm.M6OpSum(store).fit(train_profiles, "latency_ms", g).predict(train_rows)
+        if rows.empty:
+            break
+        p = mm.M6OpSum(store).fit(train_profiles, "latency_ms", g).predict(rows)
         ok = np.isfinite(p)
-        score = float(np.median(_ape(p[ok], train_rows["latency_ms"].to_numpy(float)[ok]))) if ok.any() else np.inf
+        score = float(np.median(_ape(p[ok], rows["latency_ms"].to_numpy(float)[ok]))) if ok.any() else np.inf
         if score < best_score:
             best, best_score = g["beta"], score
-    return float(best if best is not None else 1.0)
+    return (float(best), True) if best is not None else (1.0, False)
 
 
 def run(profiles: pd.DataFrame, table: pd.DataFrame, graph_dir, m4_params: dict) -> tuple[pd.DataFrame, dict]:
@@ -46,31 +51,48 @@ def run(profiles: pd.DataFrame, table: pd.DataFrame, graph_dir, m4_params: dict)
     store = opdata.OpGraphStore(graph_dir=graph_dir)
     scope = table[eval_rows(table)]
     models = sorted(set(profiles["base_model"]) & set(scope["base_model"]))
-    out, skipped, folds = [], 0, {}
+    out, skipped, folds, defaulted, n6, n4, unseen_models = [], 0, {}, [], [], [], set()
     for m in models:
         train_p = profiles[profiles["base_model"] != m]
         if train_p.empty:
             continue
         held = scope[scope["base_model"] == m]
-        beta = pick_beta(train_p, scope[scope["base_model"].isin(set(train_p["base_model"]))], store)
-        p6 = mm.M6OpSum(store).fit(train_p, "latency_ms", {"beta": beta}).predict(held)
+        beta, scored = pick_beta(train_p, scope[scope["base_model"].isin(set(train_p["base_model"]))], store)
+        m6 = mm.M6OpSum(store).fit(train_p, "latency_ms", {"beta": beta})
+        p6 = m6.predict(held)
         ok = np.isfinite(p6)
         skipped += int((~ok).sum())
         if not ok.any():
             continue
         held = held[ok]
-        p4 = mm.M4Physics().fit(table[table["base_model"] != m], "latency_ms", m4_params).predict(held)
+        unseen = [",".join(u) for u, k in zip(m6.unseen_classes_, ok) if k]
+        if any(unseen):
+            unseen_models.add(m)
+        train4 = table[table["base_model"] != m]
+        p4 = mm.M4Physics().fit(train4, "latency_ms", m4_params).predict(held)
         folds[m] = beta
+        if not scored:
+            defaulted.append(m)
+        n6.append(train_p["base_model"].nunique())
+        n4.append(train4["base_model"].nunique())
         y = held["latency_ms"].to_numpy(float)
         out.append(pd.DataFrame({"base_model": m, "imgsz": held["imgsz"].to_numpy(), "threads": held["threads"].to_numpy(),
                                  "cpu_mhz": held["cpu_mhz"].to_numpy(), "latency_ms": y, "m6_pred_ms": p6[ok], "m4_pred_ms": p4,
-                                 "m6_ape": _ape(p6[ok], y), "m4_ape": _ape(p4, y), "m6_beta": beta, "exploratory": False}))
+                                 "m6_ape": _ape(p6[ok], y), "m4_ape": _ape(p4, y), "m6_beta": beta, "unseen_classes": unseen, "exploratory": False}))
     rows = pd.concat(out, ignore_index=True) if out else pd.DataFrame(
         columns=["base_model", "imgsz", "threads", "cpu_mhz", "latency_ms", "m6_pred_ms", "m4_pred_ms", "m6_ape", "m4_ape",
-                 "m6_beta", "exploratory"])
-    s = {"n_models": len(folds), "n_rows": len(rows), "n_skipped": skipped, "betas": folds, "exploratory": False}
+                 "m6_beta", "unseen_classes", "exploratory"])
+    s = {"n_models": len(folds), "n_rows": len(rows), "n_skipped": skipped, "betas": folds, "exploratory": False,
+         "beta_default_folds": defaulted, "unseen_models": sorted(unseen_models),
+         "train_models_m6_median": float(np.median(n6)) if n6 else float("nan"),
+         "train_models_m4_median": float(np.median(n4)) if n4 else float("nan")}
+    clean = rows[rows["unseen_classes"] == ""]
+    s["n_unseen_rows"], s["n_rows_clean"] = len(rows) - len(clean), len(clean)
     for k in ("m6", "m4"):
         s[f"{k}_mdape"] = float(rows[f"{k}_ape"].median()) if len(rows) else float("nan")
         s[f"{k}_maxape"] = float(rows[f"{k}_ape"].max()) if len(rows) else float("nan")
+    for k in ("m6", "m4"):
+        s[f"{k}_mdape_clean"] = float(clean[f"{k}_ape"].median()) if len(clean) else float("nan")
+        s[f"{k}_maxape_clean"] = float(clean[f"{k}_ape"].max()) if len(clean) else float("nan")
     s["criterion_met"] = bool(len(rows) and s["m6_mdape"] <= MEDIAN_LIMIT and s["m6_maxape"] <= WORST_LIMIT)
     return rows, s

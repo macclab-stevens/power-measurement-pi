@@ -581,6 +581,16 @@ def cmd_opsum_lomo(args) -> int:
           f"{profiles['profile_id'].nunique() if len(profiles) else 0} profiles")
     for k, name in (("m6", "M6OpSum"), ("m4", "M4Physics")):
         print(f"{name:10s} MdAPE {100 * s[k + '_mdape']:.2f} %  MaxAPE {100 * s[k + '_maxape']:.2f} %")
+    print(f"rows without an unseen op class ({s['n_rows_clean']}): M6OpSum MdAPE {100 * s['m6_mdape_clean']:.2f} %  "
+          f"MaxAPE {100 * s['m6_maxape_clean']:.2f} %; M4Physics MdAPE {100 * s['m4_mdape_clean']:.2f} %  "
+          f"MaxAPE {100 * s['m4_maxape_clean']:.2f} %")
+    print(f"{s['n_unseen_rows']} rows of {len(s['unseen_models'])} models have an op class absent from the training profiles "
+          f"(costed 0): {', '.join(s['unseen_models']) or 'none'}")
+    print(f"training models per fold (median): M6OpSum {s['train_models_m6_median']:.0f} (profiled only), "
+          f"M4Physics {s['train_models_m4_median']:.0f} (all other table models)")
+    if s["beta_default_folds"]:
+        print(f"beta not selectable (no training R6 row at an unprofiled thread count), default 1.0, in {len(s['beta_default_folds'])} "
+              f"of {s['n_models']} folds")
     print(f"criterion (median <= {100 * opsum_lomo.MEDIAN_LIMIT:.1f} %, worst <= {100 * opsum_lomo.WORST_LIMIT:.0f} %): "
           f"{'met' if s['criterion_met'] else 'NOT met'} by M6OpSum")
     if len(rows):

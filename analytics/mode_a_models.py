@@ -9,6 +9,7 @@ model whose family has training siblings inherits their shrunken mean log residu
 training model is predicted by plain M4Physics.
 """
 import itertools
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -503,7 +504,7 @@ class M6OpSum:
     a Mode A configuration table. Per op class c, non-negative least squares on the normalized per-op times:
       time = a_c*flops/(GHz*threads**beta) + b_c*bytes/GHz + c_c*calls/GHz,
     plus one per-call dispatch cost: dispatch_ms = d*total_calls/GHz (the `dispatch` rows). Columns are scaled before the NNLS
-    (flops and bytes differ by many orders of magnitude); a class absent from the training profiles costs 0.
+    (flops and bytes differ by many orders of magnitude); a class absent from the training profiles costs 0 (reported by `unseen_classes`).
     `predict(test)` reads base_model, imgsz, threads, cpu_ghz and, if present, quant (default fp32) of each configuration row,
     gets its op graph from the injected `store` (opdata.OpGraphStore: has/get(base_model, imgsz, quant)) and returns the sum over
     that graph, so a row with no graph is NaN (never a guess) and the caller counts those. Deterministic, takes no seed.
@@ -521,7 +522,11 @@ class M6OpSum:
         if target != "latency_ms":
             raise ValueError(f"M6OpSum predicts latency_ms only, not {target!r}")
         beta = float((params or {}).get("beta", 1.0))
-        d = train[np.isfinite(train["clock_mhz"].to_numpy(float))]
+        finite = np.isfinite(train["clock_mhz"].to_numpy(float))
+        self.n_dropped_ = int((~finite).sum())
+        if self.n_dropped_:
+            warnings.warn(f"M6OpSum.fit: dropped {self.n_dropped_} training rows with a non-finite clock_mhz (of {len(train)})")
+        d = train[finite]
         ops, disp = d[d["op_class"] != "dispatch"], d[d["op_class"] == "dispatch"]
         if ops.empty:
             raise ValueError("M6OpSum needs at least one profiled op with a finite clock")
@@ -540,13 +545,20 @@ class M6OpSum:
         self._fitted = True
         return self
 
+    def unseen_classes(self, graph) -> list[str]:
+        """Op classes of an op graph with non-zero flops, bytes or calls that have no fitted coefficient (they cost 0 in `predict`)."""
+        used = graph[(graph["flops"] != 0) | (graph["bytes"] != 0) | (graph["calls"] != 0)]
+        return sorted(set(used["op_class"]) - set(self.coef_))
+
     def predict(self, test):
+        """Latency per row; NaN without an op graph. `unseen_classes_` (list per row, aligned with `test`) is set as a side effect."""
         _need_fit(self)
         if self.store is None:
             raise ValueError("M6OpSum.predict needs an op-graph store (M6OpSum(store=opdata.OpGraphStore(...)))")
         quant = test["quant"].to_numpy(object) if "quant" in test else np.full(len(test), "fp32", object)
         cache: dict = {}
         out = np.full(len(test), np.nan)
+        self.unseen_classes_ = [[] for _ in range(len(test))]
         for i, (m, s, q, T, g) in enumerate(zip(test["base_model"], test["imgsz"], quant, test["threads"].to_numpy(float),
                                                  test["cpu_ghz"].to_numpy(float))):
             k = (m, int(s), q)
@@ -555,6 +567,7 @@ class M6OpSum:
             ops = cache[k]
             if ops is None:
                 continue
+            self.unseen_classes_[i] = self.unseen_classes(ops)
             t = self.dispatch_coef_ * float(ops["calls"].sum()) / g
             for cls, o in ops.groupby("op_class", sort=False):
                 c = self.coef_.get(cls)
