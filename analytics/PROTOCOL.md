@@ -255,3 +255,32 @@ under-voltage bits were current in any cell (all non-zero words are the 0x50000 
     training, so G5 is not applicable in R6. R5's unseen-family result (6.2 %) stands and is not retested.
   - **Holdouts** were pre-registered in `host/matrix_v6.py` and `host/missions/Q{1,2,3}.json` and are scored once after
     the `r6-frozen` tag.
+- **2026-12-02, R7 (draft amendment; plan of record `docs/review/2026-12-02-r7-plan.md`)**. This entry fixes what is
+  already decided. Its final form (tiers, gates, lockbox 6, mission 3 and the LLM holdout) is appended **before any
+  lockbox-6 or mission-3 cell is measured**, and is tagged then.
+  - **Spent stays spent.**
+    - Lockbox 5 and mission holdout 2 (Q1–Q3) were scored once at R6.
+    - Any rescore of them under new tiers or reworded gates is exploratory. This includes the external plan v3's "Tier S
+      subset" and its reworded G4.
+    - No `BATTERY_READY` flag may be claimed from them.
+  - **Calibrated tier (exploratory until lockbox 6).** Energy per image = latency measured on the Pi by a timing run ×
+    predicted mean power.
+    - **Evidence.** It was chosen after looking at the frozen lockbox 3–5 predictions. On the 18 blind configurations,
+      measured latency × frozen power gives energy MdAPE 2.5 % (AUTO power) and 2.0 % (M4Physics power), worst 15 %
+      (vit_l_32). Blind energy is 5.7 % median, worst 35.5 %.
+    - **Power model.** M4Physics is the power model of the calibrated tier, chosen on R6 S-LOMO power (worst 14.8 %
+      against AUTO_R6's 36 %). That choice is exploratory too.
+  - **Scope added** (each needs its own training data before any quote): PyTorch int8 / fp16, vision transformers at
+    other input sizes, language models (prefill and decode per token), camera and radio phases.
+  - **Gates, to be fixed in the final form.**
+    - They are expressed in a battery safety margin M (default 25 %), not in past error numbers.
+    - The calibrated tier's worst-case energy error must be ≤ M/2.
+    - The blind-supported tier's worst-case error must be ≤ M.
+    - The mission band must cover ≥ 80 %, and its median half-width must be ≤ M/3.
+    - The peak envelope must cover ≥ 90 % of cells.
+  - **Phase 0 software fixes do not touch any frozen prediction.**
+    - A mission over `deploy.SOAK_RAMP_S` is now flagged when no soak factor is given.
+    - `mission-predict` accepts the run-time profile format.
+    - `flop_count.py` merges its output.
+    - `run.py` records per-mode latency.
+    - `peaks.py` reports peak power and current per phase.
