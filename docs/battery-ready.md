@@ -47,6 +47,15 @@ mission-holdout scores (`analytics/reports/r5/lockbox4.md`), never from cross-va
   bundle's latency ratio and flagged. Over the 34 predictions to 1500 and 2000 MHz the transfer error has a median of
   2.0 %, p90 6.0 % and a maximum of 10.4 % (yolov8m at 640, 1500 MHz). Such a quote takes its timing band from that
   measured p90 (`transfer_rel`) instead of the 1.6 % above. Timing at the mission clock avoids it.
+- **Field conditions.** Nine of the configurations were re-timed under the deployed setup, the ondemand governor and
+  fan auto, after a 10-minute heat soak (`repro_ondemand_d1`). Their latency differs from the pinned, fan-full timing by
+  a median of 1.6 %, p90 2.45 % and a maximum of 2.6 %. The committed calibration
+  (`analytics/reports/r7/timing_calibration.json`: scale 1.0125, offset 0.93 ms) therefore uses rel = 2.45 %, the
+  larger of that spread and the 1.6 % residual. These were all same-day runs; a cross-day repeat is still to do.
+- **Thermal limit.** With fan auto, vit_b_16 under continuous inference reached 83.7 °C and hit the Pi 5's soft
+  temperature limit (get_throttled 0xe0008). The timing tool refused that run. A mission that runs a large ViT
+  back-to-back with the stock fan curve will throttle: use the fan at full or gaps between requests, and time the model
+  in that same setup.
 
 ## Not covered
 
