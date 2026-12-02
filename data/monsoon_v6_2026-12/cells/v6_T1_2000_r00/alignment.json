@@ -1,0 +1,91 @@
+{
+  "rise_bias_ms": 0.042840250542866144,
+  "fall_bias_ms": -0.04284025054286587,
+  "rise_minus_fall_ms": 0.08568050108573201,
+  "lag_note": "c0 includes USB latency + any common Pi-timestamp-to-power lag; not separable from pulses alone",
+  "c0_ns": 499345.5977191469,
+  "c1": 1.0555805559184276e-06,
+  "drift_ppm": 1.0555805559184277,
+  "ref_ns": 1.7961904012336545e+18,
+  "max_residual_ms": 0.11601602411309438,
+  "rms_residual_ms": 0.05992898125295221,
+  "n_edges": 12,
+  "trains": [
+    {
+      "name": "start",
+      "edges_found": 6,
+      "edges_logged": 6
+    },
+    {
+      "name": "end",
+      "edges_found": 6,
+      "edges_logged": 6
+    }
+  ],
+  "coarse_clock": {
+    "a_ns": 1.7961785176202294e+18,
+    "b_ns": 200308.09312808444
+  },
+  "raw_dropped_nonzero_blocks_in_run": 15600,
+  "envelope_max_dev_ms": 13.886592,
+  "drift_warning": false,
+  "slip_rate_hz": 4992.330755071138,
+  "slips": [
+    {
+      "t_ns": 1796190480056424896,
+      "step_ms": 2.605779461730957,
+      "samples": 13
+    },
+    {
+      "t_ns": 1796190540036622287,
+      "step_ms": 5.560045903442383,
+      "samples": 28
+    },
+    {
+      "t_ns": 1796190540066125579,
+      "step_ms": 3.454360460632324,
+      "samples": 17
+    },
+    {
+      "t_ns": 1796190565431059816,
+      "step_ms": 1.9782091445007324,
+      "samples": 10
+    },
+    {
+      "t_ns": 1796190565460058682,
+      "step_ms": 2.7271354919128417,
+      "samples": 14
+    },
+    {
+      "t_ns": 1796190587983282311,
+      "step_ms": 3.6596927230224607,
+      "samples": 18
+    },
+    {
+      "t_ns": 1796190645330151544,
+      "step_ms": 11.57183466241455,
+      "samples": 58
+    },
+    {
+      "t_ns": 1796190645368144508,
+      "step_ms": 9.698771841552734,
+      "samples": 48
+    },
+    {
+      "t_ns": 1796190660055316615,
+      "step_ms": 8.425332965515137,
+      "samples": 42
+    }
+  ],
+  "slip_corrected": true,
+  "slip_samples_total": 248,
+  "warnings": [
+    "coarse clock envelope nonlinear (sample-index slip?)",
+    "9 sample-loss slip(s), 248 samples"
+  ],
+  "slip_warning": true,
+  "nan_fraction": 0.0,
+  "max_block_gap_ms": 37.992964,
+  "fail_reasons": [],
+  "pass": true
+}

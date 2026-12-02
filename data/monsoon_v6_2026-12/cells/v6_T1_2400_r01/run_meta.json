@@ -1,0 +1,799 @@
+{
+  "task": "image",
+  "model": "yolov8n.pt",
+  "modes": [],
+  "imgsz": 640,
+  "conf": 0.25,
+  "seq_len": 64,
+  "batch": 1,
+  "optimizer": null,
+  "train_loss": null,
+  "bench_skipped": true,
+  "bench_forced_off_by_soak": false,
+  "bench_forced_off": null,
+  "variant": "yolov8n",
+  "quant": "fp32",
+  "prune": null,
+  "quant_weights_sha256": null,
+  "quantized_modules": null,
+  "quantized_compute_modules": null,
+  "executed_dtype": null,
+  "map_reference": {
+    "dataset": "coco-val2017-first500",
+    "map50": 0.55665,
+    "map50_95": 0.40125,
+    "measured": "2026-11-20",
+    "measured_on": {
+      "hostname": "pimacc",
+      "machine": "aarch64",
+      "quantized_engine": "x86",
+      "torch": "2.14.0+cu130"
+    },
+    "n_images": 500,
+    "tool_version": "bfbc381"
+  },
+  "layer_hooks": "off",
+  "serve_requests": 0,
+  "serve_gap_ms": 200.0,
+  "serve_fps": null,
+  "serve_missed_deadlines": null,
+  "serve_wall_s": null,
+  "soak_minutes": null,
+  "concurrent": null,
+  "frames_done": {},
+  "latency_ms_per_frame": null,
+  "latency_ms_per_image": null,
+  "inputs": {
+    "source": "repeat",
+    "files": [
+      {
+        "path": "bus.jpg",
+        "sha256": "c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63"
+      }
+    ]
+  },
+  "holdout": null,
+  "dataset_version": 2,
+  "governor": "pinned",
+  "fan_mode": "full",
+  "load_weights_s": 20.1753,
+  "first_call_ms": {
+    "forward": 268.261
+  },
+  "threads": 4,
+  "threads_detail": {
+    "torch": 4,
+    "opencv": 4,
+    "omp_env": "4"
+  },
+  "frames_per_mode": 1,
+  "warmup_passes": 10,
+  "params_M": 3.157,
+  "mean_fps": null,
+  "baseline_W": 4.68719,
+  "baseline_A_W": 4.694242,
+  "baseline_B_W": 4.680137,
+  "baseline_drift_W": 0.014105,
+  "schema_version": 4,
+  "sampler": "monsoon",
+  "recorder_url": "http://192.168.0.11:8051",
+  "recorder_status_start": {
+    "recording": true,
+    "serial": 36517,
+    "vout_V": 5.4,
+    "current_limit_A": 6.0,
+    "sample_hz": 4980.446970463258,
+    "n_total": 61231335,
+    "dropped": 0,
+    "raw_dropped_nonzero_blocks": 477288,
+    "run_dir": "/home/macc2026/power-measurement-pi/host/data/20261201T212835",
+    "disk_free_gb": 318.0
+  },
+  "recorder_status_end": {
+    "recording": true,
+    "serial": 36517,
+    "vout_V": 5.4,
+    "current_limit_A": 6.0,
+    "sample_hz": 4992.311330776375,
+    "n_total": 63158431,
+    "dropped": 0,
+    "raw_dropped_nonzero_blocks": 492313,
+    "run_dir": "/home/macc2026/power-measurement-pi/host/data/20261201T212835",
+    "disk_free_gb": 318.0
+  },
+  "recorder_continuity_errors": [],
+  "perf_counters": {
+    "enabled": true,
+    "available": true,
+    "interval_ms": 100,
+    "events": [
+      "cycles",
+      "instructions",
+      "cache-references",
+      "cache-misses",
+      "branch-misses",
+      "stalled-cycles-backend",
+      "LLC-load-misses",
+      "task-clock",
+      "context-switches",
+      "page-faults",
+      "cpu-migrations"
+    ],
+    "t0_ns": 1796190805760536194,
+    "offset_ns": 26856297,
+    "offset_method": "first-line",
+    "error": null,
+    "paranoid": 1,
+    "scope": "hardware user, software user+kernel",
+    "min_pct_running": 100.0
+  },
+  "sysfs_period_s": 0.1,
+  "max_temp_C": 58.95,
+  "thermal_abort": null,
+  "throttled_start": 0,
+  "throttled_end": 0,
+  "pin_status_start": "governor=performance min_kHz=2000000 max_kHz=2000000 cur_kHz=2000000 fan_state=4/4 fan_rpm=9019 temp_mC=38050",
+  "pin_status_end": "governor=performance min_kHz=2400000 max_kHz=2400000 cur_kHz=2400000 fan_state=4/4 fan_rpm=9038 temp_mC=39700",
+  "t0_real_ns": 1796190782821650367,
+  "sync_tags": [
+    "start",
+    "end"
+  ],
+  "cpu_mhz_pinned": 2400,
+  "fan_full": true,
+  "pin_status": "governor=performance min_kHz=2400000 max_kHz=2400000 cur_kHz=2400000 fan_state=4/4 fan_rpm=9019 temp_mC=37500",
+  "achieved_sample_hz": 4992.3,
+  "throttle_bits": 0,
+  "arch_fingerprint": {},
+  "op_sequence": {},
+  "hostname": "pimacc",
+  "kernel": "6.18.60+rpt-rpi-2712",
+  "ts": "20261202T005302",
+  "outdir": "runs/matrix/v6_T1_2400_r01",
+  "torch_version": "2.14.0+cu130",
+  "join_contract": "measurement config_id = op+attrs+shape+dtype; layer_table.config_id <-> perop_power.config_id; path/callsite + mode are structural columns; E_mJ = P_W * t_ms; P_delta = P_mean - baseline_W",
+  "methodology": "steady-state isolation microbench (deepcopy leaf, dtype-aware cache-hot inputs, VDD_CORE PMIC rail); per-op power is attributed, not instantaneous | monsoon: 5 V input power @5 kHz, events on lab PTP wall clock, aligned offline by sync pulses (host/align.py)",
+  "mission": {
+    "name": "T1",
+    "profile": {
+      "name": "T1",
+      "phases": [
+        {
+          "kind": "idle",
+          "duration_s": 10
+        },
+        {
+          "kind": "load",
+          "model": "yolov8n.pt",
+          "imgsz": 640
+        },
+        {
+          "kind": "infer",
+          "model": "yolov8n.pt",
+          "n_images": 10,
+          "gap_s": 0.0
+        },
+        {
+          "kind": "idle",
+          "duration_s": 15
+        },
+        {
+          "kind": "load",
+          "model": "torchvision:mobilenet_v3_small",
+          "imgsz": 224
+        },
+        {
+          "kind": "infer",
+          "model": "torchvision:mobilenet_v3_small",
+          "n_images": 10,
+          "gap_s": 0.0
+        },
+        {
+          "kind": "idle",
+          "duration_s": 15
+        },
+        {
+          "kind": "load",
+          "model": "yolo11s.pt",
+          "imgsz": 640
+        },
+        {
+          "kind": "infer",
+          "model": "yolo11s.pt",
+          "n_images": 10,
+          "gap_s": 0.0
+        },
+        {
+          "kind": "idle",
+          "duration_s": 15
+        },
+        {
+          "kind": "load",
+          "model": "torchvision:efficientnet_b0",
+          "imgsz": 224
+        },
+        {
+          "kind": "infer",
+          "model": "torchvision:efficientnet_b0",
+          "n_images": 10,
+          "gap_s": 0.0
+        },
+        {
+          "kind": "idle",
+          "duration_s": 15
+        },
+        {
+          "kind": "load",
+          "model": "torchvision:resnet18",
+          "imgsz": 224
+        },
+        {
+          "kind": "infer",
+          "model": "torchvision:resnet18",
+          "n_images": 10,
+          "gap_s": 0.0
+        },
+        {
+          "kind": "idle",
+          "duration_s": 15
+        },
+        {
+          "kind": "load",
+          "model": "yolov8m.pt",
+          "imgsz": 640
+        },
+        {
+          "kind": "infer",
+          "model": "yolov8m.pt",
+          "n_images": 10,
+          "gap_s": 0.0
+        },
+        {
+          "kind": "idle",
+          "duration_s": 15
+        },
+        {
+          "kind": "load",
+          "model": "torchvision:shufflenet_v2_x1_0",
+          "imgsz": 224
+        },
+        {
+          "kind": "infer",
+          "model": "torchvision:shufflenet_v2_x1_0",
+          "n_images": 10,
+          "gap_s": 0.0
+        },
+        {
+          "kind": "idle",
+          "duration_s": 15
+        },
+        {
+          "kind": "load",
+          "model": "torchvision:resnet50",
+          "imgsz": 224
+        },
+        {
+          "kind": "infer",
+          "model": "torchvision:resnet50",
+          "n_images": 10,
+          "gap_s": 0.0
+        },
+        {
+          "kind": "idle",
+          "duration_s": 15
+        },
+        {
+          "kind": "load",
+          "model": "torchvision:regnet_x_400mf",
+          "imgsz": 224
+        },
+        {
+          "kind": "infer",
+          "model": "torchvision:regnet_x_400mf",
+          "n_images": 10,
+          "gap_s": 0.0
+        },
+        {
+          "kind": "idle",
+          "duration_s": 15
+        },
+        {
+          "kind": "load",
+          "model": "torchvision:convnext_tiny",
+          "imgsz": 224
+        },
+        {
+          "kind": "infer",
+          "model": "torchvision:convnext_tiny",
+          "n_images": 10,
+          "gap_s": 0.0
+        },
+        {
+          "kind": "idle",
+          "duration_s": 15
+        },
+        {
+          "kind": "load",
+          "model": "torchvision:vit_b_16",
+          "imgsz": 224
+        },
+        {
+          "kind": "infer",
+          "model": "torchvision:vit_b_16",
+          "n_images": 10,
+          "gap_s": 0.0
+        },
+        {
+          "kind": "idle",
+          "duration_s": 15
+        },
+        {
+          "kind": "load",
+          "model": "torchvision:swin_t",
+          "imgsz": 224
+        },
+        {
+          "kind": "infer",
+          "model": "torchvision:swin_t",
+          "n_images": 10,
+          "gap_s": 0.0
+        },
+        {
+          "kind": "idle",
+          "duration_s": 15
+        },
+        {
+          "kind": "idle",
+          "duration_s": 120
+        }
+      ]
+    },
+    "phases": [
+      {
+        "i": 0,
+        "label": "mission:0:idle",
+        "kind": "idle",
+        "model": null,
+        "imgsz": null,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": 10,
+        "wall_s": 10.0001
+      },
+      {
+        "i": 1,
+        "label": "mission:1:load",
+        "kind": "load",
+        "model": "yolov8n.pt",
+        "imgsz": 640,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": null,
+        "load_s": 0.0475,
+        "first_call_ms": 253.307,
+        "wall_s": 0.3967
+      },
+      {
+        "i": 2,
+        "label": "mission:2:infer",
+        "kind": "infer",
+        "model": "yolov8n.pt",
+        "imgsz": 640,
+        "n_images": 10,
+        "gap_s": 0.0,
+        "duration_s": null,
+        "wall_s": 2.4605
+      },
+      {
+        "i": 3,
+        "label": "mission:3:idle",
+        "kind": "idle",
+        "model": null,
+        "imgsz": null,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": 15,
+        "wall_s": 15.0001
+      },
+      {
+        "i": 4,
+        "label": "mission:4:load",
+        "kind": "load",
+        "model": "torchvision:mobilenet_v3_small",
+        "imgsz": 224,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": null,
+        "load_s": 1.2558,
+        "first_call_ms": 39.124,
+        "wall_s": 1.295
+      },
+      {
+        "i": 5,
+        "label": "mission:5:infer",
+        "kind": "infer",
+        "model": "torchvision:mobilenet_v3_small",
+        "imgsz": 224,
+        "n_images": 10,
+        "gap_s": 0.0,
+        "duration_s": null,
+        "wall_s": 0.2222
+      },
+      {
+        "i": 6,
+        "label": "mission:6:idle",
+        "kind": "idle",
+        "model": null,
+        "imgsz": null,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": 15,
+        "wall_s": 15.0001
+      },
+      {
+        "i": 7,
+        "label": "mission:7:load",
+        "kind": "load",
+        "model": "yolo11s.pt",
+        "imgsz": 640,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": null,
+        "load_s": 0.2399,
+        "first_call_ms": 637.022,
+        "wall_s": 0.877
+      },
+      {
+        "i": 8,
+        "label": "mission:8:infer",
+        "kind": "infer",
+        "model": "yolo11s.pt",
+        "imgsz": 640,
+        "n_images": 10,
+        "gap_s": 0.0,
+        "duration_s": null,
+        "wall_s": 6.193
+      },
+      {
+        "i": 9,
+        "label": "mission:9:idle",
+        "kind": "idle",
+        "model": null,
+        "imgsz": null,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": 15,
+        "wall_s": 15.0001
+      },
+      {
+        "i": 10,
+        "label": "mission:10:load",
+        "kind": "load",
+        "model": "torchvision:efficientnet_b0",
+        "imgsz": 224,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": null,
+        "load_s": 0.1541,
+        "first_call_ms": 108.105,
+        "wall_s": 0.2623
+      },
+      {
+        "i": 11,
+        "label": "mission:11:infer",
+        "kind": "infer",
+        "model": "torchvision:efficientnet_b0",
+        "imgsz": 224,
+        "n_images": 10,
+        "gap_s": 0.0,
+        "duration_s": null,
+        "wall_s": 0.8685
+      },
+      {
+        "i": 12,
+        "label": "mission:12:idle",
+        "kind": "idle",
+        "model": null,
+        "imgsz": null,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": 15,
+        "wall_s": 15.0001
+      },
+      {
+        "i": 13,
+        "label": "mission:13:load",
+        "kind": "load",
+        "model": "torchvision:resnet18",
+        "imgsz": 224,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": null,
+        "load_s": 0.3174,
+        "first_call_ms": 87.403,
+        "wall_s": 0.4049
+      },
+      {
+        "i": 14,
+        "label": "mission:14:infer",
+        "kind": "infer",
+        "model": "torchvision:resnet18",
+        "imgsz": 224,
+        "n_images": 10,
+        "gap_s": 0.0,
+        "duration_s": null,
+        "wall_s": 0.7541
+      },
+      {
+        "i": 15,
+        "label": "mission:15:idle",
+        "kind": "idle",
+        "model": null,
+        "imgsz": null,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": 15,
+        "wall_s": 15.0001
+      },
+      {
+        "i": 16,
+        "label": "mission:16:load",
+        "kind": "load",
+        "model": "yolov8m.pt",
+        "imgsz": 640,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": null,
+        "load_s": 0.1056,
+        "first_call_ms": 1276.833,
+        "wall_s": 1.3825
+      },
+      {
+        "i": 17,
+        "label": "mission:17:infer",
+        "kind": "infer",
+        "model": "yolov8m.pt",
+        "imgsz": 640,
+        "n_images": 10,
+        "gap_s": 0.0,
+        "duration_s": null,
+        "wall_s": 12.4666
+      },
+      {
+        "i": 18,
+        "label": "mission:18:idle",
+        "kind": "idle",
+        "model": null,
+        "imgsz": null,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": 15,
+        "wall_s": 15.0001
+      },
+      {
+        "i": 19,
+        "label": "mission:19:load",
+        "kind": "load",
+        "model": "torchvision:shufflenet_v2_x1_0",
+        "imgsz": 224,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": null,
+        "load_s": 0.0352,
+        "first_call_ms": 45.652,
+        "wall_s": 0.0809
+      },
+      {
+        "i": 20,
+        "label": "mission:20:infer",
+        "kind": "infer",
+        "model": "torchvision:shufflenet_v2_x1_0",
+        "imgsz": 224,
+        "n_images": 10,
+        "gap_s": 0.0,
+        "duration_s": null,
+        "wall_s": 0.322
+      },
+      {
+        "i": 21,
+        "label": "mission:21:idle",
+        "kind": "idle",
+        "model": null,
+        "imgsz": null,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": 15,
+        "wall_s": 15.0001
+      },
+      {
+        "i": 22,
+        "label": "mission:22:load",
+        "kind": "load",
+        "model": "torchvision:resnet50",
+        "imgsz": 224,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": null,
+        "load_s": 0.6823,
+        "first_call_ms": 249.049,
+        "wall_s": 0.9314
+      },
+      {
+        "i": 23,
+        "label": "mission:23:infer",
+        "kind": "infer",
+        "model": "torchvision:resnet50",
+        "imgsz": 224,
+        "n_images": 10,
+        "gap_s": 0.0,
+        "duration_s": null,
+        "wall_s": 2.2933
+      },
+      {
+        "i": 24,
+        "label": "mission:24:idle",
+        "kind": "idle",
+        "model": null,
+        "imgsz": null,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": 15,
+        "wall_s": 15.0001
+      },
+      {
+        "i": 25,
+        "label": "mission:25:load",
+        "kind": "load",
+        "model": "torchvision:regnet_x_400mf",
+        "imgsz": 224,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": null,
+        "load_s": 0.1744,
+        "first_call_ms": 63.13,
+        "wall_s": 0.2376
+      },
+      {
+        "i": 26,
+        "label": "mission:26:infer",
+        "kind": "infer",
+        "model": "torchvision:regnet_x_400mf",
+        "imgsz": 224,
+        "n_images": 10,
+        "gap_s": 0.0,
+        "duration_s": null,
+        "wall_s": 0.5049
+      },
+      {
+        "i": 27,
+        "label": "mission:27:idle",
+        "kind": "idle",
+        "model": null,
+        "imgsz": null,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": 15,
+        "wall_s": 15.0001
+      },
+      {
+        "i": 28,
+        "label": "mission:28:load",
+        "kind": "load",
+        "model": "torchvision:convnext_tiny",
+        "imgsz": 224,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": null,
+        "load_s": 0.8696,
+        "first_call_ms": 187.073,
+        "wall_s": 1.0568
+      },
+      {
+        "i": 29,
+        "label": "mission:29:infer",
+        "kind": "infer",
+        "model": "torchvision:convnext_tiny",
+        "imgsz": 224,
+        "n_images": 10,
+        "gap_s": 0.0,
+        "duration_s": null,
+        "wall_s": 1.7544
+      },
+      {
+        "i": 30,
+        "label": "mission:30:idle",
+        "kind": "idle",
+        "model": null,
+        "imgsz": null,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": 15,
+        "wall_s": 15.0001
+      },
+      {
+        "i": 31,
+        "label": "mission:31:load",
+        "kind": "load",
+        "model": "torchvision:vit_b_16",
+        "imgsz": 224,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": null,
+        "load_s": 1.1854,
+        "first_call_ms": 498.045,
+        "wall_s": 1.6835
+      },
+      {
+        "i": 32,
+        "label": "mission:32:infer",
+        "kind": "infer",
+        "model": "torchvision:vit_b_16",
+        "imgsz": 224,
+        "n_images": 10,
+        "gap_s": 0.0,
+        "duration_s": null,
+        "wall_s": 4.9394
+      },
+      {
+        "i": 33,
+        "label": "mission:33:idle",
+        "kind": "idle",
+        "model": null,
+        "imgsz": null,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": 15,
+        "wall_s": 15.0001
+      },
+      {
+        "i": 34,
+        "label": "mission:34:load",
+        "kind": "load",
+        "model": "torchvision:swin_t",
+        "imgsz": 224,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": null,
+        "load_s": 0.9989,
+        "first_call_ms": 231.162,
+        "wall_s": 1.2301
+      },
+      {
+        "i": 35,
+        "label": "mission:35:infer",
+        "kind": "infer",
+        "model": "torchvision:swin_t",
+        "imgsz": 224,
+        "n_images": 10,
+        "gap_s": 0.0,
+        "duration_s": null,
+        "wall_s": 2.2012
+      },
+      {
+        "i": 36,
+        "label": "mission:36:idle",
+        "kind": "idle",
+        "model": null,
+        "imgsz": null,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": 15,
+        "wall_s": 15.0001
+      },
+      {
+        "i": 37,
+        "label": "mission:37:idle",
+        "kind": "idle",
+        "model": null,
+        "imgsz": null,
+        "n_images": null,
+        "gap_s": null,
+        "duration_s": 120,
+        "wall_s": 120.0001
+      }
+    ]
+  },
+  "lifecycle_modes": [
+    "forward"
+  ]
+}

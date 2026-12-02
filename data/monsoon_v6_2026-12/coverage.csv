@@ -1,0 +1,21 @@
+dimension,value,n_cells
+family,v6,6
+dataset_version,2,6
+model,mission_T1,6
+imgsz,640,6
+batch,1,6
+threads,4,6
+variant,yolov8n,6
+quant,fp32,6
+clock_mhz_or_dvfs,1500,2
+clock_mhz_or_dvfs,2000,2
+clock_mhz_or_dvfs,2400,2
+governor,pinned,6
+fan_mode,full,6
+serve,"0 requests, 200 ms gaps",6
+soak_minutes,none,6
+input_source,repeat,6
+input_image,bus.jpg,6
+concurrent,none,6
+holdout,none,6
+bench,False,6
