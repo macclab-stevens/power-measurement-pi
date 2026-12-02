@@ -13,7 +13,9 @@ and after, so a run that was throttled or off its pinned clock is written with "
 torch.profiler (CPU, record_shapes), so latency_ms_* stays unprofiled. The JSON gains
 "op_profile": {"frames": K, "csv": path} and "profiled_latency_ms_per_frame" (same stats dict as
 latency_ms_per_frame, from the profiled frames' own wall times, so the profiler's overhead is
-measurable). The profiled frames run after the throttle/clock checks, so they never cause a refusal.
+measurable). One extra discarded frame runs under a throwaway profiler first (start-up cost). If profiling
+raises, the timing JSON is still written with "op_profile_error": "<type>: <msg>" and no CSV, exit status
+unchanged. The profiled frames run after the throttle/clock checks, so they never cause a refusal.
 
 ops.csv has one row per (name, input_shapes, input_dtypes, concrete_inputs) over top-level aten ops
 only (name starts with "aten::", no aten:: ancestor via cpu_parent: no lower-level kernels). Columns:
@@ -144,7 +146,7 @@ def _is_top_level_aten(evt) -> bool:
 
 def _jstr(v) -> str:
     """Deterministic string of a profiler list (None -> null); "" when the profiler gave nothing."""
-    return json.dumps(list(v)) if v else ""
+    return json.dumps(list(v), default=str) if v else ""
 
 
 def aggregate_ops(events, k: int) -> list[dict]:
@@ -168,6 +170,8 @@ def profile_ops(task, mode: str, k: int, clock=None) -> tuple[list[dict], list[f
     from torch.profiler import ProfilerActivity, profile
     clock = clock or CLOCK
     ms = []
+    with profile(activities=[ProfilerActivity.CPU], record_shapes=True):
+        task.run_one(mode)              # discarded: profiler start-up cost stays out of times and counts
     with profile(activities=[ProfilerActivity.CPU], record_shapes=True) as prof:
         for _ in range(k):
             t = clock()
@@ -274,9 +278,12 @@ def main(argv=None) -> int:
     lo, hi = clock_range(rows)
     temps = [r["temp_C"] for r in rows if r.get("temp_C") is not None]
     why = refusal(thr0, thr1, timed_rows, a.cpu_mhz)
-    op_rows = op_ms = None
+    op_rows = op_ms = op_err = None
     if a.op_profile:                    # after the throttle checks: profiled frames are not part of the verdict
-        op_rows, op_ms = profile_ops(task, mode, a.op_profile)
+        try:
+            op_rows, op_ms = profile_ops(task, mode, a.op_profile)
+        except Exception as e:          # noqa: BLE001 - a profiling failure must not lose the timing result
+            op_err = f"{type(e).__name__}: {e}"
 
     import torch
     try:
@@ -296,7 +303,9 @@ def main(argv=None) -> int:
            "latency_ms_per_image": per_image(s, a.batch), "started_utc": started.isoformat(),
            "wall_s": round(time.time() - t_wall, 3), "hostname": platform.node(), "kernel": platform.release(),
            "torch": torch.__version__, "torchvision": tv, "git_commit": git_commit()}
-    if op_rows is not None:
+    if op_err:
+        out["op_profile_error"] = op_err
+    elif op_rows is not None:
         write_op_csv(a.op_out, op_rows)
         out["op_profile"] = {"frames": a.op_profile, "csv": a.op_out}
         out["profiled_latency_ms_per_frame"] = stats(op_ms)

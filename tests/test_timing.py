@@ -189,13 +189,12 @@ def test_missing_default_check_image_is_a_usage_error(rig, tmp_path, monkeypatch
 # ---- per-op profiling (--op-profile K / --op-out) -------------------------------------------------
 import csv
 
-torch = pytest.importorskip("torch")
-
 
 class TorchTask:
     """A real tiny model so the profiler sees real aten events; advances the fake clock per call."""
     def __init__(self, clock, per_call=0.010):
         self.clock, self.per_call, self.calls = clock, per_call, 0
+        torch = self.torch = pytest.importorskip("torch")      # only the torch tests skip without torch
         torch.manual_seed(0)
         self.net = torch.nn.Sequential(torch.nn.Conv2d(3, 4, 3, stride=2, padding=1), torch.nn.ReLU(),
                                        torch.nn.Flatten(), torch.nn.Linear(4 * 4 * 4, 2)).eval()
@@ -206,7 +205,7 @@ class TorchTask:
     def run_one(self, mode):
         self.calls += 1
         self.clock.t += self.per_call
-        with torch.no_grad():
+        with self.torch.no_grad():
             self.net(self.x)
 
 
@@ -234,13 +233,13 @@ def test_op_profile_calls_per_frame_and_args(rig, tmp_path):
     conv = next(r for r in rows if r["name"] == "aten::conv2d")
     assert float(conv["calls_per_frame"]) == 1.0                  # 3 calls over 3 frames
     assert json.loads(conv["input_shapes"])[0] == [1, 3, 8, 8]
-    assert json.loads(conv["concrete_inputs"].replace("None", "null"))[3:] == [[2, 2], [1, 1], [1, 1], 1]
+    assert json.loads(conv["concrete_inputs"])[3:] == [[2, 2], [1, 1], [1, 1], 1]
     assert float(conv["cpu_time_ms_per_frame"]) >= float(conv["self_cpu_time_ms_per_frame"]) >= 0
 
 
 def test_op_profile_frames_run_after_timing_and_stay_out_of_latency(rig, tmp_path):
     code, j, _ = _op_run(rig, tmp_path, k=3)
-    assert rig.task.calls == 1 + 4 + 3                            # warm-up, timed, profiled
+    assert rig.task.calls == 1 + 4 + 1 + 3                        # warm-up, timed, profiler warm-up (discarded), profiled
     assert j["latency_ms_per_frame"]["n"] == 4 and j["latency_ms_per_frame"]["median"] == 10.0
     p = j["profiled_latency_ms_per_frame"]
     assert p["n"] == 3 and p["median"] == 10.0                    # profiled frames' own wall times
@@ -256,3 +255,26 @@ def test_op_profile_needs_op_out(rig, tmp_path):
     with pytest.raises(SystemExit) as e:
         timing.main(["--model", "tm", "--imgsz", "64", "--out", str(tmp_path / "t.json"), "--op-profile", "2"])
     assert e.value.code == 2
+
+
+def test_profiler_warmup_frame_is_not_recorded(rig, tmp_path):
+    _, j, rows = _op_run(rig, tmp_path, k=3)
+    assert j["profiled_latency_ms_per_frame"]["n"] == 3
+    assert float(next(r for r in rows if r["name"] == "aten::conv2d")["calls_per_frame"]) == 1.0
+
+
+def test_non_json_concrete_input_is_stringified_not_fatal():
+    ev = types.SimpleNamespace(name="aten::foo", cpu_parent=None, input_shapes=[[1]], input_dtypes=["float"],
+                               concrete_inputs=[object()], cpu_time_total=2000.0, self_cpu_time_total=1000.0)
+    (row,) = timing.aggregate_ops([ev], 1)
+    assert "object" in row["concrete_inputs"] and row["cpu_time_ms_per_frame"] == 2.0
+
+
+def test_profiling_failure_keeps_timing_json(rig, tmp_path, monkeypatch):
+    def boom(*a, **k): raise RuntimeError("profiler broke")
+    monkeypatch.setattr(timing, "profile_ops", boom)
+    csv_path = tmp_path / "ops.csv"
+    code, j = _run(tmp_path, "--frames", "4", "--warmup", "1", "--op-profile", "2", "--op-out", str(csv_path))
+    assert code == 0 and j["latency_ms_per_frame"]["n"] == 4
+    assert j["op_profile_error"] == "RuntimeError: profiler broke"
+    assert "op_profile" not in j and "profiled_latency_ms_per_frame" not in j and not csv_path.exists()
