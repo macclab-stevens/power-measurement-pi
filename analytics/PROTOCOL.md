@@ -231,3 +231,27 @@ under-voltage bits were current in any cell (all non-zero words are the 0x50000 
     committed and tagged `r5-frozen`, and only then are those cells measured. They are scored once.
   - **Headline numbers, stated now.** Lockbox 4: AUTO energy MdAPE and MaxAPE, separately for seen and unseen families,
     and 90 % coverage. Missions: total-energy MdAPE and band coverage over the 9 mission cells. Gates: `docs/battery-ready.md`.
+- **2026-12-02, R6 (fixes from R5's holdouts)** (`docs/review/2026-12-02-r6-plan.md`, `r6.py`, `lockbox5.py`,
+  `reports/r6/`). Exploratory until lockbox 5 and mission holdout 2 are scored.
+  - **Table.** R5 plus lockbox 4 (scored once, now training data): 104 configurations, 35 base models, 239 cells.
+  - **Predictor of record: `AUTO_R6`.** It is AUTO, except that a configuration whose `macs` lie outside the training
+    range takes M4Physics's prediction and conformal interval and is flagged. The rule was chosen on R5's S-LOMO, where
+    it cut energy MaxAPE from 125 % to 29.5 % with an unchanged median. That makes it exploratory, and lockbox 5 holds
+    a model above the range (yolov8l) to confirm it.
+  - **Load phases.**
+    - `cold_start` is R5's load model (the cells' `load_weights` + `first:forward`). It excludes the interpreter and
+      `import torch`, which no phase measures.
+    - `swap` is a model reloaded inside a running process. It is a LoadModel fitted on the `mission:<i>:load` phases of
+      the R5 missions and the v6 training missions (T1 at 1500 / 2000 / 2400 MHz).
+    - **Ruling.** A swap that is the first use of its framework in the process also imports that framework, so it is
+      not swap training data (`mission.SWAP_DROP_FIRST_USE`). Mission holdout 2 has no first-use swap.
+  - **Idle.** P(t) = P0·[r + (1 − r)·e^(−t/τ)], fitted per clock on the mission idles of at least 5 s, with P0 from the
+    idle table and a per-cell conformal band. The fit is mostly a level shift: idle settles about 2–3 % below the 2 s
+    post-inference baselines within a second.
+  - **Exploratory replay** (`cli.py mission-replay`). This is leave-one-profile-out on the spent missions, with
+    inference at its measured energy. Whole-mission error was P1 +0.1 %, P2 −0.1 %, P3 −0.4 %, against R5's +7.9 %,
+    +1.1 %, +5.5 %. Leaving T1 out leaves a single clock in the swap data, so that check is not informative.
+  - **Gates** are as in `docs/battery-ready.md`, scored with AUTO_R6. Lockbox 5's six models are all of families seen in
+    training, so G5 is not applicable in R6. R5's unseen-family result (6.2 %) stands and is not retested.
+  - **Holdouts** were pre-registered in `host/matrix_v6.py` and `host/missions/Q{1,2,3}.json` and are scored once after
+    the `r6-frozen` tag.
