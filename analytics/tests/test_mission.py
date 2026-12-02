@@ -79,11 +79,11 @@ def test_same_model_phases_add_but_idle_and_other_models_combine_in_quadrature()
 
 
 def test_unsupported_kind_is_reported_and_left_out():
-    p = _prof({"kind": "idle", "duration_s": 10}, {"kind": "capture", "duration_s": 5}, {"kind": "radio"})
+    p = _prof({"kind": "idle", "duration_s": 10}, {"kind": "capture", "duration_s": 5}, {"kind": "foo"})
     r = mission.compose(p, {}, {}, FLAT_IDLE)
     assert r["phases"][1]["E_J"] is None and r["phases"][2]["E_J"] is None
     assert not r["complete"]
-    assert "unsupported phase kind capture" in r["flags"] and "unsupported phase kind radio" in r["flags"]
+    assert "unsupported phase kind capture" in r["flags"] and "unsupported phase kind foo" in r["flags"]
     assert r["E_J"] == pytest.approx(40.0) and r["duration_s"] == pytest.approx(10.0)
     assert r["phases"][0]["share_pct"] == pytest.approx(100.0)
 
@@ -339,3 +339,82 @@ def test_mission_peaks_arithmetic():
 def test_mission_peaks_skips_a_phase_without_a_usable_per_image_entry(bad):
     pk = mission.mission_peaks(_res(bad), _pm())                       # no crash; the infer and swap phases are skipped
     assert [p["i"] for p in pk["phases"]] == [0]
+
+
+# ------------------------------------------------------------------ R7 camera and radio phases (peripheral_power.csv)
+
+def _periph():
+    return pd.DataFrame([
+        {"kind": "camera", "fps": 5, "mode": None, "mbps": None, "cpu_mhz": 2400, "P_W": 5.0, "lo_W": 4.8, "hi_W": 5.3},
+        {"kind": "camera", "fps": 15, "mode": None, "mbps": None, "cpu_mhz": 2400, "P_W": 5.5, "lo_W": 5.4, "hi_W": 5.6},
+        {"kind": "radio", "fps": None, "mode": "idle", "mbps": 0.0, "cpu_mhz": 2400, "P_W": 4.5, "lo_W": 4.4, "hi_W": 4.6},
+        {"kind": "radio", "fps": None, "mode": "tx", "mbps": 2.0, "cpu_mhz": 2400, "P_W": 6.0, "lo_W": 5.5, "hi_W": 6.5},
+    ])
+
+
+def test_camera_and_radio_energy_is_power_times_duration_with_table_band():
+    p = _prof({"kind": "camera", "duration_s": 10, "fps": 5},
+              {"kind": "radio", "duration_s": 20, "mode": "tx", "mbps": 2, "target": "h:9"},
+              {"kind": "radio", "duration_s": 4, "mode": "idle"})
+    r = mission.compose(p, {}, {}, FLAT_IDLE, peripheral=_periph())
+    assert r["complete"]
+    assert [x["E_J"] for x in r["phases"]] == pytest.approx([50.0, 120.0, 18.0])
+    assert r["E_J"] == pytest.approx(188.0) and r["duration_s"] == pytest.approx(34.0)
+    # three independent groups: lower deltas 2, 10, 0.4; upper 3, 10, 0.4
+    assert r["E_J"] - r["lo_J"] == pytest.approx(math.sqrt(2.0 ** 2 + 10.0 ** 2 + 0.4 ** 2))
+    assert r["hi_J"] - r["E_J"] == pytest.approx(math.sqrt(3.0 ** 2 + 10.0 ** 2 + 0.4 ** 2))
+
+
+def test_same_peripheral_row_deltas_add_not_quadrature():
+    cam = {"kind": "camera", "duration_s": 10, "fps": 5}
+    r = mission.compose(_prof(cam, cam), {}, {}, FLAT_IDLE, peripheral=_periph())
+    assert r["E_J"] - r["lo_J"] == pytest.approx(4.0)
+
+
+@pytest.mark.parametrize("ph", [
+    {"kind": "camera", "duration_s": 10, "fps": 30},                                      # fps not in the table
+    {"kind": "radio", "duration_s": 10, "mode": "tx", "mbps": 5, "target": "h:9"},         # mbps not in the table
+    {"kind": "radio", "duration_s": 10, "mode": "idle", "extra": 1},                       # fine below: control
+])
+def test_peripheral_without_a_matching_row_is_unsupported(ph):
+    r = mission.compose(_prof({"kind": "idle", "duration_s": 10}, ph), {}, {}, FLAT_IDLE, peripheral=_periph())
+    if ph.get("extra"):
+        assert r["complete"]
+        return
+    assert not r["complete"] and r["phases"][1]["E_J"] is None and r["phases"][1]["reason"] == "no peripheral data"
+    assert f"unsupported phase kind {ph['kind']}: no peripheral data" in r["flags"]
+    assert r["E_J"] == pytest.approx(40.0)
+
+
+def test_peripheral_wrong_clock_is_unsupported_and_missing_file_is_no_data(tmp_path, monkeypatch):
+    cam = {"kind": "camera", "duration_s": 10, "fps": 5}
+    r = mission.compose(_prof(cam, cpu=1500), {}, {}, FLAT_IDLE, peripheral=_periph())
+    assert r["phases"][0]["reason"] == "no peripheral data"
+    r = mission.compose(_prof(cam, cpu="ondemand"), {}, {}, FLAT_IDLE, peripheral=_periph())
+    assert r["phases"][0]["reason"] == "no peripheral data"
+    monkeypatch.setattr(mission, "PERIPHERAL_CSV", tmp_path / "absent.csv")     # the file does not exist yet: same as no row
+    r = mission.compose(_prof(cam), {}, {}, FLAT_IDLE)
+    assert r["phases"][0]["reason"] == "no peripheral data" and not r["complete"]
+    f = tmp_path / "pp.csv"
+    _periph().to_csv(f, index=False)
+    monkeypatch.setattr(mission, "PERIPHERAL_CSV", f)                            # default table is read when none is passed
+    assert mission.compose(_prof(cam), {}, {}, FLAT_IDLE)["E_J"] == pytest.approx(50.0)
+
+
+@pytest.mark.parametrize("bad,msg", [
+    ({"kind": "camera", "duration_s": 5}, "fps"),
+    ({"kind": "camera", "fps": 5}, "duration_s"),
+    ({"kind": "radio", "duration_s": 5, "mode": "rx"}, "mode"),
+    ({"kind": "radio", "duration_s": 5, "mode": "tx"}, "mbps"),
+])
+def test_validate_profile_camera_radio_errors(bad, msg):
+    with pytest.raises(ValueError, match=msg):
+        mission.validate_profile(_prof(bad))
+
+
+def test_run_time_camera_radio_phases_expand_with_their_labels():
+    src = {"phases": [{"kind": "camera", "duration_s": 3, "fps": 5},
+                      {"kind": "radio", "duration_s": 3, "mode": "idle"}]}
+    p = mission.expand_profile(src, 2400, "full", "nov2026")
+    assert [(x["kind"], x["label"]) for x in p["phases"]] == [("camera", "mission:0:camera"), ("radio", "mission:1:radio")]
+    assert mission.compose(p, {}, {}, FLAT_IDLE, peripheral=_periph())["complete"]

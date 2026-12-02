@@ -11,6 +11,15 @@ kinds: idle{duration_s}, load{model, imgsz} (model as run.py's --model), infer{m
 must have been loaded by an earlier load phase) and repeat{times, phases} (nesting allowed). `expand` flattens the
 repeats into items with an index `i` and the phase label `mission:<i>:<kind>` that run.py writes as the marker.
 
+R7 peripheral phases (the analytics composer prices them from a measured phase-power table, not from a model):
+  camera{duration_s, fps}: Picamera2 640x480 (src/cam.py), one capture every 1/fps s for duration_s. The camera is
+      opened and warmed up BEFORE the phase marker (the 2 s warm-up and AE/AWB lock stay out of the window) and stopped
+      after the phase; a camera that cannot be imported or opened fails the phase with a clear error.
+  radio{duration_s, mode: idle|tx, target: "host:port", mbps}: `idle` sleeps with Wi-Fi associated; `tx` sends UDP
+      datagrams of UDP_PAYLOAD bytes at `mbps` Mbit/s (paced by a fixed schedule) and records bytes_sent and
+      achieved_mbps. The code never touches the Wi-Fi state: the operator enables it for radio cells (README 4.8 wants
+      it off otherwise), and run.py refuses a radio phase without --allow-wifi.
+
 No torch import at module level: host/ tests and the matrix validate profiles with this file.
 """
 from __future__ import annotations
@@ -21,7 +30,9 @@ import json
 import math
 import time
 
-KINDS = ("idle", "load", "infer", "repeat")
+KINDS = ("idle", "load", "infer", "repeat", "camera", "radio")
+RADIO_MODES = ("idle", "tx")
+UDP_PAYLOAD = 1200      # bytes per tx datagram: under any path MTU, so no fragmentation changes the energy per byte
 CHUNK_S = 1.0           # idle sleeps in chunks this long, so the thermal watchdog is read between them
 
 
@@ -36,6 +47,26 @@ def _number(ph: dict, key: str, where: str, *, default=None, minimum: float = 0.
     if integer and v != int(v):
         raise ValueError(f"{where}: {key} must be an integer, got {v!r}")
     return v
+
+
+def _split_target(target, where: str) -> tuple[str, int]:
+    """("host", port) of a radio tx target "host:port"; ValueError naming the phase when it is missing or malformed."""
+    if not isinstance(target, str) or not target:
+        raise ValueError(f"{where}: radio tx needs a target (host:port)")
+    host, _, port = target.rpartition(":")
+    if not host or not port.isdigit() or not 0 < int(port) < 65536:
+        raise ValueError(f"{where}: radio target must be host:port with a port in 1..65535, got {target!r}")
+    return host, int(port)
+
+
+def kinds_in(phases: list) -> set:
+    """Every phase kind used in a (validated) phase list, repeats included (and `repeat` itself)."""
+    out = set()
+    for ph in phases:
+        out.add(ph["kind"])
+        if ph["kind"] == "repeat":
+            out |= kinds_in(ph["phases"])
+    return out
 
 
 def _check(phases, where: str, loaded: set) -> None:
@@ -60,6 +91,16 @@ def _check(phases, where: str, loaded: set) -> None:
                 raise ValueError(f"{here}: infer of {ph.get('model')!r}, which no earlier load phase loaded")
             _number(ph, "n_images", here, minimum=1, integer=True)
             _number(ph, "gap_s", here, default=0.0)
+        elif kind == "camera":
+            _number(ph, "duration_s", here)
+            _number(ph, "fps", here, minimum=1e-9)
+        elif kind == "radio":
+            _number(ph, "duration_s", here)
+            if ph.get("mode") not in RADIO_MODES:
+                raise ValueError(f"{here}: radio mode must be one of {list(RADIO_MODES)}, got {ph.get('mode')!r}")
+            if ph["mode"] == "tx":
+                _split_target(ph.get("target"), here)
+                _number(ph, "mbps", here, minimum=1e-9)
         else:
             _number(ph, "times", here, minimum=1, integer=True)
             _check(ph.get("phases"), f"{here}.phases", loaded)
@@ -100,8 +141,64 @@ def expand(profile: dict) -> list[dict]:
     return items
 
 
+def _default_camera():
+    """src/cam.py Camera at 640x480; picamera2 is imported lazily (the NUC and non-camera runs do not have it)."""
+    try:
+        from cam import Camera
+    except ImportError as e:
+        raise RuntimeError(f"camera phase: Picamera2 cannot be imported ({e})") from e
+    return Camera(size=(640, 480))
+
+
+def _default_socket():
+    import socket
+    return socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+
+def _camera_phase(cam, it, rec, check_thermal, sleep, clock) -> None:
+    """Capture one frame every 1/fps s until duration_s has passed (a frame slower than the period just goes back to back)."""
+    period, t0, frames = 1.0 / float(it["fps"]), clock(), 0
+    end, gen = t0 + float(it["duration_s"]), cam.frames()
+    while clock() < end:
+        check_thermal()
+        next(gen)
+        frames += 1
+        if (wait := min(t0 + frames * period, end) - clock()) > 0:
+            sleep(wait)
+    wall = max(clock() - t0, 1e-9)
+    rec.update(fps=it["fps"], frames=frames, achieved_fps=round(frames / wall, 3))
+
+
+def _radio_phase(sock, it, rec, check_thermal, sleep, clock) -> None:
+    """idle: sleep in chunks. tx: datagram k is due at t0 + k * UDP_PAYLOAD * 8 / (mbps * 1e6); sleep until then (a late one
+    goes out at once, so the average rate holds). A socket error fails the phase naming the target."""
+    t0, end, mode = clock(), clock() + float(it["duration_s"]), it["mode"]
+    sent = n = 0
+    if mode == "tx":
+        host, port = _split_target(it["target"], it["label"])
+        gap, data = UDP_PAYLOAD * 8.0 / (float(it["mbps"]) * 1e6), bytes(UDP_PAYLOAD)
+        while (t := clock()) < end:
+            check_thermal()
+            if (due := t0 + n * gap) > t:
+                sleep(min(due, end) - t)
+                continue
+            try:
+                sent += sock.sendto(data, (host, port))
+            except OSError as e:
+                raise RuntimeError(f"{it['label']}: UDP send to {it['target']} failed after {n} datagrams "
+                                   f"({sent} bytes): {e}") from e
+            n += 1
+    else:
+        while (left := end - clock()) > 0:
+            sleep(min(CHUNK_S, left))
+            check_thermal()
+    wall = max(clock() - t0, 1e-9)
+    rec.update(mode=mode, target=it.get("target"), mbps=it.get("mbps"), bytes_sent=sent, datagrams=n,
+               achieved_mbps=round(sent * 8 / wall / 1e6, 4))
+
+
 def run_mission(items, args, sampler, task_factory, held, check_thermal, phase, logger, prof=None,
-                sleep=time.sleep, clock=time.monotonic) -> list[dict]:
+                sleep=time.sleep, clock=time.monotonic, camera_factory=None, socket_factory=None) -> list[dict]:
     """Run the expanded items one after the other and return one record per item.
 
     Per item: `sampler.marker(label)`, `phase["name"] = label`, then
@@ -112,7 +209,8 @@ def run_mission(items, args, sampler, task_factory, held, check_thermal, phase, 
       infer  n_images x (check_thermal(), run_one("forward")), then, if gap_s > 0, an idle_between_requests step.
     `held` maps model -> task and is updated in place (the caller seeds it with the primary task and must not keep
     another reference to it). `prof` (optional) gets the label as its mode and the image number as its frame, so
-    events.csv labels each image."""
+    events.csv labels each image. R7: `camera` (camera_factory() -> object with start/frames/stop; default src/cam.py, opened
+    before the marker) and `radio` (socket_factory() -> UDP socket, tx only) phases, see the module docstring."""
     imgsz = {m: args.imgsz for m in held}
     records = []
     for it in items:
@@ -122,6 +220,20 @@ def run_mission(items, args, sampler, task_factory, held, check_thermal, phase, 
                "n_images": it.get("n_images"), "gap_s": it.get("gap_s"), "duration_s": it.get("duration_s")}
         phase["name"] = label
         check_thermal()
+        cam = sock = None
+        if kind == "camera":      # open and warm up outside the window, so the phase is steady capture
+            try:
+                cam = (camera_factory or _default_camera)()
+                cam.start()
+            except Exception as e:  # noqa: BLE001 - any open failure names the phase
+                if cam is not None and hasattr(cam, "stop"):
+                    try:
+                        cam.stop()
+                    except Exception:  # noqa: BLE001
+                        pass
+                raise RuntimeError(f"{label}: cannot open the camera ({e})") from e
+        elif kind == "radio" and it["mode"] == "tx":
+            sock = (socket_factory or _default_socket)()
         sampler.marker(label)
         if prof is not None:
             prof.set_mode(label)
@@ -132,6 +244,17 @@ def run_mission(items, args, sampler, task_factory, held, check_thermal, phase, 
             while (left := end - clock()) > 0:
                 sleep(min(CHUNK_S, left))
                 check_thermal()
+        elif kind == "camera":
+            try:
+                _camera_phase(cam, it, rec, check_thermal, sleep, clock)
+            finally:
+                cam.stop()
+        elif kind == "radio":
+            try:
+                _radio_phase(sock, it, rec, check_thermal, sleep, clock)
+            finally:
+                if sock is not None:
+                    sock.close()
         elif kind == "load":
             model = it["model"]
             if model in held:

@@ -308,3 +308,137 @@ def test_every_v5_cell_parses_with_run_parse_args(part, monkeypatch):
             assert a.model == first["model"] and a.imgsz == first["imgsz"]
         else:
             assert a.mission is None and a.serve == 10
+
+
+# ---- R7 camera and radio phases ----------------------------------------------------------------
+CAM = {"kind": "camera", "duration_s": 2.0, "fps": 5}
+RADIO_IDLE = {"kind": "radio", "duration_s": 3.0, "mode": "idle"}
+RADIO_TX = {"kind": "radio", "duration_s": 2.0, "mode": "tx", "target": "10.0.0.5:9000", "mbps": 1.0}
+
+
+class FakeCamera:
+    def __init__(self, clock, fail_start=False):
+        self.clock, self.fail_start, self.events = clock, fail_start, []
+
+    def start(self):
+        if self.fail_start:
+            raise RuntimeError("no camera")
+        self.events.append("start")
+        return {}
+
+    def frames(self):
+        while True:
+            self.clock.t += 0.01          # the capture itself costs 10 ms
+            yield object()
+
+    def stop(self):
+        self.events.append("stop")
+
+
+class FakeSocket:
+    def __init__(self, clock, fail_after=None):
+        self.sent, self.clock, self.fail_after, self.closed = [], clock, fail_after, False
+
+    def sendto(self, data, addr):
+        if self.fail_after is not None and len(self.sent) >= self.fail_after:
+            raise OSError("Network is unreachable")
+        self.sent.append((len(data), addr))
+        return len(data)
+
+    def close(self):
+        self.closed = True
+
+
+def _run_periph(items, cam=None, sock=None):
+    clock = Clock()
+    clock.sleeps = []
+    sampler, phase = FakeSampler(), {"name": "init"}
+    cam = cam or FakeCamera(clock)
+    sock = sock or FakeSocket(clock)
+    recs = mission.run_mission(items, SimpleNamespace(imgsz=1, model="m"), sampler, None, {}, lambda: None, phase,
+                               SimpleNamespace(info=lambda m: None), sleep=clock.sleep, clock=clock,
+                               camera_factory=lambda: cam, socket_factory=lambda: sock)
+    return recs, sampler, phase, clock, cam, sock
+
+
+def test_validate_accepts_camera_and_radio_phases():
+    mission.validate({"phases": [CAM, RADIO_IDLE, RADIO_TX, {"kind": "repeat", "times": 2, "phases": [CAM]}]})
+
+
+@pytest.mark.parametrize("bad,match", [
+    ({"kind": "camera", "duration_s": 2.0}, "missing fps"),
+    ({"kind": "camera", "duration_s": 2.0, "fps": 0}, "fps"),
+    ({"kind": "camera", "fps": 5}, "duration_s"),
+    ({"kind": "radio", "duration_s": 1.0, "mode": "rx"}, "mode"),
+    ({"kind": "radio", "duration_s": 1.0}, "mode"),
+    ({"kind": "radio", "duration_s": 1.0, "mode": "tx", "mbps": 1.0}, "target"),
+    ({"kind": "radio", "duration_s": 1.0, "mode": "tx", "target": "nohostport", "mbps": 1.0}, "host:port"),
+    ({"kind": "radio", "duration_s": 1.0, "mode": "tx", "target": "h:99999", "mbps": 1.0}, "host:port"),
+    ({"kind": "radio", "duration_s": 1.0, "mode": "tx", "target": "h:9"}, "mbps"),
+    ({"kind": "radio", "duration_s": 1.0, "mode": "tx", "target": "h:9", "mbps": 0}, "mbps"),
+])
+def test_validate_rejects_bad_camera_and_radio_phases(bad, match):
+    _bad({"phases": [bad]}, match)
+
+
+def test_camera_phase_holds_fps_and_writes_marker():
+    recs, sampler, phase, clock, cam, _ = _run_periph(mission.expand({"phases": [CAM]}))
+    r = recs[0]
+    assert sampler.markers == ["mission:0:camera"] and phase["name"] == "mission:0:camera"
+    assert cam.events == ["start", "stop"]
+    assert r["kind"] == "camera" and r["fps"] == 5 and r["frames"] == 10
+    assert r["wall_s"] == pytest.approx(2.0, abs=0.02) and r["achieved_fps"] == pytest.approx(5.0, rel=0.02)
+
+
+def test_camera_phase_failure_is_a_clear_error_and_stops_the_camera():
+    clock = Clock()
+    clock.sleeps = []
+    with pytest.raises(RuntimeError, match=r"mission:0:camera.*cannot open the camera.*no camera"):
+        _run_periph(mission.expand({"phases": [CAM]}), cam=FakeCamera(clock, fail_start=True))
+
+
+def test_camera_import_failure_is_a_clear_error(monkeypatch):
+    monkeypatch.setitem(sys.modules, "picamera2", None)         # import picamera2 raises ImportError
+    sys.modules.pop("cam", None)
+    with pytest.raises(RuntimeError, match="Picamera2"):
+        mission._default_camera()
+
+
+def test_radio_idle_sleeps_with_no_socket():
+    recs, sampler, _, clock, _, sock = _run_periph(mission.expand({"phases": [RADIO_IDLE]}))
+    r = recs[0]
+    assert sampler.markers == ["mission:0:radio"] and sock.sent == []
+    assert r["mode"] == "idle" and r["bytes_sent"] == 0 and r["wall_s"] == pytest.approx(3.0)
+
+
+def test_radio_tx_streams_paced_udp_and_records_bytes():
+    recs, _, _, clock, _, sock = _run_periph(mission.expand({"phases": [RADIO_TX]}))
+    r = recs[0]
+    assert r["mode"] == "tx" and r["target"] == "10.0.0.5:9000" and r["mbps"] == 1.0
+    assert all(a == ("10.0.0.5", 9000) for _, a in sock.sent)
+    assert r["bytes_sent"] == sum(n for n, _ in sock.sent) == r["datagrams"] * mission.UDP_PAYLOAD
+    assert r["wall_s"] == pytest.approx(2.0, abs=0.05)
+    assert r["achieved_mbps"] == pytest.approx(1.0, rel=0.02) and sock.closed
+
+
+def test_radio_tx_socket_error_fails_the_phase_clearly():
+    clock = Clock()
+    clock.sleeps = []
+    sock = FakeSocket(clock, fail_after=3)
+    with pytest.raises(RuntimeError, match=r"mission:0:radio.*10.0.0.5:9000.*Network is unreachable"):
+        _run_periph(mission.expand({"phases": [RADIO_TX]}), sock=sock)
+    assert sock.closed
+
+
+def test_radio_needs_allow_wifi_and_is_flagged(capsys, tmp_path):
+    f = tmp_path / "r.json"
+    f.write_text(json.dumps({"phases": [RADIO_IDLE]}))
+    ok = ["--sampler", "monsoon", "--layer-hooks", "off", "--mission", str(f)]
+    assert "--allow-wifi" in _err(capsys, *ok)
+    a = run.parse_args([*ok, "--allow-wifi"])
+    assert a.allow_wifi and mission.kinds_in(a.mission_profile["phases"]) >= {"radio"}
+    g = tmp_path / "c.json"
+    g.write_text(json.dumps({"phases": [CAM]}))
+    a = run.parse_args(["--sampler", "monsoon", "--layer-hooks", "off", "--mission", str(g)])   # camera needs no wifi
+    assert not a.allow_wifi and run.parse_args([]).allow_wifi is False
+    assert mission.kinds_in([{"kind": "repeat", "times": 2, "phases": [RADIO_TX]}]) == {"repeat", "radio"}

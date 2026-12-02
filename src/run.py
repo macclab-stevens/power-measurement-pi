@@ -323,6 +323,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="image task, --sampler monsoon, --layer-hooks off: after the usual lifecycle and baseline_A, "
                          "run the scripted mission profile (src/mission_profile.py) instead of the measured loop and the "
                          "serve block (--frames, --serve and the benches are ignored)")
+    ap.add_argument("--allow-wifi", action="store_true",
+                    help="--mission: allow a profile with a radio phase. README 4.8 wants the Pi's Wi-Fi off while "
+                         "measuring; a radio cell is a separate cell kind (the operator turns Wi-Fi on, this code never "
+                         "changes it) and run_meta records allow_wifi / radio so the QC treats it separately")
     ap.add_argument("--check-image", default=None,
                     help="detection oracle: require object conf>=--conf on this image file")
     ap.add_argument("--input-image", default=None,
@@ -451,6 +455,9 @@ def parse_args(argv=None):
             args.mission_profile = mission_profile.load_profile(args.mission)
         except (OSError, ValueError) as e:
             ap.error(f"--mission {args.mission}: {e}")
+        if "radio" in mission_profile.kinds_in(args.mission_profile["phases"]) and not args.allow_wifi:
+            ap.error(f"--mission {args.mission} has a radio phase: pass --allow-wifi (and turn the Pi's Wi-Fi on; "
+                     "README 4.8 keeps it off for every other cell)")
     return args
 
 
@@ -931,6 +938,8 @@ def main():
         if mission_on:
             meta.update({"mission": {"name": args.mission_profile.get("name"), "profile": args.mission_profile,
                                      "phases": mission_records},
+                         "allow_wifi": bool(args.allow_wifi),
+                         "radio": "radio" in mission_profile.kinds_in(args.mission_profile["phases"]),
                          "modes": [], "lifecycle_modes": modes, "serve_requests": 0, "frames_done": {}})
         with open(os.path.join(outdir, "run_meta.json"), "w") as f:
             json.dump(meta, f, indent=2)

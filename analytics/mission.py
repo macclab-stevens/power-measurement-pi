@@ -13,7 +13,11 @@ the idle group's deltas are added before entering the quadrature. The infer phas
 Assumptions. Per-image energy and latency are the caller's (held-out Mode A) predictions at the profile's clock; the
 infer arithmetic is deploy.predict, not re-implemented; a soak factor ramps with each infer phase's own duration
 (deploy.predict), a lower bound for a mission of several phases; with a fan other than `full` the Idle given is for that
-fan and the offsets' idle_W is taken back out before deploy.predict adds it. Unsupported phase kinds (capture, radio, ...)
+fan and the offsets' idle_W is taken back out before deploy.predict adds it. R7 `camera{duration_s, fps}` and `radio{duration_s, mode idle|tx, mbps}`: energy = measured phase power x duration, from the table
+reports/r7/peripheral_power.csv (kind, fps | mode + mbps, cpu_mhz, P_W, lo_W, hi_W; an `idle` radio phase has mbps 0); the match is
+exact on kind + fps (camera) or kind + mode + mbps (radio) + a pinned cpu_mhz, and a phase without a row (or a missing table) is
+unsupported with the reason "no peripheral data". The band is the row's, deltas of phases on the same row add (one measured power),
+different rows combine in quadrature. Other unsupported phase kinds (capture, ...)
 are reported with E_J None and left out of the totals, so `complete` is False. Harness loss: the Monsoon trace includes the
 rig's I2R loss, so board energy = E * (1 - share) with `harness_share` from the R4 table; this is a one-signed bias
 (Monsoon >= board), not a +/- uncertainty, and the band is not widened for it.
@@ -36,6 +40,7 @@ R7 `generate` (lm.py): `{"kind": "generate", "model", "quant" (fp32|int8-dynamic
 import ast
 import copy
 import math
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -56,7 +61,11 @@ R6_OUT = HERE / "reports" / "r6"
 RIGS = ("nov2026", "oct2026")
 CPU_MHZ = (1500, 2000, 2400)
 FAN_MODES = ("full", "auto", "off")
-KNOWN_KINDS = ("idle", "cold_start", "swap", "load", "infer", "generate")
+KNOWN_KINDS = ("idle", "cold_start", "swap", "load", "infer", "generate", "camera", "radio")
+PERIPHERAL_KINDS = ("camera", "radio")
+RADIO_MODES = ("idle", "tx")
+PERIPHERAL_CSV = HERE / "reports" / "r7" / "peripheral_power.csv"
+NO_PERIPHERAL_DATA = "no peripheral data"
 LOAD_KINDS = ("cold_start", "load")   # `load` is the R5 name of cold_start
 MODEL_KINDS = ("cold_start", "load", "swap", "infer")
 Z90 = 1.645
@@ -185,6 +194,15 @@ def validate_profile(p: dict) -> None:
             for key in ("tokens_per_s", "prefill_tokens_per_s"):
                 if x.get(key) is not None:
                     _num(x, key, i, positive=True)
+        elif k in PERIPHERAL_KINDS:
+            _num(x, "duration_s", i)
+            if k == "camera":
+                _num(x, "fps", i, positive=True)
+            else:
+                if x.get("mode") not in RADIO_MODES:
+                    raise ValueError(f"phase {i} (radio): mode must be one of {RADIO_MODES}, got {x.get('mode')!r}")
+                if x["mode"] == "tx":
+                    _num(x, "mbps", i, positive=True)
         elif x.get("duration_s") is not None:
             _num(x, "duration_s", i)
 
@@ -263,9 +281,33 @@ def _generate(profile: dict, ph: dict, lm_model) -> tuple[float, float, float, f
     return e_busy, band * e_busy, band * e_busy, busy_s, tier, R * float(ph.get("gap_s", 0.0) or 0.0), flags
 
 
+def load_peripheral(path=None) -> pd.DataFrame | None:
+    """The phase-power table (PERIPHERAL_CSV unless `path`); None when the file does not exist (it is produced from measured
+    cells later), which `compose` treats as no matching row."""
+    path = PERIPHERAL_CSV if path is None else path
+    return pd.read_csv(path) if os.path.exists(path) else None
+
+
+def peripheral_row(table: pd.DataFrame | None, ph: dict, cpu_mhz):
+    """The row of `table` for a camera / radio phase (kind + fps | kind + mode + mbps, + cpu_mhz), or None. The clock must be
+    pinned; numbers match to 1e-9 relative."""
+    if table is None or len(table) == 0 or str(cpu_mhz) == "ondemand":
+        return None
+    t = table[table["kind"] == ph["kind"]]
+    m = np.isclose(pd.to_numeric(t["cpu_mhz"], errors="coerce"), float(cpu_mhz))
+    if ph["kind"] == "camera":
+        m &= np.isclose(pd.to_numeric(t["fps"], errors="coerce"), float(ph["fps"]))
+    else:
+        mode = ph["mode"]
+        mbps = float(ph.get("mbps") or 0.0) if mode == "tx" else 0.0
+        m &= (t["mode"] == mode).to_numpy() & np.isclose(pd.to_numeric(t["mbps"], errors="coerce").fillna(0.0), mbps)
+    t = t[m]
+    return t.iloc[0] if len(t) else None
+
+
 def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: dict | None = None,
             soak: float | None = None, swaps: dict | None = None, idle_model: "IdleModel | None" = None,
-            lm=None) -> dict:
+            lm=None, peripheral: pd.DataFrame | None = None) -> dict:
     """Energy of the mission `profile` (see the module docstring for the interval rule).
 
     per_image {(model, imgsz): PerImage}, loads {(model, imgsz): LoadPred} for `cold_start` (and `load`) phases and swaps
@@ -273,7 +315,8 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
     is its decay energy at the idle power `idle.P_W` and its band joins the idle group; without it the constant-power
     behaviour of R5. `lm` (an lm.LMModel, R7) makes `generate` phases supported (R requests x (prefill over the prompt + N decode
     steps) + R gaps at idle power, see `_generate`); without it a generate phase is unsupported with reason "no LM training
-    data". Returns E_J, lo_J, hi_J, Wh, duration_s, complete, flags and phases ({i, kind, model, E_J, lo_J, hi_J,
+    data". `peripheral` (the peripheral_power.csv table; default: that file, read once if a camera / radio phase is present)
+    prices camera and radio phases. Returns E_J, lo_J, hi_J, Wh, duration_s, complete, flags and phases ({i, kind, model, E_J, lo_J, hi_J,
     duration_s, share_pct}); an unsupported phase has E_J None and is left out of the totals."""
     validate_profile(profile)
     tab = _idle_df(profile, idle, offsets)
@@ -284,6 +327,8 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
         g[0] += dlo
         g[1] += dhi
 
+    if peripheral is None and any(x["kind"] in PERIPHERAL_KINDS for x in profile["phases"]):
+        peripheral = load_peripheral()
     phases, flags, total, dur_total, complete = [], [], 0.0, 0.0, True
     for i, ph in enumerate(profile["phases"]):
         k = ph["kind"]
@@ -328,9 +373,14 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
             if gap_s > 0:
                 add(("idle",), gap_s * max(0.0, idle.P_W - idle.lo_W), gap_s * max(0.0, idle.hi_W - idle.P_W))
             row["tier"] = tier
+        elif k in PERIPHERAL_KINDS and (prow := peripheral_row(peripheral, ph, profile["cpu_mhz"])) is not None:
+            d = float(ph["duration_s"])
+            e = float(prow["P_W"]) * d
+            dlo, dhi = max(0.0, float(prow["P_W"] - prow["lo_W"])) * d, max(0.0, float(prow["hi_W"] - prow["P_W"])) * d
+            add(("peripheral",) + tuple(str(prow.get(c)) for c in ("kind", "fps", "mode", "mbps")), dlo, dhi)
         else:
             complete = False
-            reason = NO_LM_DATA if k == "generate" else None
+            reason = NO_LM_DATA if k == "generate" else NO_PERIPHERAL_DATA if k in PERIPHERAL_KINDS else None
             flags.append(f"unsupported phase kind {k}" + (f": {reason}" if reason else ""))
             phases.append({**row, "E_J": None, "lo_J": None, "hi_J": None, "duration_s": ph.get("duration_s"),
                            "share_pct": None, **({"reason": reason} if reason else {})})
