@@ -205,6 +205,8 @@ class ImageTask(TaskAdapter):
         quant = getattr(opt, "quant", "fp32") or "fp32"
         if quant not in yv.QUANT_CHOICES:
             raise ValueError(f"unknown --quant {quant!r}; valid: {list(yv.QUANT_CHOICES)}")
+        if quant == "bf16":
+            raise ValueError("--quant bf16 is only supported with --task lm")
         if getattr(opt, "quant_weights", None):
             raise ValueError("--quant-weights is only used for YOLO models: torchvision int8-static "
                              "calibrates itself (weights=None)")
@@ -270,6 +272,8 @@ class ImageTask(TaskAdapter):
         qweights = getattr(opt, "quant_weights", None)
         if quant not in yv.QUANT_CHOICES:
             raise ValueError(f"unknown --quant {quant!r}; valid: {list(yv.QUANT_CHOICES)}")
+        if quant == "bf16":
+            raise ValueError("--quant bf16 is only supported with --task lm")
         if prune and quant != "fp32":
             raise ValueError("--prune cannot be combined with --quant other than fp32")
         if qweights and quant != "int8-static":
@@ -519,33 +523,91 @@ class MiniGPTExplicit(torch.nn.Module):
         return self.head(x)
 
 
+HF_CONFIG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "hf_configs")
+LM_QUANTS = ("fp32", "int8-dynamic", "bf16")   # --task lm precisions (fp16 / int8-static are image-only)
+LM_SEED = 0
+
+
 class TokenLMTask(TaskAdapter):
+    """Causal LM: `prefill` = one forward over --seq fixed random token ids; `decode` = one token step.
+
+    Models: `minigpt` / `minigpt-explicit` (built in, no cache: decode is a 1-token forward, as before),
+    `hf-config:<name>` (data/hf_configs/<name>.json built with from_config: random weights, no download,
+    the Pi has no internet) and `hf:<name>` (from_pretrained, needs the weights locally).
+
+    HF decode is a real KV-cache step: the cache is filled once by a prefill over --seq tokens, each
+    measured iteration feeds ONE token (greedy argmax of the previous step's logits, no EOS stop) with
+    that cache, then crops the cache back to --seq, so every iteration sees the same context length
+    (the power cell measures one steady decode step, not a context that grows over the cell). The
+    oracle additionally runs a real uncropped --gen token generation and checks the cache grew to
+    seq+gen. --quant int8-dynamic (nn.Linear, qnnpack) and bf16 (model.to(bfloat16)) apply to every LM.
+    """
     name = "lm"
 
     def __init__(self):
         self._module = None
         self._seq = 64
+        self._gen = 32
         self._vocab = 256
         self._mode = "prefill"
+        self._hf = False
+        self._ids = None            # fixed prompt (HF models)
+        self._cache = None          # KV cache at length seq (HF decode)
+        self._next = None           # token fed by the next decode step
+        self.variant = {"quant": "fp32", "prune": None, "prune_ratio": None,
+                        "quant_weights_sha256": None, "quantized_modules": None}
 
     def load(self, model: str, opt):
+        import json
         self._seq = opt.seq
+        self._gen = getattr(opt, "gen", None) or 32
+        quant = getattr(opt, "quant", "fp32") or "fp32"
+        if quant not in LM_QUANTS:
+            raise ValueError(f"--quant {quant!r} is not supported for --task lm; valid: {list(LM_QUANTS)}")
         if model == "minigpt":
             self._module = MiniGPT(vocab=self._vocab)
             self._vocab = 256
         elif model == "minigpt-explicit":
             self._module = MiniGPTExplicit()
             self._vocab = 256
+        elif model.startswith("hf-config:"):
+            import transformers  # noqa: WPS433
+            d = getattr(opt, "hf_config_dir", None) or HF_CONFIG_DIR
+            path = os.path.join(d, model[len("hf-config:"):] + ".json")
+            if not os.path.isfile(path):
+                raise ValueError(f"no HF config {path} (--model hf-config:<file stem in data/hf_configs>)")
+            with open(path) as f:
+                cfg = json.load(f)
+            config = transformers.AutoConfig.for_model(cfg.pop("model_type"), **cfg)
+            # dtype fp32 explicitly: the published configs say bfloat16; bf16 is --quant bf16's job
+            self._module = transformers.AutoModelForCausalLM.from_config(config, dtype=torch.float32).eval()
+            self._hf = True
         elif model.startswith("hf:"):
-            # optional transformers-backed causal LM (needs: uv add transformers)
+            # transformers-backed causal LM from local weights (no download on the Pi)
             from transformers import AutoModelForCausalLM  # noqa: WPS433
+            self._module = AutoModelForCausalLM.from_pretrained(
+                model[3:], dtype="auto", low_cpu_mem_usage=True).eval()
+            self._hf = True
+        else:
+            raise ValueError(f"unknown LM '{model}' (use 'minigpt', 'hf-config:<name>' or 'hf:<name>')")
+        if self._hf:
             if self._seq <= 0:
                 self._seq = 64
-            self._module = AutoModelForCausalLM.from_pretrained(
-                model[3:], torch_dtype="auto", low_cpu_mem_usage=True).eval()
             self._vocab = self._module.config.vocab_size
-        else:
-            raise ValueError(f"unknown LM '{model}' (use 'minigpt' or 'hf:<name>')")
+            maxpos = getattr(self._module.config, "max_position_embeddings", None)
+            if maxpos and self._seq + self._gen > maxpos:
+                raise ValueError(f"--seq {self._seq} + --gen {self._gen} exceeds max_position_embeddings {maxpos}")
+            g = torch.Generator().manual_seed(LM_SEED)
+            self._ids = torch.randint(0, self._vocab, (1, self._seq), dtype=torch.int64, generator=g)
+        self.variant["quant"] = quant
+        if quant == "int8-dynamic":
+            import yolo_variants as yv
+            self._module, n = yv.quantize_dynamic_counted(self._module)
+            self.variant["quantized_modules"] = n
+            if not n:
+                raise ValueError("--quant int8-dynamic quantized 0 modules in the LM")
+        elif quant == "bf16":
+            self._module = self._module.to(torch.bfloat16)
         return self
 
     @property
@@ -555,7 +617,67 @@ class TokenLMTask(TaskAdapter):
     def modes(self) -> list[str]:
         return ["prefill", "decode"]
 
+    @property
+    def gen(self) -> int:
+        return self._gen
+
+    def prompt_ids(self) -> torch.Tensor:
+        return self._ids
+
+    def cache_len(self) -> int:
+        return self._cache.get_seq_length() if self._cache is not None else 0
+
+    def next_token(self) -> torch.Tensor:
+        self._ensure_cache()
+        return self._next
+
+    @staticmethod
+    def _greedy(out) -> torch.Tensor:
+        return out.logits[:, -1:, :].argmax(dim=-1)
+
+    def _ensure_cache(self) -> None:
+        if self._cache is None:
+            with torch.no_grad():
+                out = self._module(self._ids, use_cache=True)
+            self._cache = out.past_key_values
+            self._next = self._greedy(out)
+
+    def generate(self) -> torch.Tensor:
+        """--gen greedy new tokens from the prompt, no EOS stop, own cache (uncropped: it grows to seq+gen)."""
+        with torch.no_grad():
+            out = self._module(self._ids, use_cache=True)
+            cache, toks = out.past_key_values, []
+            for _ in range(self._gen):
+                tok = self._greedy(out)
+                toks.append(tok)
+                out = self._module(tok, past_key_values=cache, use_cache=True)
+            if cache.get_seq_length() != self._seq + self._gen:
+                raise RuntimeError(f"KV cache length {cache.get_seq_length()} != seq+gen {self._seq + self._gen}")
+        return torch.cat(toks, dim=1)
+
+    def _run_hf(self, mode: str):
+        with torch.no_grad():
+            if mode == "prefill":
+                with self.step("preprocess"):
+                    idx = self._ids
+                with self.step("forward"):
+                    out = self._module(idx, use_cache=True)
+                with self.step("postprocess"):
+                    torch.softmax(out.logits[:, -1, :].float(), dim=-1).argmax(dim=-1)
+                return out
+            self._ensure_cache()         # the first decode call also pays the cache-filling prefill
+            with self.step("preprocess"):
+                idx = self._next
+            with self.step("forward"):
+                out = self._module(idx, past_key_values=self._cache, use_cache=True)
+            with self.step("postprocess"):
+                self._next = self._greedy(out)
+                self._cache.crop(-1)   # drop the step's one token: same context length (seq) every iteration; a negative value is the non-deprecated form
+            return out
+
     def run_one(self, mode: str):
+        if self._hf:
+            return self._run_hf(mode)
         T = self._seq if mode == "prefill" else 1
         with torch.no_grad():
             with self.step("preprocess"):
@@ -568,8 +690,12 @@ class TokenLMTask(TaskAdapter):
             return out
 
     def oracle(self) -> bool:
-        ok_pre = finite_ok(self.run_one("prefill"))
-        ok_dec = finite_ok(self.run_one("decode"))
+        # an HF ModelOutput is a dict, which finite_ok does not walk: check its logits
+        lg = lambda o: getattr(o, "logits", o)  # noqa: E731
+        ok_pre = finite_ok(lg(self.run_one("prefill")))
+        ok_dec = finite_ok(lg(self.run_one("decode")))
+        if self._hf:
+            self.generate()              # raises if the cache length is wrong
         return ok_pre and ok_dec
 
 

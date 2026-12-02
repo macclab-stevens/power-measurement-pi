@@ -297,7 +297,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="sets torch, OpenCV and OMP_NUM_THREADS (default 4)")
     ap.add_argument("--conf", type=float, default=0.25)
     ap.add_argument("--imgsz", type=int, default=640)
-    ap.add_argument("--seq", type=int, default=64, help="LM context length (prefill)")
+    ap.add_argument("--seq", type=int, default=64, help="LM context length (prefill; the KV-cache length of every decode step)")
+    ap.add_argument("--gen", type=int, default=32,
+                    help="LM: new tokens of the oracle's real KV-cache generation (a measured decode "
+                         "iteration is one token step at context --seq); needs seq+gen <= max positions")
     ap.add_argument("--batch", type=int, default=None,
                     help="batch size: train default 8; image default 1 (B stacked frames per "
                          "forward); ignored by lm")
@@ -335,7 +338,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--quant", default="fp32", choices=list(yolo_variants.QUANT_CHOICES),
                     help="precision variant of a YOLO model: fp32 (default) | int8-dynamic "
                          "(Linear layers only, qnnpack) | int8-static (needs --quant-weights for YOLO; torchvision self-calibrates) | "
-                         "fp16 (module and input .half(); executed dtype verified)")
+                         "fp16 (module and input .half(); executed dtype verified) | bf16 (--task lm only: model.to(bfloat16))")
     ap.add_argument("--quant-weights", default=None,
                     help="int8-static artifact (pi-power-int8s/1 dict from tools/quantize_yolo.py)")
     ap.add_argument("--prune", default=None,
@@ -414,8 +417,14 @@ def parse_args(argv=None):
         ap.error("--quant-weights is only used for YOLO models (torchvision int8-static needs none)")
     if args.prune and args.quant != "fp32":
         ap.error("--prune cannot be combined with --quant other than fp32")
-    if (args.prune or args.quant != "fp32") and args.task != "image":
-        ap.error("--quant / --prune are only supported with --task image")
+    lm_quant = args.task == "lm" and args.quant in ("int8-dynamic", "bf16")   # R7: quantized LMs
+    if (args.prune or args.quant != "fp32") and args.task != "image" and not (lm_quant and not args.prune):
+        ap.error("--quant / --prune are only supported with --task image "
+                 "(--task lm also takes --quant int8-dynamic | bf16)")
+    if args.quant == "bf16" and args.task != "lm":
+        ap.error("--quant bf16 is only supported with --task lm")
+    if args.gen < 1:
+        ap.error("--gen must be >= 1")
     if args.frames_source == "stream" and (args.live_camera or args.input_image):
         ap.error("--frames-source stream conflicts with --live-camera / --input-image")
     if args.concurrent is not None:
@@ -844,6 +853,7 @@ def main():
         meta = {
             "task": args.task, "model": args.model, "modes": modes,
             "imgsz": args.imgsz, "conf": args.conf, "seq_len": args.seq,
+            "gen_tokens": args.gen if args.task == "lm" else None,
             "batch": args.batch if args.task in ("train", "image") else 1,
             "optimizer": args.optimizer if args.task == "train" else None,
             "train_loss": [round(v, 5) for v in getattr(task, "losses", [])] or None,

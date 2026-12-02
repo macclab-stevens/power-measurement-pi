@@ -28,8 +28,9 @@ import os
 import re
 import sys
 
-QUANT_CHOICES = ("fp32", "int8-dynamic", "int8-static", "fp16")
-QUANT_SUFFIX = {"fp32": "", "int8-dynamic": "int8d", "int8-static": "int8s", "fp16": "fp16"}
+# bf16 is an LM-only precision (--task lm: model.to(bfloat16)); the image tasks reject it
+QUANT_CHOICES = ("fp32", "int8-dynamic", "int8-static", "fp16", "bf16")
+QUANT_SUFFIX = {"fp32": "", "int8-dynamic": "int8d", "int8-static": "int8s", "fp16": "fp16", "bf16": "bf16"}
 INT8S_FORMAT = "pi-power-int8s/1"
 PRUNED_FORMAT = "pi-power-pruned/1"
 # data/map_reference.json entry. `measured_on` = {hostname, machine (platform.machine()), torch,

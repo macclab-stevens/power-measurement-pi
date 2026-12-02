@@ -76,12 +76,13 @@ def git_commit() -> str | None:
         return None
 
 
-def make_opts(task: str, imgsz: int, batch: int, quant: str, check_image: str | None = None) -> SimpleNamespace:
+def make_opts(task: str, imgsz: int, batch: int, quant: str, check_image: str | None = None,
+              seq: int = 64, gen: int = 32) -> SimpleNamespace:
     """The run.py arguments make_task reads, as tools/static_features.py _opts builds them, plus
-    batch, quant and check_image (run.py passes it the same way). Camera, check image and stream frames only affect the input tensor."""
+    batch, quant and check_image (run.py passes it the same way); seq and gen are the LM context length and oracle generation length (--task lm). Camera, check image and stream frames only affect the input tensor."""
     return SimpleNamespace(imgsz=imgsz, conf=0.25, check_image=check_image, live_camera=False, batch=batch,
                            input_image=None, frames_source="repeat", quant=quant, prune=None,
-                           quant_weights=None)
+                           quant_weights=None, seq=seq, gen=gen)
 
 
 def default_check_image(task: str, model: str) -> str | None:
@@ -234,6 +235,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--imgsz", type=int, required=True)
     ap.add_argument("--task", default="image")
     ap.add_argument("--quant", default="fp32")
+    ap.add_argument("--seq", type=int, default=64, help="LM context length (--task lm); decode steps run at this KV length")
+    ap.add_argument("--gen", type=int, default=32, help="LM oracle generation length (--task lm)")
+    ap.add_argument("--mode", default=None,
+                    help="the mode to time (default: the task's first; an LM has prefill and decode)")
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--batch", type=int, default=1)
     ap.add_argument("--cpu-mhz", type=int, default=None, choices=[1500, 2000, 2400],
@@ -273,8 +278,11 @@ def main(argv=None) -> int:
         pinning.apply_mode(a.cpu_mhz, fan, governor)
     else:
         governor, fan = read_governor(), None
-    task = make_task(a.task, a.model, make_opts(a.task, a.imgsz, a.batch, a.quant, check_image))
-    mode = task.modes()[0]
+    task = make_task(a.task, a.model, make_opts(a.task, a.imgsz, a.batch, a.quant, check_image,
+                                                       seq=a.seq, gen=a.gen))
+    mode = a.mode or task.modes()[0]
+    if mode not in task.modes():
+        ap.error(f"--mode {mode!r}: this task's modes are {task.modes()}")
 
     sysfs = SysfsSampler(period_s=1.0)
     thr0 = read_throttled()
@@ -322,6 +330,8 @@ def main(argv=None) -> int:
             write_op_csv(a.op_out, op_rows)      # inside the guard: an unwritable --op-out must not lose the timing JSON
         except OSError as e:
             op_err = f"{type(e).__name__}: {e}"
+    if a.task == "lm":
+        out.update({"mode": mode, "seq": a.seq, "gen": a.gen})
     if op_err:
         out["op_profile_error"] = op_err
     elif op_rows is not None:

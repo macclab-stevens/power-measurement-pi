@@ -1,0 +1,13 @@
+# HF config JSONs (no weights, no tokenizers)
+
+Used by `--task lm --model hf-config:<name>` (src/tasks.py TokenLMTask): the model is built with
+`AutoModelForCausalLM.from_config` (random weights, no download), so a cell measures the architecture's
+compute and memory traffic, not its quality. The name is the file stem.
+
+| file | source | how |
+|---|---|---|
+| smollm2-135m.json | https://huggingface.co/HuggingFaceTB/SmolLM2-135M/resolve/main/config.json | fetched verbatim 2026-12-02 |
+| smollm2-360m.json | https://huggingface.co/HuggingFaceTB/SmolLM2-360M/resolve/main/config.json | fetched verbatim 2026-12-02 |
+| qwen2.5-0.5b.json | https://huggingface.co/Qwen/Qwen2.5-0.5B/resolve/main/config.json | fetched verbatim 2026-12-02 |
+| tinyllama-1.1b.json | https://huggingface.co/TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T/resolve/main/config.json | fetched verbatim 2026-12-02 |
+| gemma-3-270m.json | google/gemma-3-270m (gated: HTTP 401 without login, none attempted) | written by hand from the published architecture: text-only Gemma3ForCausalLM, hidden 640, 18 layers, 4 heads, 1 KV head, head_dim 256, intermediate 2048, vocab 262144, max positions 32768, rope theta 1e6 (local 1e4), sliding window 512 (5 local : 1 global), tied embeddings |
