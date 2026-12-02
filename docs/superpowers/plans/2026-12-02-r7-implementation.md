@@ -150,12 +150,17 @@ batch.
     the trace's per-frame durations, `analytics/derive.py:143`, and energy per image is a mean of per-frame energy, so
     mean latency × mean power is the consistent product; keep the median too, for reports), the clock (requested; if unpinned, `arm_mhz_max` rounded
     to the nearest of 1500/2000/2400), the source path and the file's sha256.
-- **Power model.** Use the fitted M4Physics `mean_P_W` model in the R6 bundle: `lockbox5.load_bundle()` `ctx`; the
-  AUTO_R6 entries hold an `ExtrapolationGuard` with a `.physics` M4Physics, plus `qcf_physics`. Read `lockbox5.py`
-  `predict_per_image` and `mode_a.py` around lines 420–455.
-  - If the bundle has no `mean_P_W` physics model, fit `mode_a_models.M4Physics` on the R6 table
-    (`analytics/reports/r6/mode_a_configs_r6.csv`) for `mean_P_W` with alpha 1.0, and record that in the output flags.
-  - Build the feature row of the configuration exactly as `lockbox4.build_rows` does for the blind path.
+- **Power model.** The frozen R6 manifest (`lockbox5.load_bundle()["man"]`) holds the record
+  `man["mode_a"]["mean_P_W/M4Physics"]` (pickle path + sha256 + `qcf` 0.0892). Load it with `lockbox4._load_pickle(rec)`.
+  Its `qcf` is a half-width in log space (lockbox5 bands are `pred × exp(±q)`). If the record is missing, raise
+  `lb.LockboxError` (no refit fallback).
+  - Feature rows: the `feats` that `lockbox5.predict_per_image(ctx, keys, cpu_mhz, rig)` returns (it builds them with
+    `lockbox4.build_rows`), so power and the blind path share one feature build.
+- **Timing calibration** (Ruling 11). Bare `timing.py` latency runs ~1.5 % below `run.py` under measurement conditions
+  (perf counters, Monsoon sampler, 10 Hz sysfs): resnet18@224/2400 same session, timing mean 73.4 ms vs run.py 74.3–74.7.
+  `load_timing_calibration(path=analytics/reports/r7/timing_calibration.json)` reads `{"scale", "rel", ...}` written
+  by Task 4's `calibrated-check`. When present: t_ms = timing mean × scale and q_t = log(1 + rel). When absent: scale
+  1.0, rel = LATENCY_TRANSFER_REL, and the flag `timing scale uncalibrated`. Record the file's sha256 in the result.
 - **Calibrated `PerImage`:**
   - `e_mJ = t_ms × P_hat`.
   - **Clock.** When the timing clock differs from the mission clock, scale `t_ms` by t̂(f_mission)/t̂(f_timed), using
@@ -200,6 +205,11 @@ batch.
   - **Clock-transfer check:** for configurations timed at all three clocks, predict the 1500 and 2000 latency from the
     2400 timing with the Task 3 ratio, then compare with the measured timing at those clocks.
   - Print the summary and write the CSV.
+  - **Write `analytics/reports/r7/timing_calibration.json`** (`--calibration-out`, that default): `scale` = median
+    over matched configs of (table latency_ms ÷ timing mean latency per image); `rel` = the 90th percentile of
+    |ratio_i ÷ median ratio − 1|, or, when a second directory is given, the larger of that and the cross-session p90
+    spread; plus `n`, `timing_dirs`, `table` path + sha256, `computed_utc`, and `"exploratory": false` (training configs,
+    not holdouts). Task 3 reads it.
 - **`calibrated-replay --out CSV`.**
   - Recompute, on lockboxes 3, 4 and 5, measured latency (from their `*_mode_a.csv` `truth` rows) × frozen predicted
     power. The files are `analytics/reports/r4/lockbox3_mode_a.csv`, `analytics/reports/r5/lockbox4_mode_a.csv` and
