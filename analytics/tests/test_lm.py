@@ -1,0 +1,301 @@
+"""Language-model analytics (lm.py): config descriptors, lm_table from synthetic LM cells, the LMModel fit on
+synthetic cells with known coefficients, the `generate` mission phase and its unsupported path."""
+import math
+import warnings
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import data
+import derive
+import lm
+import mission
+import tables
+from conftest import make_cell
+from mission import Idle
+
+T0 = 1_000_000_000
+
+
+# ------------------------------------------------------------------ descriptors
+
+def test_param_counts_match_published_sizes():
+    for name, want in (("smollm2-135m", 134.5e6), ("smollm2-360m", 361.8e6), ("qwen2.5-0.5b", 494.0e6),
+                       ("tinyllama-1.1b", 1100.0e6), ("gemma-3-270m", 268.1e6)):
+        assert lm.describe(name, "fp32", 64)["params"] == pytest.approx(want, rel=0.02), name
+
+
+def test_kv_bytes_per_token_formula_and_dtypes():
+    cfg = lm.load_config("smollm2-135m")          # 30 layers, 3 KV heads, head_dim 64
+    d = lm.describe("smollm2-135m", "fp32", 100)
+    assert d["kv_bytes_per_token"] == 2 * cfg["num_hidden_layers"] * cfg["num_key_value_heads"] * 64 * 4
+    assert d["kv_bytes"] == 100 * d["kv_bytes_per_token"]            # full attention: linear in seq
+    assert lm.describe("smollm2-135m", "bf16", 100)["kv_bytes"] == pytest.approx(d["kv_bytes"] / 2)
+    assert lm.describe("smollm2-135m", "int8-dynamic", 100)["kv_bytes"] == d["kv_bytes"]   # the cache stays fp32
+
+
+def test_gemma_sliding_layers_cap_the_kv_cache():
+    # 18 layers, pattern 6: layers 5, 11, 17 are global (3), 15 are local with window 512; 1 KV head x 256 x fp32
+    per = 2 * 1 * 256 * 4
+    assert lm.describe("gemma-3-270m", "fp32", 100)["kv_bytes"] == 18 * 100 * per
+    assert lm.describe("gemma-3-270m", "fp32", 2000)["kv_bytes"] == (3 * 2000 + 15 * 512) * per
+
+
+def test_weight_bytes_by_quant():
+    f = lm.describe("smollm2-135m", "fp32", 64)
+    b = lm.describe("smollm2-135m", "bf16", 64)
+    i = lm.describe("smollm2-135m", "int8-dynamic", 64)
+    assert b["weight_bytes"] == pytest.approx(f["weight_bytes"] / 2, rel=0.01)
+    assert i["weight_bytes"] == pytest.approx(f["weight_bytes"] / 4, rel=0.02)
+    assert f["resident_bytes"] == pytest.approx(4 * f["params"])
+    assert i["resident_bytes"] > i["weight_bytes"]                    # fp32 embedding table stays resident
+
+
+def test_macs_per_token_grow_with_seq_and_decode_attention_at_full_context():
+    a, b = lm.describe("smollm2-135m", "fp32", 64), lm.describe("smollm2-135m", "fp32", 512)
+    assert b["macs_per_token"] > a["macs_per_token"] > a["dense_macs_per_token"]
+    assert b["dense_macs_per_token"] == a["dense_macs_per_token"]
+    cfg = lm.load_config("smollm2-135m")
+    L, nh, hd = cfg["num_hidden_layers"], cfg["num_attention_heads"], 64
+    assert b["attn_term"] == pytest.approx(nh * L * (512 + 1) / 2)                     # mean causal context of a prefill token
+    assert b["macs_per_token"] == pytest.approx(b["dense_macs_per_token"] + 2 * nh * hd * L * (512 + 1) / 2)
+    assert b["decode_macs"] == pytest.approx(b["dense_macs_per_token"] + 2 * nh * hd * L * 512)   # one token at context seq
+
+def test_unknown_config_and_quant_raise():
+    with pytest.raises(ValueError, match="no HF config"):
+        lm.load_config("nope")
+    with pytest.raises(ValueError, match="quant"):
+        lm.describe("smollm2-135m", "fp16", 64)
+
+
+# ------------------------------------------------------------------ lm_table from synthetic cells
+
+def _lm_rows(mode, frames, E_each, dur_each):
+    rows = [{"phase": mode, "iter": str(k), "step": "forward", "n_samples": 10, "n_finite": 10,
+             "mean_P_W": E_each / dur_each, "ctx_read_frac": 0.0, "t_start_s": 10.0 * k,
+             "t_end_s": 10.0 * k + dur_each / 1000.0, "dur_ms": dur_each, "E_mJ": E_each} for k in frames]
+    return rows
+
+
+def _cell(root, cid, model="hf-config:smollm2-135m", quant="fp32", seq=64, gen=16, mhz=2400, threads=4,
+          pre=(4000.0, 800.0), dec=(300.0, 50.0), lat=True, repeat=0):
+    """A synthetic LM cell: prefill frames (E mJ, dur ms) and decode frames; run_meta latency from the same durations."""
+    rows = _lm_rows("prefill", [1, 2, 3], *pre) + _lm_rows("decode", [1, 2, 3], *dec)
+    meta = {"task": "lm", "model": model, "modes": ["prefill", "decode"], "seq_len": seq, "gen_tokens": gen,
+            "quant": quant, "threads": threads, "cpu_mhz_pinned": mhz, "variant": model, "executed_dtype": "float32",
+            "imgsz": None}
+    if lat:
+        meta["latency_ms_per_mode"] = {"prefill": {"mean": pre[1], "median": pre[1], "p95": pre[1], "n": 3},
+                                       "decode": {"mean": dec[1], "median": dec[1], "p95": dec[1], "n": 3}}
+    return make_cell(root, "v3", cid, meta=meta, phase_rows=rows,
+                     index={"model_key": model.split(":")[-1], "repeat": repeat})
+
+
+def _catalogue(root):
+    cat = data.catalogue(root)
+    return cat, derive.derive_all(cat)
+
+
+def test_lm_table_one_row_per_configuration(tmp_path):
+    _cell(tmp_path, "a0", pre=(4000.0, 800.0), dec=(300.0, 50.0), repeat=0)
+    _cell(tmp_path, "a1", pre=(4400.0, 880.0), dec=(320.0, 60.0), repeat=1)           # same configuration, repeat
+    _cell(tmp_path, "b0", quant="bf16", mhz=1500)
+    cat, der = _catalogue(tmp_path)
+    t = lm.lm_table(cat, der)
+    assert len(t) == 2
+    r = t[(t["quant"] == "fp32")].iloc[0]
+    assert (r["model"], r["seq"], r["gen"], r["cpu_mhz"], r["threads"], r["n_cells"]) == ("smollm2-135m", 64, 16, 2400, 4, 2)
+    # prefill: per token = per forward / seq; decode: one token per frame
+    assert r["prefill_ms_per_token"] == pytest.approx(840.0 / 64)
+    assert r["prefill_mJ_per_token"] == pytest.approx(4200.0 / 64)
+    assert r["decode_ms_per_token"] == pytest.approx(55.0)
+    assert r["decode_mJ_per_token"] == pytest.approx(310.0)
+    assert r["prefill_P_W"] == pytest.approx(4200.0 / 840.0, rel=0.02) and r["decode_P_W"] == pytest.approx(310.0 / 55.0, rel=0.02)
+    d = lm.describe("smollm2-135m", "fp32", 64)
+    assert r["weight_bytes"] == d["weight_bytes"] and r["kv_bytes"] == d["kv_bytes"] and r["params"] == d["params"]
+    assert r["layers"] == 30 and r["hidden"] == 576 and r["kv_bytes_per_token"] == d["kv_bytes_per_token"]
+    assert r["cpu_ghz"] == 2.4 and r["is_int8"] == 0 and r["v2f"] == pytest.approx(tables.vcore_v(2400.0) ** 2 * 2.4)
+
+
+def test_lm_table_excludes_old_rig_cells_without_per_mode_latency_and_warns(tmp_path):
+    _cell(tmp_path, "good")
+    _cell(tmp_path, "old", model="minigpt", lat=False)
+    cat, der = _catalogue(tmp_path)
+    with pytest.warns(UserWarning, match=r"1 LM cell.*latency_ms_per_mode"):
+        t = lm.lm_table(cat, der)
+    assert list(t["model"]) == ["smollm2-135m"]
+
+
+def test_lm_table_ignores_image_cells_and_is_empty_without_lm_cells(tmp_path):
+    make_cell(tmp_path, "v3", "img", phase_rows=_lm_rows("forward", [1, 2], 100.0, 20.0))
+    cat, der = _catalogue(tmp_path)
+    t = lm.lm_table(cat, der)
+    assert t.empty and list(t.columns) == lm.TABLE_COLUMNS
+
+
+# ------------------------------------------------------------------ the model on synthetic cells
+
+TRUE = {"a": 3.0e-9, "b": 4.0e-9, "c": 2.0, "d": 6.0e-9, "e": 2.0e-4, "f": 5.0}   # ms per (byte or MAC or element / GHz)
+POWER = {"decode": (3.0, 1.2, -0.15, 0.4), "prefill": (4.0, 2.0, -0.10, 0.3)}      # w0, w1 v2f, w2 v2f log(wb/macs), w3 int8
+
+
+def _synthetic_table(models=("smollm2-135m", "smollm2-360m", "qwen2.5-0.5b", "tinyllama-1.1b", "gemma-3-270m"),
+                     quants=("fp32", "int8-dynamic", "bf16"), seqs=(32, 128, 512), clocks=(1500, 2000, 2400)):
+    rows = []
+    for m in models:
+        for q in quants:
+            for s in seqs:
+                for mhz in clocks:
+                    rows.append(lm.table_row(m, q, s, 16, mhz, 4))
+    t = pd.DataFrame(rows)
+    ghz = t["cpu_ghz"]
+    t["decode_ms_per_token"] = TRUE["a"] * t["weight_bytes"] / ghz + TRUE["b"] * t["kv_bytes"] / ghz + TRUE["c"]
+    t["prefill_ms_per_token"] = TRUE["d"] * t["macs_per_token"] / ghz + TRUE["e"] * t["attn_term"] / ghz + TRUE["f"]
+    for ph, mac in (("decode", "decode_macs"), ("prefill", "macs_per_token")):
+        w0, w1, w2, w3 = POWER[ph]
+        t[f"{ph}_P_W"] = w0 + w1 * t["v2f"] + w2 * t["v2f"] * np.log(t["weight_bytes"] / t[mac]) + w3 * t["is_int8"]
+        t[f"{ph}_mJ_per_token"] = t[f"{ph}_ms_per_token"] * t[f"{ph}_P_W"]
+    return t
+
+
+def test_fit_recovers_synthetic_coefficients():
+    t = _synthetic_table()
+    m = lm.LMModel().fit(t, params={"alpha": 1e-9})
+    got = m.coefficients()
+    for k, v in TRUE.items():
+        assert got[k] == pytest.approx(v, rel=1e-4), k
+    p = m.predict_table(t)
+    for col in ("decode_ms_per_token", "prefill_ms_per_token", "decode_P_W", "prefill_P_W", "decode_mJ_per_token", "prefill_mJ_per_token"):
+        np.testing.assert_allclose(p[col], t[col], rtol=1e-3, err_msg=col)
+
+
+def test_predict_by_name_matches_table_row():
+    t = _synthetic_table()
+    m = lm.LMModel().fit(t, params={"alpha": 1e-9})
+    r = t[(t["model"] == "qwen2.5-0.5b") & (t["quant"] == "bf16") & (t["seq"] == 128) & (t["cpu_mhz"] == 2000)].iloc[0]
+    p = m.predict("qwen2.5-0.5b", "bf16", 128, 2000, 4)
+    assert p["decode_ms_per_token"] == pytest.approx(r["decode_ms_per_token"], rel=1e-3)
+    assert p["prefill_mJ_per_token"] == pytest.approx(r["prefill_mJ_per_token"], rel=1e-3)
+
+
+def test_lomo_leaves_each_model_out_and_is_exact_on_noise_free_data():
+    t = _synthetic_table(models=("smollm2-135m", "smollm2-360m", "qwen2.5-0.5b", "tinyllama-1.1b"))
+    r = lm.LMModel.lomo(t, params={"alpha": 1e-9})
+    assert set(r["model"]) == set(t["model"])
+    assert (r["ape_decode_ms"].max() < 0.02) and (r["ape_prefill_ms"].max() < 0.02)
+    with pytest.raises(ValueError, match="two models"):
+        lm.LMModel.lomo(t[t["model"] == "smollm2-135m"])
+
+
+def test_fit_refuses_empty_nonpositive_and_mixed_threads():
+    t = _synthetic_table(models=("smollm2-135m",), quants=("fp32",))
+    with pytest.raises(ValueError):
+        lm.LMModel().fit(t.iloc[:0])
+    bad = t.copy()
+    bad.loc[bad.index[0], "decode_ms_per_token"] = -1.0
+    with pytest.raises(ValueError, match="positive"):
+        lm.LMModel().fit(bad)
+    mixed = t.copy()
+    mixed.loc[mixed.index[0], "threads"] = 2
+    with pytest.raises(ValueError, match="threads"):
+        lm.LMModel().fit(mixed)
+
+
+def test_predict_before_fit_raises():
+    with pytest.raises(ValueError, match="before fit"):
+        lm.LMModel().predict("smollm2-135m", "fp32", 64, 2400, 4)
+
+
+# ------------------------------------------------------------------ the generate phase
+
+class FakeLM:
+    """A fitted-LMModel stand-in with hand-set per-token prefill / decode time (ms) and power (W), 10 % band."""
+    band_ = 0.10
+
+    def predict(self, model, quant, seq, cpu_mhz, threads=4):
+        return {"prefill_ms_per_token": 10.0, "decode_ms_per_token": 50.0, "prefill_P_W": 6.0, "decode_P_W": 5.0,
+                "prefill_mJ_per_token": 60.0, "decode_mJ_per_token": 250.0, "seq": seq}
+
+
+def _prof(*phases, cpu=2400):
+    return {"rig": "nov2026", "cpu_mhz": cpu, "fan_mode": "full", "phases": list(phases)}
+
+
+def _gen(**kw):
+    return {"kind": "generate", "model": "smollm2-135m", "quant": "fp32", "prompt_tokens": 100, "new_tokens": 20,
+            "gap_s": 2.0, "requests": 3, **kw}
+
+
+IDLE = Idle(4.0, 4.0, 4.0)
+
+
+def test_generate_arithmetic():
+    r = mission.compose(_prof(_gen()), {}, {}, IDLE, lm=FakeLM())
+    # per request: prefill 100 x 60 mJ + decode 20 x 250 mJ = 11 J; 3 requests = 33 J; 3 gaps of 2 s at 4 W = 24 J
+    assert r["E_J"] == pytest.approx(33.0 + 24.0)
+    assert r["complete"] and r["flags"] == []
+    assert r["duration_s"] == pytest.approx(3 * (100 * 0.010 + 20 * 0.050) + 3 * 2.0)
+    ph = r["phases"][0]
+    assert ph["kind"] == "generate" and ph["E_J"] == pytest.approx(57.0) and ph["lo_J"] < 57.0 < ph["hi_J"]
+    assert ph["tier"] == "blind"
+
+
+def test_generate_calibrated_by_measured_tokens_per_second():
+    # decode at 40 tok/s = 25 ms per token at the predicted 5 W = 125 mJ per token; prefill at 200 tok/s = 5 ms at 6 W = 30 mJ
+    r = mission.compose(_prof(_gen(tokens_per_s=40.0, prefill_tokens_per_s=200.0, gap_s=0.0, requests=2)), {}, {}, IDLE, lm=FakeLM())
+    assert r["E_J"] == pytest.approx(2 * (100 * 0.030 + 20 * 0.125))
+    assert r["duration_s"] == pytest.approx(2 * (100 * 0.005 + 20 * 0.025))
+    assert r["phases"][0]["tier"] == "calibrated"
+    r2 = mission.compose(_prof(_gen(tokens_per_s=40.0, gap_s=0.0, requests=1)), {}, {}, IDLE, lm=FakeLM())
+    assert r2["E_J"] == pytest.approx(100 * 0.060 + 20 * 0.125)        # prefill stays predicted
+
+
+def test_generate_decode_context_is_the_mean_over_the_new_tokens():
+    seen = []
+
+    class Spy(FakeLM):
+        def predict(self, model, quant, seq, cpu_mhz, threads=4):
+            seen.append(seq)
+            return super().predict(model, quant, seq, cpu_mhz, threads)
+
+    mission.compose(_prof(_gen(prompt_tokens=100, new_tokens=21, requests=1)), {}, {}, IDLE, lm=Spy())
+    assert seen == [100, 110]            # prefill at the prompt length; decode at the mean context 100 + (21 - 1) / 2
+
+
+def test_generate_unsupported_without_lm_data():
+    r = mission.compose(_prof({"kind": "idle", "duration_s": 10}, _gen()), {}, {}, IDLE)
+    assert r["complete"] is False
+    assert r["E_J"] == pytest.approx(40.0)                              # only the idle phase is counted
+    g = r["phases"][1]
+    assert g["E_J"] is None and g["reason"] == "no LM training data"
+    assert any("generate" in f and "no LM training data" in f for f in r["flags"])
+
+
+def test_generate_validation():
+    ok = _prof(_gen())
+    mission.validate_profile(ok)
+    for bad, msg in (({"quant": "int8"}, "quant"), ({"quant": "fp16"}, "quant"), ({"model": ""}, "model"),
+                     ({"prompt_tokens": 0}, "prompt_tokens"), ({"new_tokens": -1}, "new_tokens"),
+                     ({"requests": 0}, "requests"), ({"gap_s": -1}, "gap_s"), ({"tokens_per_s": 0}, "tokens_per_s")):
+        with pytest.raises(ValueError, match=msg):
+            mission.validate_profile(_prof(_gen(**bad)))
+    mission.validate_profile(_prof(_gen(quant="int8-dynamic")))
+    mission.validate_profile(_prof(_gen(quant="bf16")))
+    mission.validate_profile(_prof({k: v for k, v in _gen().items() if k != "quant"}))      # absent means fp32
+
+
+def test_image_quant_and_lm_quant_stay_distinct():
+    with pytest.raises(ValueError, match="quant"):
+        mission.validate_profile(_prof({"kind": "infer", "model": "m1", "imgsz": 640, "n_images": 1, "quant": "bf16"}))
+    with pytest.raises(ValueError, match="quant"):
+        mission.validate_profile(_prof({"kind": "infer", "model": "m1", "imgsz": 640, "n_images": 1, "quant": "int8-dynamic"}))
+
+
+def test_generate_with_a_real_fitted_model():
+    t = _synthetic_table(quants=("fp32",))
+    m = lm.LMModel().fit(t, params={"alpha": 1e-9})
+    p = m.predict("smollm2-135m", "fp32", 64, 2400, 4)
+    r = mission.compose(_prof(_gen(prompt_tokens=64, new_tokens=1, requests=1, gap_s=0.0)), {}, {}, IDLE, lm=m)
+    # new_tokens 1: decode context = prompt (64); E = 64 prefill tokens + 1 decode token
+    assert r["E_J"] == pytest.approx((64 * p["prefill_mJ_per_token"] + p["decode_mJ_per_token"]) / 1000.0, rel=1e-6)

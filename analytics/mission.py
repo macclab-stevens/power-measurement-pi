@@ -26,6 +26,10 @@ LoadModel fitted on the in-process loads of the mission cells (`swap_rows`); its
 2 s baselines the idle table comes from); the idle time inside the gaps of an infer phase keeps the constant power.
 `r6_replay` checks both on the spent mission cells (exploratory).
 
+R7 `generate` (lm.py): `{"kind": "generate", "model", "quant" (fp32|int8-dynamic|bf16), "prompt_tokens", "new_tokens", "gap_s",
+"requests"}` = R x (prefill + N decode steps) + R gaps at idle power from an `lm.LMModel` passed to `compose(lm=...)`;
+`tokens_per_s` / `prefill_tokens_per_s` calibrate the time per token. Without an LM model it is unsupported ("no LM training data").
+
   uv run python cli.py mission-validate [--source r4|r5]    reports/r5/mission_validate{,_summary}.csv
   uv run python cli.py mission-replay                       reports/r6/mission_replay.csv (exploratory, spent data)
 """
@@ -52,7 +56,7 @@ R6_OUT = HERE / "reports" / "r6"
 RIGS = ("nov2026", "oct2026")
 CPU_MHZ = (1500, 2000, 2400)
 FAN_MODES = ("full", "auto", "off")
-KNOWN_KINDS = ("idle", "cold_start", "swap", "load", "infer")
+KNOWN_KINDS = ("idle", "cold_start", "swap", "load", "infer", "generate")
 LOAD_KINDS = ("cold_start", "load")   # `load` is the R5 name of cold_start
 MODEL_KINDS = ("cold_start", "load", "swap", "infer")
 Z90 = 1.645
@@ -66,6 +70,8 @@ IDLE_LABELS = ("idle", "baseline_A", "baseline_B")
 INFER_LABELS = ("warmup", "forward", "serve")
 BYTES_PER_PARAM = {"fp32": 4.0, "fp16": 2.0, "int8": 1.0}
 QUANTS = tuple(BYTES_PER_PARAM)   # the phase `quant` field (R7); absent means fp32
+GENERATE_QUANTS = ("fp32", "int8-dynamic", "bf16")   # the LM's own quant (lm.LM_QUANTS), distinct from the image QUANTS above
+NO_LM_DATA = "no LM training data"
 FP16_FLAG = "fp16 is slower than fp32 on the Pi 5 CPU (eager PyTorch): expect more energy"
 
 
@@ -165,6 +171,18 @@ def validate_profile(p: dict) -> None:
                 _num(x, "gap_s", i, 0.0)
                 _num(x, "overhead_s", i, 0.0)
                 _num(x, "batch", i, 1, positive=True)
+        elif k == "generate":
+            if not x.get("model"):
+                raise ValueError(f"phase {i} (generate): needs model")
+            if x.get("quant") not in (None,) + GENERATE_QUANTS:
+                raise ValueError(f"phase {i} (generate): quant must be one of {GENERATE_QUANTS}, got {x.get('quant')!r}")
+            _num(x, "prompt_tokens", i, positive=True)
+            _num(x, "new_tokens", i, positive=True)
+            _num(x, "requests", i, 1, positive=True)
+            _num(x, "gap_s", i, 0.0)
+            for key in ("tokens_per_s", "prefill_tokens_per_s"):
+                if x.get(key) is not None:
+                    _num(x, key, i, positive=True)
         elif x.get("duration_s") is not None:
             _num(x, "duration_s", i)
 
@@ -199,14 +217,50 @@ def _infer(profile, ph, pi: PerImage, tab, offsets, soak) -> tuple[dict, float, 
 SOAK_NOT_MODELLED = f"longer than {deploy.SOAK_RAMP_S / 60:.0f} min: soak (thermal drift) not modelled"
 
 
+def _generate(profile: dict, ph: dict, lm_model) -> tuple[float, float, float, float, str, float]:
+    """(busy E_J, lower delta J, upper delta J, busy duration_s, tier, gap_s in total) of a `generate` phase (R7): R requests
+    of a prefill over `prompt_tokens` and `new_tokens` decode steps, each followed by a gap of gap_s; `compose` charges the
+    gaps at idle power and adds their band to the idle group, as for an infer phase.
+
+    Blind: per-token time, power and energy from `lm_model.predict` (lm.LMModel): prefill at context prompt_tokens, decode at
+    the mean context of the generation (lm.decode_context). Calibrated: measured `tokens_per_s` (decode) and optionally
+    `prefill_tokens_per_s` replace the predicted time per token, keeping the predicted power (energy = power / rate)."""
+    import lm
+    P, N = int(ph["prompt_tokens"]), int(ph["new_tokens"])
+    R = int(ph.get("requests", 1) or 1)
+    if str(profile["cpu_mhz"]) == "ondemand":
+        raise ValueError("a generate phase needs a pinned cpu_mhz (the LM model is fitted at pinned clocks)")
+    name, q, mhz = lm.bare_name(ph["model"]), ph.get("quant") or "fp32", float(profile["cpu_mhz"])
+    pre = lm_model.predict(name, q, P, mhz)
+    dec = lm_model.predict(name, q, lm.decode_context(P, N), mhz)
+    t_pre, e_pre = pre["prefill_ms_per_token"], pre["prefill_mJ_per_token"]
+    t_dec, e_dec = dec["decode_ms_per_token"], dec["decode_mJ_per_token"]
+    tier = "blind"
+    if ph.get("prefill_tokens_per_s"):
+        t_pre = 1000.0 / float(ph["prefill_tokens_per_s"])
+        e_pre = t_pre * pre["prefill_P_W"]
+        tier = "calibrated"
+    if ph.get("tokens_per_s"):
+        t_dec = 1000.0 / float(ph["tokens_per_s"])
+        e_dec = t_dec * dec["decode_P_W"]
+        tier = "calibrated"
+    busy_s = R * (P * t_pre + N * t_dec) / 1000.0
+    e_busy = R * (P * e_pre + N * e_dec) / 1000.0
+    band = float(getattr(lm_model, "band_", 0.0))
+    return e_busy, band * e_busy, band * e_busy, busy_s, tier, R * float(ph.get("gap_s", 0.0) or 0.0)
+
+
 def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: dict | None = None,
-            soak: float | None = None, swaps: dict | None = None, idle_model: "IdleModel | None" = None) -> dict:
+            soak: float | None = None, swaps: dict | None = None, idle_model: "IdleModel | None" = None,
+            lm=None) -> dict:
     """Energy of the mission `profile` (see the module docstring for the interval rule).
 
     per_image {(model, imgsz): PerImage}, loads {(model, imgsz): LoadPred} for `cold_start` (and `load`) phases and swaps
     {(model, imgsz): LoadPred} for `swap` phases (a swap's deltas join its model's group). With `idle_model` an `idle` phase
     is its decay energy at the idle power `idle.P_W` and its band joins the idle group; without it the constant-power
-    behaviour of R5. Returns E_J, lo_J, hi_J, Wh, duration_s, complete, flags and phases ({i, kind, model, E_J, lo_J, hi_J,
+    behaviour of R5. `lm` (an lm.LMModel, R7) makes `generate` phases supported (R requests x (prefill over the prompt + N decode
+    steps) + R gaps at idle power, see `_generate`); without it a generate phase is unsupported with reason "no LM training
+    data". Returns E_J, lo_J, hi_J, Wh, duration_s, complete, flags and phases ({i, kind, model, E_J, lo_J, hi_J,
     duration_s, share_pct}); an unsupported phase has E_J None and is left out of the totals."""
     validate_profile(profile)
     tab = _idle_df(profile, idle, offsets)
@@ -252,11 +306,20 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
                 add(("idle",), pt["idle_s"] * max(0.0, idle.P_W - idle.lo_W), pt["idle_s"] * max(0.0, idle.hi_W - idle.P_W))
             if pi.flagged and f"novelty-flagged model {ph['model']}" not in flags:
                 flags.append(f"novelty-flagged model {ph['model']}")
+        elif k == "generate" and lm is not None:
+            eb, dlo, dhi, busy_s, tier, gap_s = _generate(profile, ph, lm)
+            q = ph.get("quant") or "fp32"
+            add(("lm", ph["model"], q), dlo, dhi)
+            e, d = eb + idle.P_W * gap_s, busy_s + gap_s
+            if gap_s > 0:
+                add(("idle",), gap_s * max(0.0, idle.P_W - idle.lo_W), gap_s * max(0.0, idle.hi_W - idle.P_W))
+            row["tier"] = tier
         else:
             complete = False
-            flags.append(f"unsupported phase kind {k}")
+            reason = NO_LM_DATA if k == "generate" else None
+            flags.append(f"unsupported phase kind {k}" + (f": {reason}" if reason else ""))
             phases.append({**row, "E_J": None, "lo_J": None, "hi_J": None, "duration_s": ph.get("duration_s"),
-                           "share_pct": None})
+                           "share_pct": None, **({"reason": reason} if reason else {})})
             continue
         total += e
         dur_total += d
