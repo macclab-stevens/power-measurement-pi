@@ -65,6 +65,15 @@ LOAD_LABELS = ("load_weights", "first:forward")
 IDLE_LABELS = ("idle", "baseline_A", "baseline_B")
 INFER_LABELS = ("warmup", "forward", "serve")
 BYTES_PER_PARAM = {"fp32": 4.0, "fp16": 2.0, "int8": 1.0}
+QUANTS = tuple(BYTES_PER_PARAM)   # the phase `quant` field (R7); absent means fp32
+FP16_FLAG = "fp16 is slower than fp32 on the Pi 5 CPU (eager PyTorch): expect more energy"
+
+
+def phase_key(ph: dict) -> tuple:
+    """Key of a phase's per-image / load prediction: (model, imgsz) for fp32 (as R5/R6 keyed them), (model, imgsz, quant)
+    otherwise, so one mission can hold the same model at two precisions."""
+    q = ph.get("quant") or "fp32"
+    return (ph.get("model"), int(ph["imgsz"])) + (() if q == "fp32" else (q,))
 
 
 @dataclass(frozen=True)
@@ -147,6 +156,8 @@ def validate_profile(p: dict) -> None:
         elif k in MODEL_KINDS:
             if not x.get("model") or x.get("imgsz") is None:
                 raise ValueError(f"phase {i} ({k}): needs model and imgsz")
+            if x.get("quant") not in (None,) + QUANTS:
+                raise ValueError(f"phase {i} ({k}): quant must be one of {QUANTS}, got {x.get('quant')!r}")
             if k == "infer":
                 if x.get("n_images") is None:
                     raise ValueError(f"phase {i} (infer): needs n_images")
@@ -210,7 +221,9 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
     for i, ph in enumerate(profile["phases"]):
         k = ph["kind"]
         row = {"i": i, "kind": k, "model": ph.get("model")}
-        key = (ph.get("model"), int(ph["imgsz"])) if ph.get("imgsz") is not None else None
+        key = phase_key(ph) if ph.get("imgsz") is not None else None
+        if ph.get("quant") == "fp16" and k in MODEL_KINDS and FP16_FLAG not in flags:
+            flags.append(FP16_FLAG)
         if k == "idle":
             d = float(ph["duration_s"])
             if idle_model is not None:
@@ -302,15 +315,18 @@ def expand_profile(src_profile: dict, cpu_mhz, fan_mode: str, rig: str, load_kin
     (the R5 default, an alias of `cold_start`), `cold_start` or, as R6 does, `swap`."""
     if load_kind not in LOAD_KINDS + ("swap",):
         raise ValueError(f"load_kind must be one of {LOAD_KINDS + ('swap',)}, got {load_kind!r}")
-    items, imgsz = expand_repeats(src_profile["phases"]), {}
+    items, imgsz, quant = expand_repeats(src_profile["phases"]), {}, {}
     for i, it in enumerate(items):
         it["i"], it["label"] = i, f"mission:{i}:{it['kind']}"
         if it["kind"] in ("load", "infer"):
             raw = it["model"]
             if it["kind"] == "load":
                 imgsz[raw] = int(it["imgsz"])
+                quant[raw] = it.get("quant") or "fp32"
             elif raw not in imgsz:
                 raise ValueError(f"phase {i}: infer of {raw!r} before any load phase of it")
+            if quant[raw] != "fp32":      # an infer runs the precision of its model's latest load (R7); fp32 phases carry no field
+                it.setdefault("quant", quant[raw])
             it["run_model"], it["model"], it["imgsz"] = raw, short_model(raw), imgsz[raw]
             if it["kind"] == "load":
                 it["kind"] = load_kind
@@ -404,7 +420,7 @@ def mission_peaks(res: dict, model: pd.DataFrame | None) -> dict | None:
         if kind is None or p.get("E_J") is None:
             continue
         if kind == "infer":
-            pi = res["per_image"].get((p["model"], int(prof[p["i"]]["imgsz"])))
+            pi = res["per_image"].get(phase_key(prof[p["i"]]))
             if pi is None or not pi.t_ms > 0:
                 continue
             mean = pi.e_mJ / pi.t_ms
@@ -507,15 +523,18 @@ class LoadModel:
         params = {(str(b), int(s)): float(p) for b, s, p in zip(r["base_model"], r["imgsz"], r["params"])}
         return cls(coef, q, params)
 
-    def predict(self, base_model: str, imgsz: int, precision: str, cpu_mhz, params: float | None = None) -> LoadPred:
+    def predict(self, base_model: str, imgsz: int, precision: str, cpu_mhz, params: float | None = None,
+                weight_bytes: float | None = None) -> LoadPred:
         """LoadPred at the clock (`ondemand` is read at 2400 MHz). `params` overrides the fitted-model lookup (a model
-        the fit never saw)."""
+        the fit never saw). `weight_bytes` (R7) overrides params x BYTES_PER_PARAM[precision], e.g. the int8 weight bytes
+        of a model only partly quantized."""
         if params is None:
             if (str(base_model), int(imgsz)) not in self.params:
                 raise KeyError(f"no parameter count for {(base_model, imgsz)}; pass params=")
             params = self.params[(str(base_model), int(imgsz))]
         mhz = deploy.ONDEMAND_MHZ if str(cpu_mhz) == "ondemand" else float(cpu_mhz)
-        x = _x([log_weight_bytes(params, precision)], [float(str(base_model).startswith("yolo"))], [mhz / 1000.0])
+        lwb = log_weight_bytes(params, precision) if weight_bytes is None else float(np.log(float(weight_bytes)))
+        x = _x([lwb], [float(str(base_model).startswith("yolo"))], [mhz / 1000.0])
         e = float(np.exp(x @ self.coef["E"])[0])
         t = float(np.exp(x @ self.coef["t"])[0])
         qe = self.q["E"]

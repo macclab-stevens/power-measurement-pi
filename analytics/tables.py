@@ -5,6 +5,7 @@ import pandas as pd
 
 import data
 import settings
+import static
 
 CONFIG_COLS = ["base_model", "variant", "precision", "imgsz", "batch", "threads", "cpu_mhz", "rig"]
 MEASURES = {"energy_mJ": "energy_mJ_per_image", "latency_ms": "latency_ms_per_image",
@@ -39,12 +40,18 @@ def vcore_v(cpu_mhz) -> np.ndarray:
     return np.interp(np.asarray(cpu_mhz, dtype=float), mhz, volt)
 
 
-def add_derived_columns(t: pd.DataFrame) -> pd.DataFrame:
+def add_derived_columns(t: pd.DataFrame, precision_bytes: bool = False) -> pd.DataFrame:
     """Copy of `t` plus the derived Mode A columns: log_{macs,params,weight_bytes,act_bytes}, cpu_ghz,
     is_int8, is_fp16, and the R2 columns vcore_V (DVFS table), v2f = vcore_V**2 * cpu_ghz and
     log_n_calls = log(n_module_calls). Shared by `mode_a_table` and the lockbox feature rows so both are
-    built identically."""
+    built identically. `precision_bytes` (R7, off by default so R6 tables reproduce) recomputes weight_bytes per row
+    from its precision (`static.weight_bytes`; the int8 share from the row's `quant` and frac_macs_* columns) before the
+    logs; static.py gives every row 4 x params."""
     t = t.copy()
+    if precision_bytes:
+        t["weight_bytes"] = [static.weight_bytes(
+            r.params, r.precision, static.quantized_mac_share(r._asdict(), r.quant) if r.precision == "int8" else 0.0)
+            for r in t.itertuples()]
     for k in ("macs", "params", "weight_bytes", "act_bytes"):
         t[f"log_{k}"] = np.log(t[k].astype(float))
     t["cpu_ghz"] = t["cpu_mhz"].astype(float) / 1000.0

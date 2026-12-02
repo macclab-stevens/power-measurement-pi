@@ -130,13 +130,26 @@ def _static_features(model: str, imgsz: int, table, dirs) -> tuple:
                           f"training static table and not in {[str(d) for d in dirs]} (tools/static_features.py writes it)")
 
 
-def build_rows(configs, table=None, dirs=(), rig: str = "nov2026") -> tuple:
-    """(Mode A feature rows of `configs` [(model, imgsz, cpu_mhz)], {(model, imgsz): static CSV sha256 or None})."""
+QUANT_OF = {"fp32": "fp32", "fp16": "fp16", "int8": "int8-static"}   # a request's precision -> the row's `quant`
+
+
+def build_rows(configs, table=None, dirs=(), rig: str = "nov2026", precision: dict | None = None) -> tuple:
+    """(Mode A feature rows of `configs` [(model, imgsz, cpu_mhz)], {(model, imgsz): static CSV sha256 or None}).
+    `precision` {(model, imgsz): fp32 | int8 | fp16} (R7; default fp32 for every key, FIXED unchanged) sets the row's
+    precision and quant, and, off fp32, its weight_bytes (`static.weight_bytes`: the static features are the fp32 graph's,
+    4 x params). Threads, batch and hooks stay FIXED."""
     rows, shas = [], {}
+    precision = precision or {}
     for model, imgsz, mhz in configs:
         feat, shas[(model, int(imgsz))] = _static_features(model, imgsz, table, dirs)
-        rows.append({"base_model": model, "variant": model, "imgsz": int(imgsz), "cpu_mhz": int(mhz), "quant": "fp32",
-                     "n_quantized_modules": 0, "rig": rig, **FIXED, **feat})
+        prec = precision.get((model, int(imgsz)), FIXED["precision"])
+        if prec not in QUANT_OF:
+            raise lb.LockboxError(f"precision must be one of {tuple(QUANT_OF)}, got {prec!r} for {(model, imgsz)}")
+        quant = QUANT_OF[prec]
+        if prec != "fp32":
+            feat = {**feat, "weight_bytes": static.weight_bytes(feat["params"], prec, static.quantized_mac_share(feat, quant))}
+        rows.append({"base_model": model, "variant": model, "imgsz": int(imgsz), "cpu_mhz": int(mhz), "quant": quant,
+                     "n_quantized_modules": 0 if prec == "fp32" else 1, "rig": rig, **FIXED, **feat, "precision": prec})
     st = static.add_flops(pd.DataFrame(rows).set_index(["base_model", "imgsz"])).reset_index()
     t = tables.add_derived_columns(st)
     t.insert(0, "config_key", [tables.config_key(r) for _, r in t.iterrows()])
@@ -214,13 +227,24 @@ class Ctx:
         self.desc_train, self.threshold, self.static_table, self.dirs = desc_train, float(threshold), static_table, tuple(dirs)
 
 
+def row_key(r) -> tuple:
+    """(model, imgsz) of a feature row at fp32, else (model, imgsz, precision): the key of `mission.phase_key`."""
+    return (r.base_model, int(r.imgsz)) + (() if r.precision == "fp32" else (r.precision,))
+
+
 def predict_per_image(ctx: Ctx, keys, cpu_mhz, rig: str = "nov2026") -> tuple:
     """({(model, imgsz): mission.PerImage}, feature rows) of `keys` at `cpu_mhz` (`ondemand` is read at 2400 MHz). A model in
     training uses the seen-model AUTO; any other the new-model AUTO and its novelty flag (flagged above the threshold).
-    The band is the conformal half-width of the fit that predicts."""
+    The band is the conformal half-width of the fit that predicts. A key is (model, imgsz) for fp32 or (model, imgsz,
+    precision) (R7, `mission.phase_key`); the result and the feature rows are keyed the same way."""
     mhz = deploy.ONDEMAND_MHZ if str(cpu_mhz) == "ondemand" else int(float(cpu_mhz))
-    keys = sorted(set((str(m), int(s)) for m, s in keys))
-    feats, _ = build_rows([(m, s, mhz) for m, s in keys], ctx.static_table, ctx.dirs, rig)
+    keys = sorted(set((str(k[0]), int(k[1])) + ((str(k[2]),) if len(k) > 2 and str(k[2]) != "fp32" else ()) for k in keys))
+    parts = []
+    for prec in sorted({k[2] if len(k) > 2 else "fp32" for k in keys}):      # one build_rows per precision
+        sub = [k for k in keys if (k[2] if len(k) > 2 else "fp32") == prec]
+        parts.append(build_rows([(k[0], k[1], mhz) for k in sub], ctx.static_table, ctx.dirs, rig,
+                                {(k[0], k[1]): prec for k in sub})[0])
+    feats = pd.concat(parts, ignore_index=True) if len(parts) > 1 else parts[0]
     nov = lb.novelty_by_model(lb.descriptor(ctx.desc_train, feats), feats["base_model"], ctx.train_models)
     pred = {t: {} for t in MISSION_TARGETS}
     for t in MISSION_TARGETS:
@@ -231,7 +255,7 @@ def predict_per_image(ctx: Ctx, keys, cpu_mhz, rig: str = "nov2026") -> tuple:
         s = "seen" if r.base_model in ctx.train_models else "new"
         (e, qe), (t_, qt) = pred["energy_mJ"][s], pred["latency_ms"][s]
         flagged = s == "new" and nov[r.base_model] > ctx.threshold
-        out[(r.base_model, int(r.imgsz))] = mission.PerImage(
+        out[row_key(r)] = mission.PerImage(
             float(e[i]), float(e[i] * np.exp(-qe)), float(e[i] * np.exp(qe)), float(t_[i]), float(t_[i] * np.exp(-qt)),
             float(t_[i] * np.exp(qt)), bool(flagged), float(nov[r.base_model]))
     return out, feats
@@ -274,11 +298,12 @@ def predict_mission(profile: dict, ctx: Ctx, load_model: mission.LoadModel, idle
     prof = {**profile, "phases": mission.expand_repeats(profile["phases"])}
     mission.validate_profile(prof)
     check_offsets(prof, offsets)
-    keys = sorted({(p["model"], int(p["imgsz"])) for p in prof["phases"] if p["kind"] in ("load", "infer")})
+    keys = sorted({mission.phase_key(p) for p in prof["phases"] if p["kind"] in ("load", "infer")})
     pimg, feats = predict_per_image(ctx, keys, prof["cpu_mhz"], prof["rig"])
-    params = {(r.base_model, int(r.imgsz)): float(r.params) for r in feats.itertuples()}
-    loads = {k: load_model.predict(k[0], k[1], "fp32", prof["cpu_mhz"], params=params[k])
-             for k in sorted({(p["model"], int(p["imgsz"])) for p in prof["phases"] if p["kind"] == "load"})}
+    params = {row_key(r): (float(r.params), float(r.weight_bytes)) for r in feats.itertuples()}
+    loads = {k: load_model.predict(k[0], k[1], k[2] if len(k) > 2 else "fp32", prof["cpu_mhz"], params=params[k][0],
+                                   weight_bytes=params[k][1] if len(k) > 2 else None)
+             for k in sorted({mission.phase_key(p) for p in prof["phases"] if p["kind"] == "load"})}
     res = mission.compose(prof, pimg, loads, idle_for(idle, prof, offsets), offsets if prof["fan_mode"] != "full" else None)
     sh = (share or {}).get(prof["rig"])
     res.update({"profile": prof, "per_image": pimg, "harness_share": sh,
@@ -293,8 +318,8 @@ def explain(res: dict, bat: dict | None = None, pk: dict | None = None, show_pea
     `peaks: no peak model` when `pk` is None."""
     ph = pd.DataFrame([{**{k: p[k] for k in ("i", "kind", "model", "E_J", "lo_J", "hi_J", "duration_s")},
                         "share_%": p["share_pct"]} for p in res["phases"]]).round(3)
-    pi = pd.DataFrame([{"model": m, "imgsz": s, "e_mJ": v.e_mJ, "e_lo": v.e_lo_mJ, "e_hi": v.e_hi_mJ, "t_ms": v.t_ms,
-                        "novelty": v.novelty, "flagged": v.flagged, "tier": v.tier} for (m, s), v in sorted(res["per_image"].items())]).round(3)
+    pi = pd.DataFrame([{"model": k[0], "imgsz": k[1], "precision": k[2] if len(k) > 2 else "fp32", "e_mJ": v.e_mJ, "e_lo": v.e_lo_mJ, "e_hi": v.e_hi_mJ, "t_ms": v.t_ms,
+                        "novelty": v.novelty, "flagged": v.flagged, "tier": v.tier} for k, v in sorted(res["per_image"].items())]).round(3)
     note = ["calibrated: measured latency on this Pi 5 unit x predicted power (exploratory until lockbox 6)"] \
         if (pi["tier"] == "calibrated").any() else []
     L = ["phases (J, 90 % band):", ph.to_string(index=False), "", "per image:", *note, pi.to_string(index=False), "",

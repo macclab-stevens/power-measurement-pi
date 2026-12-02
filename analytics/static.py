@@ -75,6 +75,32 @@ def features_from_layer_table(lt: pd.DataFrame, batch: int = 1) -> dict:
     return out
 
 
+BYTES_PER_PARAM = {"fp32": 4.0, "fp16": 2.0, "int8": 1.0}   # the same table as mission.BYTES_PER_PARAM
+
+
+def quantized_mac_share(feat, quant: str) -> float:
+    """Fraction of a model's MACs that run in quantized modules, from the FP32 graph's `frac_macs_*` (a quantized module
+    reports 0 MACs in its own layer table, so the share has to come from the fp32 graph of the same model).
+    APPROXIMATION: the share is the MAC fraction of the module types the Pi-side variant quantizes (src/ Task 9):
+    `int8-static` (and a bare `int8`, read as the static variant) quantizes every Conv2d and Linear (conv + linear MACs;
+    attention matrix products and norms stay float), `int8-dynamic` only nn.Linear (linear MACs). Per-module counts
+    (`n_quantized_modules`) would be exact but the fp32 layer table has no per-module MACs by instance for the variant.
+    fp32 and fp16 have no quantized modules: 0."""
+    q = str(quant)
+    if not q.startswith("int8"):
+        return 0.0
+    conv, lin = float(feat["frac_macs_conv"]), float(feat["frac_macs_linear"])
+    return lin if q == "int8-dynamic" else conv + lin
+
+
+def weight_bytes(params: float, precision: str, quant_share: float = 1.0) -> float:
+    """Weight bytes of `params` parameters at `precision`: params x bytes per parameter (fp32 4, fp16 2); for int8
+    params x (share x 1 + (1 - share) x 4), `quant_share` the MAC fraction in quantized modules (the rest stays fp32)."""
+    if precision == "int8":
+        return float(params) * (quant_share * BYTES_PER_PARAM["int8"] + (1.0 - quant_share) * BYTES_PER_PARAM["fp32"])
+    return float(params) * BYTES_PER_PARAM.get(precision, 4.0)
+
+
 def static_layer_tables(static_dir=None) -> dict:
     """{(base_model, imgsz): layer table} from `static_dir`/<base_model>_<imgsz>.csv (default analytics/static_v3/):
     layer tables built on the NUC by tools/static_features.py for configurations whose cells ran with the hooks off and

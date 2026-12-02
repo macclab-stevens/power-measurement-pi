@@ -198,7 +198,7 @@ def predict_per_image(ctx: lockbox4.Ctx, keys, cpu_mhz, rig: str = "nov2026") ->
                for t in MISSION_TARGETS}
         if not any(ext.values()):
             continue
-        k = (r.base_model, int(r.imgsz))
+        k = lockbox4.row_key(r)
         pi = out[k]
         qe = sel["energy_mJ"]["qcf_physics"] if ext["energy_mJ"] else sel["energy_mJ"]["qcf"]
         qt = sel["latency_ms"]["qcf_physics"] if ext["latency_ms"] else sel["latency_ms"]["qcf"]
@@ -217,14 +217,15 @@ def predict_mission(profile: dict, ctx: lockbox4.Ctx, load_model: mission.LoadMo
     prof = {**profile, "phases": mission.expand_repeats(profile["phases"])}
     mission.validate_profile(prof)
     lockbox4.check_offsets(prof, offsets)
-    keys = sorted({(p["model"], int(p["imgsz"])) for p in prof["phases"] if p["kind"] in mission.MODEL_KINDS})
+    keys = sorted({mission.phase_key(p) for p in prof["phases"] if p["kind"] in mission.MODEL_KINDS})
     pimg, feats = predict_per_image(ctx, keys, prof["cpu_mhz"], prof["rig"])
     pimg = {**pimg, **{k: v for k, v in (per_image_override or {}).items() if k in pimg}}   # R7 calibrated entries replace blind ones
-    params = {(r.base_model, int(r.imgsz)): float(r.params) for r in feats.itertuples()}
+    params = {lockbox4.row_key(r): (float(r.params), float(r.weight_bytes)) for r in feats.itertuples()}
 
-    def models(kinds, mdl):
-        return {k: mdl.predict(k[0], k[1], "fp32", prof["cpu_mhz"], params=params[k])
-                for k in sorted({(p["model"], int(p["imgsz"])) for p in prof["phases"] if p["kind"] in kinds})}
+    def models(kinds, mdl):    # the phase's precision (R7; fp32 unless the phase says otherwise) sets the weight bytes
+        return {k: mdl.predict(k[0], k[1], k[2] if len(k) > 2 else "fp32", prof["cpu_mhz"], params=params[k][0],
+                               weight_bytes=params[k][1] if len(k) > 2 else None)
+                for k in sorted({mission.phase_key(p) for p in prof["phases"] if p["kind"] in kinds})}
     res = mission.compose(prof, pimg, models(mission.LOAD_KINDS, load_model), lockbox4.idle_for(idle, prof, offsets),
                           offsets if prof["fan_mode"] != "full" else None, swaps=models(("swap",), swap_model),
                           idle_model=idle_model)

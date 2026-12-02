@@ -337,14 +337,20 @@ class M4Physics:
         return np.column_stack(cols)
 
     @staticmethod
-    def power_design(df: pd.DataFrame, hooks: bool = False) -> np.ndarray:
-        """`hooks` (R3) adds hooks_on: while the single-threaded hooks run, the other cores wait, which lowers power."""
+    def power_design(df: pd.DataFrame, hooks: bool = False, mem_terms: bool = False) -> np.ndarray:
+        """`hooks` (R3) adds hooks_on: while the single-threaded hooks run, the other cores wait, which lowers power.
+        `mem_terms` (R7, opt-in at fit time) appends v2f*(log_weight_bytes - log_macs), the memory-bound share of the work,
+        and v2f*is_int8; both come last so the columns of an old fit keep their places."""
         v2f = df["v2f"].to_numpy(float)
         cols = [v2f, v2f * df["threads"].to_numpy(float), v2f * df["frac_macs_conv"].to_numpy(float),
                 v2f * (df["log_act_bytes"].to_numpy(float) - df["log_macs"].to_numpy(float)),
                 feature_matrix(df, [RIG_FEATURE])[:, 0], df["is_int8"].to_numpy(float), df["is_fp16"].to_numpy(float)]
         if hooks:
             cols.append(df["hooks_on"].to_numpy(float))
+        if mem_terms:
+            v2f_ = df["v2f"].to_numpy(float)
+            cols += [v2f_ * (df["log_weight_bytes"].to_numpy(float) - df["log_macs"].to_numpy(float)),
+                     v2f_ * df["is_int8"].to_numpy(float)]
         return np.column_stack(cols)
 
     def fit(self, train, target, params=None):
@@ -358,6 +364,7 @@ class M4Physics:
             self._fit_latency(train, float(lat.get("beta", 1.0)))
         if target in ("mean_P_W", "energy_mJ"):
             pw = params.get("power", {}) if target == "energy_mJ" else params
+            self.mem_terms_ = bool(pw.get("mem_terms", params.get("mem_terms", False)))   # R7: opt-in power terms
             self._fit_power(train, float(pw.get("alpha", 1.0)))
         self._fitted = True
         return self
@@ -382,7 +389,7 @@ class M4Physics:
         sw = _row_weights(train, y) ** 2
         sw = sw / sw.mean()
         self.pwr_model_ = Pipeline([("scale", StandardScaler()), ("ridge", Ridge(alpha=alpha))])
-        self.pwr_model_.fit(self.power_design(train, self.hooks_), y, ridge__sample_weight=sw)
+        self.pwr_model_.fit(self.power_design(train, self.hooks_, self.mem_terms_), y, ridge__sample_weight=sw)
         self.alpha_ = alpha
 
     def predict_latency(self, test):
@@ -390,7 +397,8 @@ class M4Physics:
                           @ self.lat_coef_, self.FLOOR)
 
     def predict_power(self, test):
-        return np.maximum(self.pwr_model_.predict(self.power_design(test, getattr(self, "hooks_", False))), self.FLOOR)
+        return np.maximum(self.pwr_model_.predict(self.power_design(
+            test, getattr(self, "hooks_", False), getattr(self, "mem_terms_", False))), self.FLOOR)
 
     def predict(self, test):
         _need_fit(self)
