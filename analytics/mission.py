@@ -18,11 +18,21 @@ are reported with E_J None and left out of the totals, so `complete` is False. H
 rig's I2R loss, so board energy = E * (1 - share) with `harness_share` from the R4 table; this is a one-signed bias
 (Monsoon >= board), not a +/- uncertainty, and the band is not widened for it.
 
+R6 phase kinds (docs/review/2026-12-02-r6-plan.md): `idle`, `cold_start`, `swap`, `infer`. `cold_start` is the R5 load phase
+(framework import plus construction, what the cells' load_weights and first:forward phases measure) and `load` stays accepted as
+its alias. `swap` is a model reload inside a running process (src/mission_profile.py run-time kind `load`), modelled by a
+LoadModel fitted on the in-process loads of the mission cells (`swap_rows`); its band joins its model's group like a cold start.
+`IdleModel` replaces the constant idle power of an idle phase by P0 * [r + (1 - r) exp(-t / tau)] (a long idle cools below the
+2 s baselines the idle table comes from); the idle time inside the gaps of an infer phase keeps the constant power.
+`r6_replay` checks both on the spent mission cells (exploratory).
+
   uv run python cli.py mission-validate [--source r4|r5]    reports/r5/mission_validate{,_summary}.csv
+  uv run python cli.py mission-replay                       reports/r6/mission_replay.csv (exploratory, spent data)
 """
 import ast
 import copy
 import math
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,10 +48,13 @@ import tables
 
 HERE = Path(__file__).parent
 OUT = HERE / "reports" / "r5"
+R6_OUT = HERE / "reports" / "r6"
 RIGS = ("nov2026", "oct2026")
 CPU_MHZ = (1500, 2000, 2400)
 FAN_MODES = ("full", "auto", "off")
-KNOWN_KINDS = ("idle", "load", "infer")
+KNOWN_KINDS = ("idle", "cold_start", "swap", "load", "infer")
+LOAD_KINDS = ("cold_start", "load")   # `load` is the R5 name of cold_start
+MODEL_KINDS = ("cold_start", "load", "swap", "infer")
 Z90 = 1.645
 IQR_TO_SD = 1.349
 HARNESS_ASSUMPTION = "harness loss is a one-signed bias (Monsoon >= board), not a +/- uncertainty"
@@ -106,8 +119,8 @@ def _num(ph: dict, key: str, i: int, default=None, positive: bool = False) -> fl
 
 def validate_profile(p: dict) -> None:
     """Raise ValueError with a clear message for a missing or unknown rig / cpu_mhz / fan_mode, empty phases, negative
-    durations or counts, or an infer phase without n_images. Phase kinds outside idle, load, infer pass (they are reported
-    as unsupported by `compose`)."""
+    durations or counts, or an infer phase without n_images. Phase kinds outside KNOWN_KINDS pass (they are reported as
+    unsupported by `compose`)."""
     if not isinstance(p, dict):
         raise ValueError("profile must be a dict")
     if p.get("rig") not in RIGS:
@@ -130,7 +143,7 @@ def validate_profile(p: dict) -> None:
         k = x["kind"]
         if k == "idle":
             _num(x, "duration_s", i)
-        elif k in ("load", "infer"):
+        elif k in MODEL_KINDS:
             if not x.get("model") or x.get("imgsz") is None:
                 raise ValueError(f"phase {i} ({k}): needs model and imgsz")
             if k == "infer":
@@ -170,12 +183,14 @@ def _infer(profile, ph, pi: PerImage, tab, offsets, soak) -> tuple[dict, float, 
 
 
 def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: dict | None = None,
-            soak: float | None = None) -> dict:
+            soak: float | None = None, swaps: dict | None = None, idle_model: "IdleModel | None" = None) -> dict:
     """Energy of the mission `profile` (see the module docstring for the interval rule).
 
-    per_image {(model, imgsz): PerImage} and loads {(model, imgsz): LoadPred}. Returns E_J, lo_J, hi_J, Wh, duration_s,
-    complete, flags and phases ({i, kind, model, E_J, lo_J, hi_J, duration_s, share_pct}); an unsupported phase has
-    E_J None and is left out of the totals."""
+    per_image {(model, imgsz): PerImage}, loads {(model, imgsz): LoadPred} for `cold_start` (and `load`) phases and swaps
+    {(model, imgsz): LoadPred} for `swap` phases (a swap's deltas join its model's group). With `idle_model` an `idle` phase
+    is its decay energy at the idle power `idle.P_W` and its band joins the idle group; without it the constant-power
+    behaviour of R5. Returns E_J, lo_J, hi_J, Wh, duration_s, complete, flags and phases ({i, kind, model, E_J, lo_J, hi_J,
+    duration_s, share_pct}); an unsupported phase has E_J None and is left out of the totals."""
     validate_profile(profile)
     tab = _idle_df(profile, idle, offsets)
     groups: dict = {}                     # group key -> [sum of lower deltas, sum of upper deltas]
@@ -192,13 +207,18 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
         key = (ph.get("model"), int(ph["imgsz"])) if ph.get("imgsz") is not None else None
         if k == "idle":
             d = float(ph["duration_s"])
-            e = idle.P_W * d
-            dlo, dhi = max(0.0, (idle.P_W - idle.lo_W) * d), max(0.0, (idle.hi_W - idle.P_W) * d)
+            if idle_model is not None:
+                e, lo_, hi_ = idle_model.predict(idle.P_W, d, cpu_key_of(profile["cpu_mhz"]))
+                dlo, dhi = max(0.0, e - lo_), max(0.0, hi_ - e)
+            else:
+                e = idle.P_W * d
+                dlo, dhi = max(0.0, (idle.P_W - idle.lo_W) * d), max(0.0, (idle.hi_W - idle.P_W) * d)
             add(("idle",), dlo, dhi)
-        elif k == "load":
-            if key not in loads:
-                raise ValueError(f"phase {i}: no load prediction for {key}")
-            lp = loads[key]
+        elif k in LOAD_KINDS or k == "swap":
+            table, what = (swaps, "swap") if k == "swap" else (loads, "load")
+            if not table or key not in table:
+                raise ValueError(f"phase {i}: no {what} prediction for {key}")
+            lp = table[key]
             e, d = lp.E_J, lp.t_s
             dlo, dhi = max(0.0, lp.E_J - lp.lo_J), max(0.0, lp.hi_J - lp.E_J)
             add(key, dlo, dhi)
@@ -270,10 +290,14 @@ def expand_repeats(phases: list) -> list:
     return out
 
 
-def expand_profile(src_profile: dict, cpu_mhz, fan_mode: str, rig: str) -> dict:
+def expand_profile(src_profile: dict, cpu_mhz, fan_mode: str, rig: str, load_kind: str = "load") -> dict:
     """Analytics profile of a run-time profile (host/missions/P*.json, src/mission_profile.py): repeats expanded, model strings
     mapped to analytics names, an infer phase given the imgsz of its model's latest load phase. Phase `i` is the index in
-    the expanded list and `label` = `mission:<i>:<kind>`, the marker run.py writes into the trace for that phase."""
+    the expanded list and `label` = `mission:<i>:<kind>` of the run-time kind, the marker run.py writes into the trace for that
+    phase. The run-time `load` (a model reloaded inside the running process) becomes the analytics kind `load_kind`: `load`
+    (the R5 default, an alias of `cold_start`), `cold_start` or, as R6 does, `swap`."""
+    if load_kind not in LOAD_KINDS + ("swap",):
+        raise ValueError(f"load_kind must be one of {LOAD_KINDS + ('swap',)}, got {load_kind!r}")
     items, imgsz = expand_repeats(src_profile["phases"]), {}
     for i, it in enumerate(items):
         it["i"], it["label"] = i, f"mission:{i}:{it['kind']}"
@@ -284,6 +308,8 @@ def expand_profile(src_profile: dict, cpu_mhz, fan_mode: str, rig: str) -> dict:
             elif raw not in imgsz:
                 raise ValueError(f"phase {i}: infer of {raw!r} before any load phase of it")
             it["run_model"], it["model"], it["imgsz"] = raw, short_model(raw), imgsz[raw]
+            if it["kind"] == "load":
+                it["kind"] = load_kind
     return {"name": src_profile.get("name"), "rig": rig, "cpu_mhz": cpu_mhz, "fan_mode": fan_mode, "phases": items}
 
 
@@ -450,6 +476,274 @@ def load_rows(cells: pd.DataFrame, pe_by_cell: dict, params_by_cell: dict) -> pd
                      "cpu_mhz": int(c.cpu_mhz), "params": params_by_cell[c.cell_id],
                      "E_load_J": float(pe.loc[ph, "E_J"].sum()), "t_load_s": float(pe.loc[ph, "dur_s"].sum())})
     return pd.DataFrame(rows)
+
+
+# ------------------------------------------------------------------ swap model and idle decay (R6)
+
+MISSION_LABEL = "mission:"
+TRAIN_MISSION_SOURCES = ("mission", "v6")   # R5 missions (spent, now training) and the v6 training missions
+SWAP_DROP_FIRST_USE = True     # R6 ruling: a first-use swap also imports its framework (a one-time event, not a swap), so it is not swap training data
+IDLE_MIN_S = 5.0                            # shortest idle phase the decay is fitted on
+IDLE_TAU_RANGE = (1.0, 300.0)               # s
+_IDLE_LABEL = re.compile(r"^mission:\d+:idle$")
+
+
+def mission_profile_of(cell, cpu_mhz, fan_mode: str, rig: str, load_kind: str = "swap") -> dict:
+    """Analytics profile (`expand_profile`) of the run-time profile a mission cell recorded in run_meta.json."""
+    meta = data.read_meta(cell)
+    prof = (meta.get("mission") or {}).get("profile")
+    if not prof:
+        raise ValueError(f"cell {cell} has no mission profile in run_meta.json")
+    return expand_profile(prof, cpu_mhz, fan_mode, rig, load_kind)
+
+
+def table_params(table: pd.DataFrame | None = None) -> dict:
+    """{(base_model, imgsz): params} of a Mode A table (default the R6 table reports/r6/mode_a_configs_r6.csv)."""
+    if table is None:
+        import r6
+        table = pd.read_csv(r6.TABLE)
+    t = table.drop_duplicates(["base_model", "imgsz"])
+    return {(str(b), int(s)): float(p) for b, s, p in zip(t["base_model"], t["imgsz"], t["params"])}
+
+
+def swap_rows(cells: pd.DataFrame, params: dict | None = None) -> pd.DataFrame:
+    """LoadModel training rows of the in-process model swaps: one row per trace phase `mission:<i>:load` of every mission cell
+    (`cells`: catalogue rows with cell_id, path, cpu_mhz, fan_mode, rig). E_load_J and t_load_s are that phase's trace energy
+    and duration, the model and its imgsz come from the profile recorded in the cell (`short_model` names), precision is fp32,
+    params from `params` {(base_model, imgsz): params} (default `table_params()`; ValueError for a model without one).
+    Columns of `load_rows` plus profile, label and `first_use`: the swap is the first load of its framework (torchvision or
+    ultralytics) in the process, whose first import the cold start did not pay (the cell's own model is the cold start's), so it
+    carries a one-time import cost (T1's first torchvision swap: about 8 J against 2 J for the same model after a torchvision
+    cold start)."""
+    params = table_params() if params is None else params
+    rows = []
+    for c in cells.itertuples():
+        prof = mission_profile_of(c.path, c.cpu_mhz, c.fan_mode, c.rig, "swap")
+        pe = cell_phase_energy(c.path).set_index("phase")
+        fw = lambda m: "torchvision" if str(m).startswith("torchvision:") else "ultralytics"   # noqa: E731
+        used = {fw(data.read_meta(c.path).get("model"))}
+        for ph in prof["phases"]:
+            first = ph["kind"] == "swap" and fw(ph["run_model"]) not in used
+            if ph["kind"] == "swap":
+                used.add(fw(ph["run_model"]))
+            if ph["kind"] != "swap" or ph["label"] not in pe.index:
+                continue
+            k = (ph["model"], int(ph["imgsz"]))
+            if k not in params:
+                raise ValueError(f"no parameter count for swapped model {k} (cell {c.cell_id})")
+            rows.append({"cell_id": c.cell_id, "base_model": ph["model"], "imgsz": k[1], "precision": "fp32",
+                         "cpu_mhz": int(c.cpu_mhz), "params": params[k], "E_load_J": float(pe.loc[ph["label"], "E_J"]),
+                         "t_load_s": float(pe.loc[ph["label"], "dur_s"]), "profile": prof["name"], "label": ph["label"],
+                         "first_use": bool(first)})
+    return pd.DataFrame(rows, columns=["cell_id", "base_model", "imgsz", "precision", "cpu_mhz", "params", "E_load_J",
+                                       "t_load_s", "profile", "label", "first_use"])
+
+
+def swap_training(rows: pd.DataFrame, drop_first_use: bool | None = None) -> pd.DataFrame:
+    """The `swap_rows` the swap model is fitted on: all of them, or without the first-use swaps when `drop_first_use` (default
+    SWAP_DROP_FIRST_USE)."""
+    return rows[~rows["first_use"]] if (SWAP_DROP_FIRST_USE if drop_first_use is None else drop_first_use) else rows
+
+
+def _decay(t, r, tau):
+    return r + (1.0 - r) * np.exp(-np.asarray(t, float) / tau)
+
+
+def _fit_decay(t, y, w) -> tuple:
+    """(r, tau) minimising sum w (y - [r + (1 - r) exp(-t / tau)])^2: a grid over tau in IDLE_TAU_RANGE with r in closed form
+    (clipped to [0, 2]), polished with scipy.optimize.curve_fit inside the same bounds."""
+    t, y, w = (np.asarray(a, float) for a in (t, y, w))
+
+    def sse(r, tau):
+        return float((w * (y - _decay(t, r, tau)) ** 2).sum())
+    best = None
+    for tau in np.geomspace(*IDLE_TAU_RANGE, 150):
+        e = np.exp(-t / tau)
+        u = 1.0 - e
+        den = float((w * u * u).sum())
+        r = float(np.clip((w * u * (y - e)).sum() / den, 0.0, 2.0)) if den > 0 else 1.0
+        s = sse(r, tau)
+        if best is None or s < best[0]:
+            best = (s, r, float(tau))
+    _, r, tau = best
+    try:
+        from scipy.optimize import curve_fit
+        p, _ = curve_fit(_decay, t, y, p0=(r, tau), sigma=1.0 / np.sqrt(w), bounds=([0.0, IDLE_TAU_RANGE[0]], [2.0, IDLE_TAU_RANGE[1]]))
+        if sse(*p) <= best[0]:
+            r, tau = float(p[0]), float(p[1])
+    except (ImportError, RuntimeError, ValueError):
+        pass
+    return r, tau
+
+
+def idle_rows(cells: pd.DataFrame, idle: pd.DataFrame, min_s: float = IDLE_MIN_S) -> pd.DataFrame:
+    """IdleModel training rows: per second of every idle phase `mission:<i>:idle` of at least `min_s` of the mission cells
+    (`cells` as for `swap_rows`; `idle` the idle table with rig, cpu_key, fan_mode, P_idle_W). One row per one-second bin of the
+    trace (the last bin may be shorter): cell_id, profile, label, cpu_key, t_s (centre of the bin, seconds since the phase
+    started), w_s (bin length), P_W (mean power in the bin) and P0_W (the idle table's power of the cell's rig, clock and fan)."""
+    out = []
+    for c in cells.itertuples():
+        ck = cpu_key_of(c.cpu_mhz)
+        m = idle[(idle["rig"] == c.rig) & (idle["cpu_key"].astype(str) == ck) & (idle["fan_mode"] == c.fan_mode)]
+        if m.empty:
+            raise ValueError(f"no idle-table row for (rig, cpu_key, fan_mode) = ({c.rig!r}, {ck!r}, {c.fan_mode!r}) (cell {c.cell_id})")
+        p0 = float(m["P_idle_W"].iloc[0])
+        name = (data.read_meta(c.path).get("mission") or {}).get("name")
+        tr = data.read_trace(c.path, ["t_s", "P_W", "phase"])
+        t_all = tr["t_s"].to_numpy(float)
+        dt = float(np.median(np.diff(t_all)))
+        lab = tr["phase"].astype(object)
+        for label in sorted({x for x in lab.dropna().unique() if _IDLE_LABEL.match(str(x))}):
+            g = tr[lab == label]
+            n = len(g)
+            if n * dt < min_s:
+                continue
+            k = np.floor(np.arange(n) * dt + 1e-6).astype(int)     # the tolerance keeps float steps like 100 * 0.01 in their bin
+            cnt = np.bincount(k).astype(float)
+            mean = np.bincount(k, weights=g["P_W"].to_numpy(float)) / cnt
+            w = cnt * dt
+            centre = np.arange(len(cnt)) + w / 2.0
+            out.append(pd.DataFrame({"cell_id": c.cell_id, "profile": name, "label": label, "cpu_key": ck, "t_s": centre,
+                                     "w_s": w, "P_W": mean, "P0_W": p0}))
+    cols = ["cell_id", "profile", "label", "cpu_key", "t_s", "w_s", "P_W", "P0_W"]
+    return pd.concat(out, ignore_index=True)[cols] if out else pd.DataFrame(columns=cols)
+
+
+class IdleModel:
+    """Idle power that decays after inference: P(t) = P0 [r + (1 - r) exp(-t / tau)], t seconds since the idle phase started,
+    P0 the idle-table power. The energy of an idle of duration d is P0 [r d + (1 - r) tau (1 - exp(-d / tau))]. (r, tau) is
+    fitted per cpu_key (a cpu_key with fewer than MIN_PHASES phases takes the pooled fit, as does a clock never fitted); the
+    90 % band is the per-cell-weighted conformal half-width `q` (log scale, `mode_a.conformal_halfwidth`) of
+    log(E_truth / E_pred) over the training idle phases (their in-sample predictions: two parameters per clock)."""
+
+    MIN_PHASES = 3
+
+    def __init__(self, params: dict, pooled: tuple, q: float, n_phases: dict):
+        self.params, self.pooled, self.q, self.n_phases = params, pooled, float(q), n_phases
+
+    @classmethod
+    def fit(cls, phases: pd.DataFrame) -> "IdleModel":
+        """`phases`: `idle_rows` output (cell_id, label, cpu_key, t_s, w_s, P_W, P0_W)."""
+        d = phases.copy()
+        d["y"] = d["P_W"].astype(float) / d["P0_W"].astype(float)
+        d["cpu_key"] = d["cpu_key"].astype(str)
+        ph = d.groupby(["cell_id", "label"], sort=True).agg(cpu_key=("cpu_key", "first"), P0=("P0_W", "first"),
+                                                            dur=("w_s", "sum")).reset_index()
+        ph["E"] = d.assign(e=d["P_W"] * d["w_s"]).groupby(["cell_id", "label"], sort=True)["e"].sum().to_numpy()
+        n_ph = ph.groupby("cpu_key").size().to_dict()
+        pooled = _fit_decay(d["t_s"], d["y"], d["w_s"])
+        params = {ck: _fit_decay(g["t_s"], g["y"], g["w_s"]) for ck, g in d.groupby("cpu_key") if n_ph[ck] >= cls.MIN_PHASES}
+        mdl = cls(params, pooled, float("nan"), n_ph)
+        pred = np.array([mdl.predict(p0, du, ck)[0] for p0, du, ck in zip(ph["P0"], ph["dur"], ph["cpu_key"])])
+        res = np.log(ph["E"].to_numpy(float) / pred)
+        w = 1.0 / ph["cell_id"].map(ph["cell_id"].value_counts()).to_numpy(float)   # each cell sums to 1
+        mdl.q = mode_a.conformal_halfwidth(res, w, alpha=0.1, n_folds=ph["cell_id"].nunique())
+        return mdl
+
+    def params_for(self, cpu_key) -> tuple:
+        return self.params.get(str(cpu_key), self.pooled)
+
+    def energy_per_W(self, d: float, cpu_key) -> float:
+        """Energy of an idle of `d` seconds per watt of P0."""
+        r, tau = self.params_for(cpu_key)
+        return r * d + (1.0 - r) * tau * (1.0 - math.exp(-d / tau))
+
+    def predict(self, P0: float, d: float, cpu_key) -> tuple:
+        """(E_J, lo_J, hi_J) of an idle of `d` seconds at idle-table power `P0` (W) and clock `cpu_key`."""
+        e = float(P0) * self.energy_per_W(float(d), cpu_key)
+        return e, e * math.exp(-self.q), e * math.exp(self.q)
+
+    def describe(self) -> dict:
+        """JSON-able parameters: per cpu_key and pooled (r, tau), phase counts and q."""
+        return {"per_cpu_key": {k: {"r": v[0], "tau_s": v[1], "n_phases": int(self.n_phases.get(k, 0))} for k, v in sorted(self.params.items())},
+                "pooled": {"r": self.pooled[0], "tau_s": self.pooled[1], "n_phases": int(sum(self.n_phases.values()))},
+                "q_log": self.q}
+
+
+# ------------------------------------------------------------------ replay of the spent missions (exploratory)
+
+REPLAY_LABEL = ("EXPLORATORY: spent data (R5 missions P1-P3, v6 training missions T1); swap and idle models refitted "
+                "leave-one-profile-out; infer phases take their measured energy")
+
+
+def _kind_energy(prof: dict, pe: pd.DataFrame) -> pd.DataFrame:
+    """Per mission phase: i, label, kind, model, imgsz, duration_s (profile), truth_J (trace) of one cell."""
+    pe = pe.set_index("phase")
+    rows = [{"i": ph["i"], "label": ph["label"], "kind": ph["kind"], "model": ph.get("model"), "imgsz": ph.get("imgsz"),
+             "duration_s": ph.get("duration_s"), "truth_J": float(pe.loc[ph["label"], "E_J"]) if ph["label"] in pe.index else np.nan}
+            for ph in prof["phases"]]
+    return pd.DataFrame(rows)
+
+
+def r6_replay(out_dir=None, cat: pd.DataFrame | None = None, der: pd.DataFrame | None = None, sources=TRAIN_MISSION_SOURCES,
+              idle: pd.DataFrame | None = None, params: dict | None = None, cold: "LoadModel | None" = None) -> pd.DataFrame:
+    """Leave-one-profile-out replay of the swap and idle models on the spent mission cells (`sources`, alignment pass): the
+    profile's own cells are left out of both fits, then every swap and idle phase of the profile is predicted and compared with
+    its trace energy; infer phases take their measured energy, so only the two new models are tested. The same is done with R5's
+    composition (cold-start load model at every `load`, constant idle power). `cat`, `der`, `idle` (training idle table),
+    `params` and `cold` (R5 cold-start model) default to the real data; all five are arguments so a test can run it on synthetic
+    cells. One row per cell and scope (swap, idle, swap+idle, mission) and model set (r6, r5): truth_J, pred_J, ape, err_pct;
+    written to `out_dir`/mission_replay.csv (default reports/r6) with the EXPLORATORY label in every row."""
+    import lockbox5
+    if cat is None:
+        cat = data.catalogue()
+    mc = lockbox5.mission_cells(cat, sources)
+    if mc.empty:
+        raise FileNotFoundError(f"no aligned mission cells in sources {sources} under {data.settings.data_root()}")
+    if idle is None or cold is None:
+        der = derive.derive_all(cat, cache=True) if der is None else der
+    if idle is None:
+        import r6
+        idle = lockbox5.train_idle_table(cat, der, r6._qc_primary(cat, der))
+    if cold is None:
+        cold = lockbox5.cold_start_model(cat, der)
+    params = table_params() if params is None else params
+    sw, ir = swap_rows(mc, params), idle_rows(mc, idle)
+    profs = {c.cell_id: mission_profile_of(c.path, c.cpu_mhz, c.fan_mode, c.rig, "swap") for c in mc.itertuples()}
+    rows = []
+    for g in sorted({p["name"] for p in profs.values()}):
+        swm = LoadModel.fit(swap_training(sw[sw["profile"] != g]))
+        idm = IdleModel.fit(ir[ir["profile"] != g])
+        for c in mc[[profs[i]["name"] == g for i in mc["cell_id"]]].itertuples():
+            prof, ck = profs[c.cell_id], cpu_key_of(c.cpu_mhz)
+            p0 = float(idle[(idle["rig"] == c.rig) & (idle["cpu_key"].astype(str) == ck) & (idle["fan_mode"] == c.fan_mode)]["P_idle_W"].iloc[0])
+            ph = _kind_energy(prof, cell_phase_energy(c.path))
+            ph = ph[ph["label"].str.startswith(MISSION_LABEL) & np.isfinite(ph["truth_J"])]
+            preds = {"r6": [], "r5": []}
+            for p in ph.itertuples():
+                if p.kind == "infer":
+                    a = b = p.truth_J
+                elif p.kind == "idle":
+                    a, b = idm.predict(p0, p.duration_s, ck)[0], p0 * p.duration_s
+                else:
+                    k = (p.model, int(p.imgsz))
+                    a = swm.predict(k[0], k[1], "fp32", c.cpu_mhz, params=params[k]).E_J
+                    b = cold.predict(k[0], k[1], "fp32", c.cpu_mhz, params=params[k]).E_J
+                preds["r6"].append(a)
+                preds["r5"].append(b)
+            ph = ph.assign(r6=preds["r6"], r5=preds["r5"])
+            for scope, sel in (("swap", ph["kind"] == "swap"), ("idle", ph["kind"] == "idle"),
+                               ("swap+idle", ph["kind"].isin(["swap", "idle"])), ("mission", ph["kind"].notna())):
+                s = ph[sel]
+                if s.empty:
+                    continue
+                for mset in ("r6", "r5"):
+                    t, p_ = float(s["truth_J"].sum()), float(s[mset].sum())
+                    rows.append({"profile": g, "cell_id": c.cell_id, "cpu_mhz": int(c.cpu_mhz), "scope": scope, "model_set": mset,
+                                 "truth_J": t, "pred_J": p_, "ape": abs(p_ - t) / t, "err_pct": 100 * (p_ / t - 1),
+                                 "status": REPLAY_LABEL})
+    v = pd.DataFrame(rows)
+    out = Path(out_dir) if out_dir else R6_OUT
+    out.mkdir(parents=True, exist_ok=True)
+    v.to_csv(out / "mission_replay.csv", index=False)
+    return v
+
+
+def replay_summary(v: pd.DataFrame) -> pd.DataFrame:
+    """Per profile, scope and model set: cells, median APE, and the signed error of the summed energy (percent)."""
+    g = v.groupby(["profile", "scope", "model_set"], sort=True)
+    return pd.DataFrame({"n": g.size(), "median_ape_pct": 100 * g["ape"].median(),
+                         "total_err_pct": 100 * (g["pred_J"].sum() / g["truth_J"].sum() - 1)}).reset_index()
 
 
 # ------------------------------------------------------------------ validation by replay

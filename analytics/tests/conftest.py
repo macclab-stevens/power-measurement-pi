@@ -89,3 +89,11 @@ def lockbox_env(tmp_path_factory):
     ANALYTICS_DATA of the tests that use it is set by the tests themselves)."""
     import synth_lockbox
     return synth_lockbox.build(tmp_path_factory.mktemp("lockbox_env"))
+
+
+@pytest.fixture(autouse=True)
+def _no_r6_bundle(tmp_path_factory, monkeypatch):
+    """`cli.py mission-predict` takes the R6 bundle when reports/r6/lockbox5_frozen.json exists; the R5 tests must not see the real
+    one (tests of lockbox5 set MANIFEST themselves)."""
+    import lockbox5
+    monkeypatch.setattr(lockbox5, "MANIFEST", tmp_path_factory.mktemp("no_r6") / "lockbox5_frozen.json")

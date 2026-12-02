@@ -261,12 +261,14 @@ def cmd_mission_validate(args) -> int:
 
 def cmd_battery_ready(args) -> int:
     import lockbox4
+    import lockbox5
+    r6 = getattr(args, "round", "r5") == "r6"
     try:
-        frames = lockbox4.read_score_frames()
+        frames = (lockbox5 if r6 else lockbox4).read_score_frames()
     except FileNotFoundError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    rows = lockbox4.gates(frames)
+    rows = (lockbox5 if r6 else lockbox4).gates(frames)
     for r in rows:
         v = "documented" if r["passed"] is None else ("PASS" if r["passed"] else "FAIL")
         print(f"{r['gate']}  {v:10s} {r['criterion']}: {r['value']}")
@@ -275,14 +277,33 @@ def cmd_battery_ready(args) -> int:
     return 0
 
 
+def cmd_mission_replay(args) -> int:
+    import mission
+    try:
+        v = mission.r6_replay()
+    except FileNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(mission.REPLAY_LABEL)
+    print(mission.replay_summary(v).round(2).to_string(index=False))
+    print(f"{v['cell_id'].nunique()} cells -> {mission.R6_OUT / 'mission_replay.csv'}")
+    return 0
+
+
 def cmd_mission_predict(args) -> int:
     import json
     import lockbox4
+    import lockbox5
     import mission
     try:
         prof = json.loads(Path(args.profile).read_text())
-        b = lockbox4.load_bundle()
-        res = lockbox4.predict_mission(prof, b["ctx"], b["load_model"], b["idle"], b["offsets"], b["share"])
+        if lockbox5.MANIFEST.is_file():          # the newest frozen bundle: R6 (swap and idle-decay models), else R5
+            b = lockbox5.load_bundle()
+            res = lockbox5.predict_mission(prof, b["ctx"], b["load_model"], b["swap_model"], b["idle_model"], b["idle"],
+                                           b["offsets"], b["share"])
+        else:
+            b = lockbox4.load_bundle()
+            res = lockbox4.predict_mission(prof, b["ctx"], b["load_model"], b["idle"], b["offsets"], b["share"])
         bat = None
         if args.battery_wh is not None or args.mah is not None or args.volts is not None:
             if res["board_J"] is None:
@@ -436,6 +457,11 @@ def add_mission_args(p) -> None:
                    help="whose held-out S-LOMO AUTO predictions to replay: R4 (default) or R5 (needs the R5 Mode A runs)")
 
 
+def add_round_arg(p) -> None:
+    p.add_argument("--round", choices=["r5", "r6"], default="r5",
+                   help="whose score files to evaluate: R5 (lockbox 4 and missions, default) or R6 (lockbox 5, AUTO_R6, mission holdout 2)")
+
+
 def add_mission_predict_args(p) -> None:
     p.add_argument("profile", help="analytics-format mission profile (JSON: rig, cpu_mhz, fan_mode, phases; see mission.validate_profile)")
     p.add_argument("--battery-wh", type=float, help="battery capacity in Wh (or --mah and --volts)")
@@ -482,11 +508,15 @@ COMMANDS = {
     "mission-validate": ("replay every R4 hooks-off cell as a mission (idle, load, inference, serve) with the mission "
                          "composer and held-out predictions -> reports/r5/mission_validate{,_summary}.csv",
                          cmd_mission_validate, add_mission_args),
-    "mission-predict": ("energy of a mission profile (idle, load, infer phases) from the frozen R5 bundle: per-phase table, total "
-                        "with 90 % band, board energy and an optional battery block; run lockbox4.py freeze first",
+    "mission-predict": ("energy of a mission profile (idle, cold_start / load, swap, infer phases) from the newest frozen bundle (R6 "
+                        "if lockbox5.py froze one, else R5): per-phase table, total with 90 % band, board energy and an optional "
+                        "battery block; run lockbox5.py (or lockbox4.py) freeze first",
                         cmd_mission_predict, add_mission_predict_args),
-    "battery-ready": ("evaluate gates G0-G6 (docs/battery-ready.md) from the lockbox-4 and mission scores in reports/r5/; prints "
-                      "BATTERY_READY: true|false", cmd_battery_ready, None),
+    "mission-replay": ("leave-one-profile-out replay of the swap and idle-decay models on the spent mission cells (exploratory) "
+                       "-> reports/r6/mission_replay.csv", cmd_mission_replay, None),
+    "battery-ready": ("evaluate gates G0-G6 (docs/battery-ready.md) from the lockbox-4 and mission scores in reports/r5/ (--round r6: "
+                      "lockbox-5 and mission-2 scores in reports/r6/, AUTO_R6); prints BATTERY_READY: true|false",
+                      cmd_battery_ready, add_round_arg),
     "windows": ("build derived/windows_r2.parquet (100 ms counter windows) and derived/pmic_windows_r2.parquet "
                 "(5 s PMIC windows); print drop, guard and memory figures", cmd_windows, add_derive_args),
     "mode-l": ("Mode L ladder (leave one YOLO model out), PMIC-only check and probe mode -> "
