@@ -66,14 +66,17 @@ def test_command_quotes_and_flags():
 
 class FakeRun:
     """Scripted runner: replies by command kind; records every call."""
-    def __init__(self, busy=False, timing=None, scp=None):
+    def __init__(self, busy=False, timing=None, scp=None, busy_seq=None):
         self.calls, self.busy, self.timing, self.scp = [], busy, list(timing or []), scp
+        self.busy_seq = list(busy_seq or [])    # replies to pgrep calls, consumed first
 
     def __call__(self, cmd, timeout):
         self.calls.append(cmd)
         if cmd[0] == "scp":
             return self.scp(cmd) if self.scp else (0, "")
         if "pgrep" in cmd[-1]:
+            if self.busy_seq:
+                return self.busy_seq.pop(0)
             return (0, "123 python src/run.py") if self.busy else (1, "")
         return self.timing.pop(0) if self.timing else (0, "ok")
 
@@ -142,3 +145,42 @@ def test_retry_success_and_refused_not_retried(tmp_path):
     r = FakeRun(timing=[(3, "refused: throttled")], scp=_scp_writes(refused=True))
     _run(tmp_path / "x", [SPEC], r)
     assert sum("timing.py" in c[-1] for c in r.calls) == 1
+
+
+def test_retry_waits_for_idle_pi(tmp_path):
+    sleeps = []
+    busy = (0, "9 python src/timing.py")
+    # initial check idle; before attempt 1 idle; attempt 1 fails; the old timing.py still runs for two checks
+    r = FakeRun(timing=[(124, "timeout"), (0, "ok")], scp=_scp_writes(),
+                busy_seq=[(1, ""), (1, ""), busy, busy, (1, "")])
+    _run(tmp_path, [SPEC], r, sleeps)
+    calls = [("timing" if "timing.py" in c[-1] else "pgrep" if "pgrep" in c[-1] else c[0]) for c in r.calls]
+    assert calls.index("timing") < len(calls) - 1 and calls.count("timing") == 2
+    second = [i for i, c in enumerate(calls) if c == "timing"][1]
+    assert calls[second - 1] == "pgrep"            # the idle check came right before the retry
+    assert sleeps == [30, 30, 30]                  # retry back-off, then two busy waits
+
+
+def test_never_idle_aborts_run(tmp_path):
+    busy = (0, "9 python src/timing.py")
+    r = FakeRun(timing=[(124, "timeout")], busy_seq=[(1, ""), (1, "")] + [busy] * 100)
+    with pytest.raises(tr.PiBusy, match="never"):
+        _run(tmp_path, [SPEC], r, [])
+    assert sum("timing.py" in c[-1] for c in r.calls) == 1
+
+
+def test_is_done_requires_object(tmp_path):
+    for body in ("[]", "null", "3", '"x"', "[{\"refused\": false}]"):
+        (tmp_path / "j.json").write_text(body)
+        assert tr.is_done(tmp_path / "j.json") is False
+
+
+def test_main_exit_code_and_summary(tmp_path, monkeypatch, capsys):
+    specs = tmp_path / "s.csv"
+    tr.write_specs([SPEC], specs)
+    monkeypatch.setattr(tr, "load_keys", lambda: KEYS)
+    for rows, code in (([{"rc": 0}], 0), ([{"rc": 0}, {"rc": 3}], 4), ([{"rc": 255}], 4)):
+        monkeypatch.setattr(tr, "run_specs", lambda *a, _r=rows, **k: _r)
+        assert tr.main(["run", "--specs", str(specs), "--out-dir", str(tmp_path)]) == code
+    out = capsys.readouterr().out
+    assert "done 1, refused 1, failed 0" in out and "done 0, refused 0, failed 1" in out

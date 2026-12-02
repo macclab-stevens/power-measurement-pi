@@ -37,6 +37,8 @@ RETRY_WAIT_S = 30
 TAIL_CHARS = 600
 # `pytho[n]`: the pattern must not match the ssh command line that carries it
 BUSY_CMD = "pgrep -af 'pytho[n].*(run|timing)\\.py'"
+IDLE_WAIT_S, IDLE_MAX_S = 30, 20 * 60      # wait for a leftover timing.py (after a local timeout) to finish
+EXIT_NOT_CLEAN = 4                          # main: some spec ended refused or failed
 NO_TIMEOUT_S = 1800            # per spec on top of the heat soak: model load + warmup + frames of the slowest models
 
 
@@ -121,9 +123,10 @@ def ssh_command(spec: dict, sid: str, repo: str) -> str:
 def is_done(path: Path) -> bool:
     """Resume rule: the JSON exists, parses and was not refused."""
     try:
-        return json.loads(Path(path).read_text()).get("refused") is False
+        d = json.loads(Path(path).read_text())
     except (OSError, ValueError):
         return False
+    return isinstance(d, dict) and d.get("refused") is False
 
 
 def ssh_cmd(host: str, remote: str) -> list[str]:
@@ -138,6 +141,16 @@ def default_runner(cmd: list[str], timeout: float) -> tuple[int, str]:
     except subprocess.TimeoutExpired as e:
         return 124, f"timeout after {timeout}s: {e}"
     return p.returncode, p.stdout + p.stderr
+
+
+def wait_idle(host: str, runner, sleep) -> None:
+    """Block until no run.py/timing.py runs on the Pi. After a local timeout or an ssh drop the remote timing.py may still
+    be going, and a second one beside it would corrupt the latency being measured. Gives up after IDLE_MAX_S."""
+    for _ in range(IDLE_MAX_S // IDLE_WAIT_S + 1):
+        if runner(ssh_cmd(host, BUSY_CMD), 30)[0] == 1:
+            return
+        sleep(IDLE_WAIT_S)
+    raise PiBusy(f"Pi never became idle within {IDLE_MAX_S} s; aborting the run")
 
 
 def run_specs(specs: list[dict], out_dir, label: str, host: str = ex.PI, repo: str = DEFAULT_REPO,
@@ -159,6 +172,7 @@ def run_specs(specs: list[dict], out_dir, label: str, host: str = ex.PI, repo: s
             continue
         timeout = NO_TIMEOUT_S + float(spec["heat_soak_s"] or 0)
         for attempt in (1, 2):
+            wait_idle(host, runner, sleep)       # before every attempt: the retry must not overlap a leftover run
             t0 = time.time()
             rc, out = runner(ssh_cmd(host, ssh_command(spec, sid, repo)), timeout)
             if rc in (0, 3):
@@ -202,7 +216,10 @@ def main(argv=None) -> int:
     except PiBusy as e:
         print(e, file=sys.stderr)
         return 2
-    return 0 if all(x["rc"] in (0, 3) for x in rows) else 1
+    refused = sum(x["rc"] == 3 for x in rows)
+    failed = sum(x["rc"] not in (0, 3) for x in rows)
+    print(f"summary: done {len(rows) - refused - failed}, refused {refused}, failed {failed} (skipped specs not counted)")
+    return 0 if not (refused or failed) else EXIT_NOT_CLEAN
 
 
 if __name__ == "__main__":
