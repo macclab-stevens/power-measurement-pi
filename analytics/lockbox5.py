@@ -32,6 +32,7 @@ import json
 import pickle
 import sys
 import time
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -219,6 +220,9 @@ def predict_mission(profile: dict, ctx: lockbox4.Ctx, load_model: mission.LoadMo
     lockbox4.check_offsets(prof, offsets)
     keys = sorted({mission.phase_key(p) for p in prof["phases"] if p["kind"] in mission.MODEL_KINDS})
     pimg, feats = predict_per_image(ctx, keys, prof["cpu_mhz"], prof["rig"])
+    unused = sorted(k for k in (per_image_override or {}) if k not in pimg)
+    if unused:      # e.g. a calibrated fp32 entry for a phase that runs fp16: its key is (model, imgsz, quant)
+        warnings.warn(f"per_image_override keys not used by this profile (phase keys: {sorted(pimg)}): {unused}", stacklevel=2)
     pimg = {**pimg, **{k: v for k, v in (per_image_override or {}).items() if k in pimg}}   # R7 calibrated entries replace blind ones
     params = {lockbox4.row_key(r): (float(r.params), float(r.weight_bytes)) for r in feats.itertuples()}
 

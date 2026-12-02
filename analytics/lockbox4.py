@@ -137,7 +137,9 @@ def build_rows(configs, table=None, dirs=(), rig: str = "nov2026", precision: di
     """(Mode A feature rows of `configs` [(model, imgsz, cpu_mhz)], {(model, imgsz): static CSV sha256 or None}).
     `precision` {(model, imgsz): fp32 | int8 | fp16} (R7; default fp32 for every key, FIXED unchanged) sets the row's
     precision and quant, and, off fp32, its weight_bytes (`static.weight_bytes`: the static features are the fp32 graph's,
-    4 x params). Threads, batch and hooks stay FIXED."""
+    4 x params). A bare `int8` means int8-static (every Conv2d and Linear); int8-dynamic is reachable only through the
+    `tables.mode_a_table(precision_bytes=True)` path (rows whose `quant` says so). n_quantized_modules is the count
+    `static.n_quantized_modules` derives from the fp32 layer data (0 for fp32 and fp16). Threads, batch and hooks stay FIXED."""
     rows, shas = [], {}
     precision = precision or {}
     for model, imgsz, mhz in configs:
@@ -149,7 +151,7 @@ def build_rows(configs, table=None, dirs=(), rig: str = "nov2026", precision: di
         if prec != "fp32":
             feat = {**feat, "weight_bytes": static.weight_bytes(feat["params"], prec, static.quantized_mac_share(feat, quant))}
         rows.append({"base_model": model, "variant": model, "imgsz": int(imgsz), "cpu_mhz": int(mhz), "quant": quant,
-                     "n_quantized_modules": 0 if prec == "fp32" else 1, "rig": rig, **FIXED, **feat, "precision": prec})
+                     "n_quantized_modules": static.n_quantized_modules(feat, quant), "rig": rig, **FIXED, **feat, "precision": prec})
     st = static.add_flops(pd.DataFrame(rows).set_index(["base_model", "imgsz"])).reset_index()
     t = tables.add_derived_columns(st)
     t.insert(0, "config_key", [tables.config_key(r) for _, r in t.iterrows()])

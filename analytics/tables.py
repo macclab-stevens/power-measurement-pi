@@ -72,11 +72,13 @@ def add_derived_columns(t: pd.DataFrame, precision_bytes: bool = False) -> pd.Da
 
 
 def mode_a_table(cat: pd.DataFrame, der: pd.DataFrame, qc: pd.DataFrame, st: pd.DataFrame,
-                 holdouts: tuple | None = None) -> pd.DataFrame:
+                 holdouts: tuple | None = None, precision_bytes: bool = False) -> pd.DataFrame:
     """One row per configuration over Mode A eligible, QC-primary cells (mode `forward`, primary
     slip-excluded values; cells with no finite energy are dropped). Raises ValueError naming a
     configuration whose (base_model, imgsz) has no static features in `st`. `holdouts` (R4) replaces
-    data.HOLDOUT_SOURCES as the sources left out; the caller then sets `mode_a_eligible` itself."""
+    data.HOLDOUT_SOURCES as the sources left out; the caller then sets `mode_a_eligible` itself. `precision_bytes` (R7,
+    default off so R6 tables reproduce) converts weight_bytes per precision (`add_derived_columns`); a fit with
+    M4Physics mem_terms needs it."""
     ok = qc.loc[qc["primary"].astype(bool), "cell_id"]
     c = data.training_cells(cat) if holdouts is None else cat[~cat["source"].isin(holdouts)]
     c = c[c["mode_a_eligible"].astype(bool) & c["cell_id"].isin(ok)]
@@ -111,7 +113,7 @@ def mode_a_table(cat: pd.DataFrame, der: pd.DataFrame, qc: pd.DataFrame, st: pd.
     t = pd.DataFrame(rows)
     if t.empty:
         return t
-    t = add_derived_columns(t)
+    t = add_derived_columns(t, precision_bytes=precision_bytes)
     return t.reset_index(drop=True)
 
 

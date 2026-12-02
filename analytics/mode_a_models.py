@@ -365,9 +365,22 @@ class M4Physics:
         if target in ("mean_P_W", "energy_mJ"):
             pw = params.get("power", {}) if target == "energy_mJ" else params
             self.mem_terms_ = bool(pw.get("mem_terms", params.get("mem_terms", False)))   # R7: opt-in power terms
+            if self.mem_terms_:
+                self._check_converted(train)
             self._fit_power(train, float(pw.get("alpha", 1.0)))
         self._fitted = True
         return self
+
+    @staticmethod
+    def _check_converted(train):
+        """mem_terms read log_weight_bytes, which static.py sets to 4 x params for every row: refuse a table where a
+        non-fp32 row still has that value (it would train on fp32 bytes and predict on converted ones)."""
+        if "params" not in train.columns or "precision" not in train.columns:
+            return
+        bad = (train["precision"] != "fp32") & np.isclose(train["weight_bytes"].to_numpy(float), 4 * train["params"].to_numpy(float))
+        if bad.any():
+            raise ValueError(f"M4Physics mem_terms: {int(bad.sum())} non-fp32 training row(s) have weight_bytes == 4 x params "
+                             "(table not converted); build the table with tables.mode_a_table(..., precision_bytes=True)")
 
     def _fit_latency(self, train, beta):
         y = train["latency_ms"].to_numpy(float)

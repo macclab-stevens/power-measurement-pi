@@ -93,6 +93,21 @@ def quantized_mac_share(feat, quant: str) -> float:
     return lin if q == "int8-dynamic" else conv + lin
 
 
+def n_quantized_modules(feat, quant: str) -> int:
+    """Modules the variant quantizes, from the fp32 graph's unique-layer counts `n_conv` / `n_linear`: int8-static (and a
+    bare `int8`) every Conv2d + Linear, int8-dynamic the Linear layers; fp32 and fp16 0. APPROXIMATES the Pi's
+    `count_quantized_modules`, which counts converted quantized modules (fused conv-bn-relu blocks count once, so the Pi's
+    count can be lower). A missing count column raises (no placeholder)."""
+    q = str(quant)
+    if not q.startswith("int8"):
+        return 0
+    cols = ("n_linear",) if q == "int8-dynamic" else ("n_conv", "n_linear")
+    miss = [c for c in cols if c not in feat or not math.isfinite(float(feat[c]))]
+    if miss:
+        raise ValueError(f"cannot count the modules {q} quantizes: the fp32 layer data has no {miss}")
+    return int(sum(float(feat[c]) for c in cols))
+
+
 def weight_bytes(params: float, precision: str, quant_share: float = 1.0) -> float:
     """Weight bytes of `params` parameters at `precision`: params x bytes per parameter (fp32 4, fp16 2); for int8
     params x (share x 1 + (1 - share) x 4), `quant_share` the MAC fraction in quantized modules (the rest stays fp32)."""

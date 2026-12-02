@@ -78,6 +78,8 @@ def test_mem_terms_flag_is_stored_and_changes_the_fit():
 
 
 def test_old_pickle_without_the_attribute_predicts_as_before():
+    """Simulates an old pickle by deleting `mem_terms_` from a fitted model. The real guarantee is test_lockbox5 on the
+    frozen R6 bundle (pickles written before the attribute existed) and the Q1 mission-predict reproduction."""
     df = _frame()
     m = mm.M4Physics().fit(df, "energy_mJ", {})
     want = m.predict(df)
@@ -160,3 +162,63 @@ def test_predict_mission_carries_quant_and_flags_fp16():
     assert res["complete"]
     l16, l32 = res["phases"][0]["E_J"], res["phases"][2]["E_J"]
     assert l16 < l32                                    # half the weight bytes: the load model's weight-bytes term
+
+
+# ------------------------------------------------------------------ fix round 1
+
+def test_build_rows_n_quantized_modules_per_precision():
+    cfg = [("mnasnet10", 224, 2400)]
+    key = {("mnasnet10", 224): None}
+    f, _ = lockbox4.build_rows(cfg, None, ("v5_static",))
+    n_conv, n_lin = int(f["n_conv"].iloc[0]), int(f["n_linear"].iloc[0])
+    assert n_conv > 0 and n_lin > 0
+    got = {}
+    for prec in ("fp32", "fp16", "int8"):
+        r, _ = lockbox4.build_rows(cfg, None, ("v5_static",), precision={("mnasnet10", 224): prec})
+        got[prec] = int(r["n_quantized_modules"].iloc[0])
+    assert got == {"fp32": 0, "fp16": 0, "int8": n_conv + n_lin}
+    feat = {"n_conv": 7, "n_linear": 3}
+    assert static.n_quantized_modules(feat, "int8-static") == 10 and static.n_quantized_modules(feat, "int8-dynamic") == 3
+    assert static.n_quantized_modules(feat, "fp16") == 0
+    assert key
+    with pytest.raises(ValueError, match="n_conv"):
+        static.n_quantized_modules({"n_linear": 3}, "int8-static")
+
+
+def test_mem_terms_fit_refuses_an_unconverted_table():
+    df = _frame()
+    df["params"] = np.exp(df["log_params"])
+    df["weight_bytes"] = 4 * df["params"]
+    df["log_weight_bytes"] = np.log(df["weight_bytes"])
+    with pytest.raises(ValueError, match="precision_bytes"):
+        mm.M4Physics().fit(df, "mean_P_W", {"mem_terms": True})
+    mm.M4Physics().fit(df, "mean_P_W", {})                                  # without the flag: unchanged
+    fp32 = df[df["precision"] == "fp32"]
+    assert mm.M4Physics().fit(fp32, "mean_P_W", {"mem_terms": True}).mem_terms_ is True
+    conv = df.copy()
+    conv.loc[conv["precision"] == "int8", "weight_bytes"] = conv["params"] * 1.5
+    conv["log_weight_bytes"] = np.log(conv["weight_bytes"])
+    assert mm.M4Physics().fit(conv, "mean_P_W", {"mem_terms": True}).mem_terms_ is True
+
+
+def test_mode_a_table_threads_precision_bytes():
+    import test_tables as tt
+    cat = [tt._cat_row("a", precision="int8", quant="int8-static", n_quantized_modules=50)]
+    args = (pd.DataFrame(cat), pd.DataFrame([tt._der("a", 100.0, 50.0)]), pd.DataFrame([tt._qc("a")]), tt._st())
+    old = tables.mode_a_table(*args)
+    new = tables.mode_a_table(*args, precision_bytes=True)
+    assert old["weight_bytes"].iloc[0] == 8e6                                    # default: R6 tables reproduce
+    share = 2 / 6                                                                # conv + linear of FEATS' 1/6 each
+    assert new["weight_bytes"].iloc[0] == pytest.approx(2e6 * (share + 4 * (1 - share)))
+    assert new["log_weight_bytes"].iloc[0] == pytest.approx(np.log(new["weight_bytes"].iloc[0]))
+
+
+def test_override_for_an_unknown_key_warns():
+    import lockbox5
+    prof = {"name": "T", "rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [
+        {"kind": "swap", "model": "shufv2x05", "imgsz": 224, "quant": "fp16"},
+        {"kind": "infer", "model": "shufv2x05", "imgsz": 224, "n_images": 2, "quant": "fp16"}]}
+    stale = {("shufv2x05", 224): t4_pi(1.0)}                         # fp32 key: the phase is fp16
+    with pytest.warns(UserWarning, match=r"shufv2x05"):
+        lockbox5.predict_mission(prof, t4._ctx(), t4._load_model(), t4._load_model(), None, t4.IDLE,
+                                 per_image_override=stale)
