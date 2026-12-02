@@ -142,6 +142,9 @@ FAMILY_DESC = {
     "v5": "v5 training additions (R5), hooks off, paranoid=1: shufflenet_v2_x0_5 and regnet_x_400mf at 1500 / 2400 MHz, mnasnet1_0 at 2000 MHz, shufflenet_v2_x1_0 and vit_b_32 at 1500 / 2400 MHz, 2 repeats each",
     "lockbox4": "fourth holdout (R5), hooks off, paranoid=1: shufflenet_v2_x1_5 2000, regnet_y_800mf 1500, vit_l_32 2400 (families seen in training) and densenet121 2400, googlenet 2000, squeezenet1_1 1500 MHz (families absent from training), 3 repeats each, measured after the R5 predictions were frozen",
     "mission": "mission holdout (R5), hooks off, 2400 MHz: scripted profiles P1 (duty-cycled yolo11n), P2 (mobilenet_v3_small serving with 0.5 s gaps), P3 (resnet50 then efficientnet_b0) from host/missions/, run with run.py --mission between the usual baselines, 3 repeats each, measured after the R5 predictions were frozen",
+    "v6": "v6 training missions (R6), hooks off: host/missions/T1.json (twelve in-process model swaps, each followed by 10 images and 15 s idle, then 120 s idle) at 1500 / 2000 / 2400 MHz, 2 repeats each; training data of the swap-load and idle-decay models",
+    "lockbox5": "fifth holdout (R6), hooks off: yolov8l 640 px 2000, mnasnet0_5 2400, squeezenet1_0 2000, resnext50_32x4d 1500, efficientnet_v2_s 2400, swin_v2_t 2000 MHz, 3 repeats each, measured after the R6 predictions were frozen",
+    "mission2": "mission holdout 2 (R6), hooks off: profiles Q1 (two YOLO detectors duty-cycled, 2400 MHz), Q2 (two classifiers serving with 1.0 / 0.3 s gaps, 2400 MHz), Q3 (bursts separated by a 180 s idle, 2000 MHz) from host/missions/, 3 repeats each, measured after the R6 predictions were frozen",
 }
 
 COVERAGE_DIMENSIONS = ("family", "dataset_version", "model", "imgsz", "batch", "threads", "variant",

@@ -1,0 +1,31 @@
+{
+ "name": "Q2",
+ "phases": [
+  {
+   "kind": "load",
+   "model": "torchvision:mobilenet_v3_small",
+   "imgsz": 224
+  },
+  {
+   "kind": "infer",
+   "model": "torchvision:mobilenet_v3_small",
+   "n_images": 100,
+   "gap_s": 1.0
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:resnet18",
+   "imgsz": 224
+  },
+  {
+   "kind": "infer",
+   "model": "torchvision:resnet18",
+   "n_images": 100,
+   "gap_s": 0.3
+  },
+  {
+   "kind": "idle",
+   "duration_s": 60
+  }
+ ]
+}

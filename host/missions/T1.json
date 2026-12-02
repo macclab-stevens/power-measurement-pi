@@ -1,0 +1,193 @@
+{
+ "name": "T1",
+ "phases": [
+  {
+   "kind": "idle",
+   "duration_s": 10
+  },
+  {
+   "kind": "load",
+   "model": "yolov8n.pt",
+   "imgsz": 640
+  },
+  {
+   "kind": "infer",
+   "model": "yolov8n.pt",
+   "n_images": 10,
+   "gap_s": 0.0
+  },
+  {
+   "kind": "idle",
+   "duration_s": 15
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:mobilenet_v3_small",
+   "imgsz": 224
+  },
+  {
+   "kind": "infer",
+   "model": "torchvision:mobilenet_v3_small",
+   "n_images": 10,
+   "gap_s": 0.0
+  },
+  {
+   "kind": "idle",
+   "duration_s": 15
+  },
+  {
+   "kind": "load",
+   "model": "yolo11s.pt",
+   "imgsz": 640
+  },
+  {
+   "kind": "infer",
+   "model": "yolo11s.pt",
+   "n_images": 10,
+   "gap_s": 0.0
+  },
+  {
+   "kind": "idle",
+   "duration_s": 15
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:efficientnet_b0",
+   "imgsz": 224
+  },
+  {
+   "kind": "infer",
+   "model": "torchvision:efficientnet_b0",
+   "n_images": 10,
+   "gap_s": 0.0
+  },
+  {
+   "kind": "idle",
+   "duration_s": 15
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:resnet18",
+   "imgsz": 224
+  },
+  {
+   "kind": "infer",
+   "model": "torchvision:resnet18",
+   "n_images": 10,
+   "gap_s": 0.0
+  },
+  {
+   "kind": "idle",
+   "duration_s": 15
+  },
+  {
+   "kind": "load",
+   "model": "yolov8m.pt",
+   "imgsz": 640
+  },
+  {
+   "kind": "infer",
+   "model": "yolov8m.pt",
+   "n_images": 10,
+   "gap_s": 0.0
+  },
+  {
+   "kind": "idle",
+   "duration_s": 15
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:shufflenet_v2_x1_0",
+   "imgsz": 224
+  },
+  {
+   "kind": "infer",
+   "model": "torchvision:shufflenet_v2_x1_0",
+   "n_images": 10,
+   "gap_s": 0.0
+  },
+  {
+   "kind": "idle",
+   "duration_s": 15
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:resnet50",
+   "imgsz": 224
+  },
+  {
+   "kind": "infer",
+   "model": "torchvision:resnet50",
+   "n_images": 10,
+   "gap_s": 0.0
+  },
+  {
+   "kind": "idle",
+   "duration_s": 15
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:regnet_x_400mf",
+   "imgsz": 224
+  },
+  {
+   "kind": "infer",
+   "model": "torchvision:regnet_x_400mf",
+   "n_images": 10,
+   "gap_s": 0.0
+  },
+  {
+   "kind": "idle",
+   "duration_s": 15
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:convnext_tiny",
+   "imgsz": 224
+  },
+  {
+   "kind": "infer",
+   "model": "torchvision:convnext_tiny",
+   "n_images": 10,
+   "gap_s": 0.0
+  },
+  {
+   "kind": "idle",
+   "duration_s": 15
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:vit_b_16",
+   "imgsz": 224
+  },
+  {
+   "kind": "infer",
+   "model": "torchvision:vit_b_16",
+   "n_images": 10,
+   "gap_s": 0.0
+  },
+  {
+   "kind": "idle",
+   "duration_s": 15
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:swin_t",
+   "imgsz": 224
+  },
+  {
+   "kind": "infer",
+   "model": "torchvision:swin_t",
+   "n_images": 10,
+   "gap_s": 0.0
+  },
+  {
+   "kind": "idle",
+   "duration_s": 15
+  },
+  {
+   "kind": "idle",
+   "duration_s": 120
+  }
+ ]
+}

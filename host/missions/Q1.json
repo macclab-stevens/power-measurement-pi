@@ -1,0 +1,55 @@
+{
+ "name": "Q1",
+ "phases": [
+  {
+   "kind": "idle",
+   "duration_s": 30
+  },
+  {
+   "kind": "load",
+   "model": "yolov8n.pt",
+   "imgsz": 640
+  },
+  {
+   "kind": "repeat",
+   "times": 5,
+   "phases": [
+    {
+     "kind": "infer",
+     "model": "yolov8n.pt",
+     "n_images": 30,
+     "gap_s": 0.0
+    },
+    {
+     "kind": "idle",
+     "duration_s": 20
+    }
+   ]
+  },
+  {
+   "kind": "load",
+   "model": "yolo11s.pt",
+   "imgsz": 640
+  },
+  {
+   "kind": "repeat",
+   "times": 5,
+   "phases": [
+    {
+     "kind": "infer",
+     "model": "yolo11s.pt",
+     "n_images": 10,
+     "gap_s": 0.0
+    },
+    {
+     "kind": "idle",
+     "duration_s": 20
+    }
+   ]
+  },
+  {
+   "kind": "idle",
+   "duration_s": 120
+  }
+ ]
+}
