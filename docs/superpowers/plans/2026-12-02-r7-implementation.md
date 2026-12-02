@@ -222,6 +222,42 @@ batch.
 - check: fixture timing files and a small table give the ratios, spreads and clock transfer computed by hand;
 - replay: a small fixture CSV gives hand-computed APEs.
 
+### Task 4b: affine timing calibration and a measured clock-transfer band (follow-up from the Phase 1 lab data)
+
+**Evidence** (88 R6 configurations re-timed on 2026-12-02, `r6retime_d1`). Timing mean ÷ table latency has median
+0.983. A scale-only calibration leaves a residual, under leave-one-model-out (LOMO), of median 0.95 %, p90 2.5 % and
+max 4.7 %, and small models fall short by ~1 ms per frame. An affine calibration t = s × t_timing + a (s 1.0131,
+a 0.92 ms) gives a LOMO residual of median 0.56 %, p90 1.56 % and max 4.8 % (swin_t at 1500 and 2000). Clock transfer
+from 2400 with the bundle's latency ratio gives |error| median 2.0 %, p90 6.0 % and max 10.4 % (yolov8m 640 at 1500).
+
+**Files.** Modify `analytics/calibrated_check.py`, `analytics/calibrated.py` and their tests.
+
+**Requirements.**
+- **`calibrated-check`:**
+  - fit `scale` and `offset_ms` by relative least squares, minimising Σ((s·t_i + a)/y_i − 1)²;
+  - set `rel` = p90 of the absolute **leave-one-model-out** residual (refit without the held-out model's configurations);
+  - set `transfer_rel` = p90 of |transfer error| over the clock-transfer predictions, or null when there are fewer
+    than 10;
+  - add `"method": "affine-lomo"`;
+  - when a second session directory is given, `rel` = max(LOMO p90, cross-session p90), as before;
+  - extend `validate_calibration`: offset_ms finite and |offset_ms| < 50, transfer_rel null or in [0, 1);
+  - print the LOMO residual summary and the transfer summary.
+- **`calibrated.py`:**
+  - t_ms = scale × timing mean + offset_ms (offset_ms defaults to 0 when the file lacks it), applied at the timed clock
+    before any clock transfer;
+  - a clock-transferred entry uses q_t = log(1 + transfer_rel) when the file has it (else log(1 + rel)), and its flag
+    text adds ` (band from the measured transfer spread)`.
+- **`docs/battery-ready.md`:** an "R7 calibrated tier" subsection. Time the model at the mission clock. A
+  clock-transferred quote has a wider band. Give the measured numbers above.
+
+**Tests:**
+- the affine fit recovers known s and a on synthetic data;
+- the LOMO residual excludes the held-out model from its fit;
+- transfer_rel is computed, and is null below 10;
+- validation of the new fields;
+- calibrated.py applies the offset, and uses transfer_rel for transferred entries;
+- an old-format file (no offset_ms, no transfer_rel) behaves as before.
+
 ### Task 5: battery outputs, peaks in the quote, margin and efficiency sensitivity (Phase 6)
 
 **Files.**
