@@ -679,6 +679,13 @@ the `ref` family exists to measure how much that changes the same workloads. A f
 (2026-11-20) drew 9.29 W in `forward` and 5.01 W at baseline, against 9.61 W and 5.15 W for the
 matching v1 cell; see [docs/dataset-v2.md](docs/dataset-v2.md#7-phase-1-and-phase-2).
 
+**Prediction results** live in `analytics/reports/`. Latest, R5 (2026-12-01,
+[analytics/reports/r5/README.md](analytics/reports/r5/README.md)):
+- **Per-image energy.** Never-measured models (lockbox 4, scored once) come within 5.4 % median.
+- **Missions.** Scripted missions (idle, model load, inference bursts, serving) come within 4.2 % median.
+- **Battery planning.** It is not battery-ready yet ([docs/battery-ready.md](docs/battery-ready.md)): the composer
+  overcharges in-process model swaps, and the band covered 6 of 9 missions.
+
 ---
 
 ## 8. Power safety: turning the Pi on and off, rewiring
