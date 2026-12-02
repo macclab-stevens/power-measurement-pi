@@ -1,0 +1,20 @@
+{
+  "energy_per_frame_mJ": 1886.0498046875,
+  "dyn_energy_per_frame_mJ": 708.7043672727563,
+  "latency_ms_per_frame": 303.25695966645804,
+  "energy_per_image_mJ": 1886.0498046875,
+  "n_frames": 48,
+  "batch": 1,
+  "baseline_mean_P_W": 3.882336378097534,
+  "by_mode": {
+    "forward": {
+      "n_frames": 48,
+      "energy_per_frame_mJ": 1886.0498046875,
+      "dyn_energy_per_frame_mJ": 708.7043672727563,
+      "latency_ms_per_frame": 303.25695966645804
+    }
+  },
+  "variant": "torchvision:vit_b_32",
+  "holdout": null,
+  "map_reference": null
+}
