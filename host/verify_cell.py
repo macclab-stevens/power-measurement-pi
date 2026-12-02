@@ -9,6 +9,10 @@ primary's step checks (the `step` column is the primary workload's) and add one 
 it completed iterations and left a step column; each non-primary tag's steps are present and
 cover its active window; and the primary was inside a step during >= 50 % of every other tag's window (the workloads really overlapped).
 
+Mission cells (run_meta["mission"], run.py --mission) have no measured mode: the mode-frame and mode-step checks are
+skipped (reported under `skipped_checks`), every mission item label must have samples (idle items under 0.05 s excepted),
+infer items must show forward steps, and derived.json gets `mission_phases` (E_J, dur_s per label) and `mission_E_J`.
+
 v2 cells (dataset_version 2) add: fan mode, DVFS clock range (governor ondemand), perf counter
 coverage, thermal limits and a mAP-reference warning. Every cell also gets derived.json
 (energy and latency per frame, measured iterations only).
@@ -60,7 +64,29 @@ def read_trace(path) -> pd.DataFrame:
     return pd.read_parquet(path, columns=cols, read_dictionary=strings)
 
 
+MISSION_MIN_IDLE_S = 0.05      # a shorter idle phase can fall between two samples
+
+
+def mission_labels(meta: dict, kinds=None, all_phases: bool = False) -> list[str]:
+    """Phase labels of a mission cell's items (of `kinds` if given). Idle items shorter than 0.05 s are left out
+    unless all_phases (they may hold no sample)."""
+    out = []
+    for ph in (meta.get("mission") or {}).get("phases") or []:
+        if kinds is not None and ph.get("kind") not in kinds:
+            continue
+        if ph.get("kind") == "idle" and not all_phases and float(ph.get("duration_s") or 0.0) < MISSION_MIN_IDLE_S:
+            continue
+        out.append(ph["label"])
+    return out
+
+
 def expected_phases(meta: dict) -> list[str]:
+    if meta.get("mission"):
+        ph = ["load_weights", *[f"first:{m}" for m in meta.get("lifecycle_modes") or []], "sync:start",
+              "baseline_A", "baseline_B", "sync:end"]
+        if meta.get("warmup_passes"):
+            ph.append("warmup")
+        return ph + mission_labels(meta)
     modes = list(meta.get("modes") or [])
     ph = ["load_weights", *[f"first:{m}" for m in modes], "sync:start", "baseline_A",
           *modes, "baseline_B", "sync:end"]
@@ -141,7 +167,33 @@ def derived_metrics(pe: pd.DataFrame, meta: dict, baseline_P_W: float) -> dict:
             "map_reference": meta.get("map_reference")}
     if meta.get("concurrent"):
         out["concurrent"] = _concurrent_summary(meta["concurrent"])
+    if meta.get("mission"):
+        out.update(_mission_summary(pe, meta))
     return out
+
+
+def _mission_summary(pe: pd.DataFrame, meta: dict) -> dict:
+    """Energy and duration of every mission label (all items, also a short idle), and their energy sum."""
+    by = pe.groupby("phase", observed=True)[["E_mJ", "dur_ms"]].sum()
+    phases = {k: {"E_J": float(by.loc[k, "E_mJ"]) / 1000.0, "dur_s": float(by.loc[k, "dur_ms"]) / 1000.0}
+              for k in mission_labels(meta, all_phases=True) if k in by.index}
+    return {"mission_phases": phases, "mission_E_J": sum(v["E_J"] for v in phases.values())}
+
+
+def _mission_step_check(df: pd.DataFrame, meta: dict) -> tuple[list, list, float]:
+    """Mission cells have no measured mode, so the per-mode step checks do not apply (see verify()). Instead every
+    infer item must show `forward` steps. Returns (errors, warnings, step coverage inside the infer items)."""
+    labels = mission_labels(meta, kinds=("infer",))
+    rows = df.loc[df["phase"].isin(labels).to_numpy(), ["phase", "step"]]
+    errs, warns = [], []
+    for k in labels:
+        seen = set(rows.loc[rows["phase"] == k, "step"].unique())
+        if "forward" not in seen:
+            errs.append(f"no forward step samples in {k}")
+    cov = float((rows["step"] != "").mean()) if len(rows) else 0.0
+    if labels and cov < STEP_COVERAGE_WARN:
+        warns.append(f"step coverage in infer phases {cov:.2f} < {STEP_COVERAGE_WARN}")
+    return errs, warns, cov
 
 
 def _active_window(col: pd.Series) -> tuple[int, int]:
@@ -304,18 +356,31 @@ def verify(run_dir, cpu_mhz: int | None = None, write: bool = True) -> dict:
         errors.append("no bench:* phase although benches were not skipped")
 
     modes = list(meta.get("modes") or [])
-    # the mode subset: a boolean mask and only the columns its checks read (no whole-frame copy)
+    mission = bool(meta.get("mission"))
+    # the mode subset (a mission cell: its items): a boolean mask and only the columns its checks read (no
+    # whole-frame copy)
+    active = mission_labels(meta, all_phases=True) if mission else modes
     in_cols = [c for c in df.columns if c not in ("t_s", "phase", "iter", "ctx_read")]
-    in_modes = df.loc[df["phase"].isin(modes).to_numpy(), in_cols]
-    seen_steps = set(in_modes["step"].unique())
-    miss_steps = [s for s in expected_steps(meta) if s not in seen_steps]
-    if miss_steps:
-        errors.append(f"steps without samples in mode phases: {miss_steps}")
-    cov = float((in_modes["step"] != "").mean()) if len(in_modes) else 0.0
-    if cov < STEP_COVERAGE_FAIL:
-        errors.append(f"step coverage in mode phases {cov:.2f} < {STEP_COVERAGE_FAIL}")
-    elif cov < STEP_COVERAGE_WARN:
-        warnings.append(f"step coverage in mode phases {cov:.2f} < {STEP_COVERAGE_WARN}")
+    in_modes = df.loc[df["phase"].isin(active).to_numpy(), in_cols]
+    if mission:
+        # no measured mode: the per-mode step list and coverage threshold do not apply (idle and load items have no
+        # steps by design); the infer items must show forward steps. The clock and counter checks below run on the
+        # mission items.
+        m_err, m_warn, cov = _mission_step_check(df, meta)
+        errors.extend(m_err)
+        warnings.extend(m_warn)
+        res["skipped_checks"] = {"mode_steps": "mission cell: no measured mode",
+                                 "mode_frames": "mission cell: scored per phase (derived.mission_phases)"}
+    else:
+        seen_steps = set(in_modes["step"].unique())
+        miss_steps = [s for s in expected_steps(meta) if s not in seen_steps]
+        if miss_steps:
+            errors.append(f"steps without samples in mode phases: {miss_steps}")
+        cov = float((in_modes["step"] != "").mean()) if len(in_modes) else 0.0
+        if cov < STEP_COVERAGE_FAIL:
+            errors.append(f"step coverage in mode phases {cov:.2f} < {STEP_COVERAGE_FAIL}")
+        elif cov < STEP_COVERAGE_WARN:
+            warnings.append(f"step coverage in mode phases {cov:.2f} < {STEP_COVERAGE_WARN}")
 
     if meta.get("concurrent"):
         c_err, c_warn, res["concurrent"] = concurrent_checks(in_modes, meta["concurrent"])

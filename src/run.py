@@ -36,6 +36,7 @@ import torch
 import torch.profiler as profiler
 
 import coload
+import mission_profile
 import perfcounters
 import pinning
 import yolo_variants
@@ -85,7 +86,7 @@ def _op_rows(prof, mode: str) -> list[dict]:
 V2_FLAG_DEFAULTS = {
     "governor": "pinned", "serve_fps": None, "soak_minutes": None,
     "frames_source": "repeat", "input_image": None,
-    "quant": "fp32", "prune": None, "concurrent": None,
+    "quant": "fp32", "prune": None, "concurrent": None, "mission": None,
 }
 V2_FAN_MODES = ("auto", "off")
 
@@ -315,6 +316,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--soak-minutes", type=float, default=None,
                     help="image task: loop the measured forward mode for M minutes instead of "
                          "--frames (forces --no-bench)")
+    ap.add_argument("--mission", default=None, metavar="PATH",
+                    help="image task, --sampler monsoon, --layer-hooks off: after the usual lifecycle and baseline_A, "
+                         "run the scripted mission profile (src/mission_profile.py) instead of the measured loop and the "
+                         "serve block (--frames, --serve and the benches are ignored)")
     ap.add_argument("--check-image", default=None,
                     help="detection oracle: require object conf>=--conf on this image file")
     ap.add_argument("--input-image", default=None,
@@ -421,6 +426,19 @@ def parse_args(argv=None):
             ap.error("--concurrent cannot be combined with --live-camera")
         if args.prune or args.quant != "fp32":
             ap.error("--concurrent cannot be combined with --quant / --prune")
+    if args.mission is not None:
+        if args.sampler != "monsoon":
+            ap.error("--mission needs --sampler monsoon")
+        if args.layer_hooks != "off":
+            ap.error("--mission needs --layer-hooks off")
+        if args.task != "image":
+            ap.error("--mission is only supported with --task image")
+        if args.concurrent is not None or args.soak_minutes is not None:
+            ap.error("--mission cannot be combined with --concurrent / --soak-minutes")
+        try:
+            args.mission_profile = mission_profile.load_profile(args.mission)
+        except (OSError, ValueError) as e:
+            ap.error(f"--mission {args.mission}: {e}")
     return args
 
 
@@ -437,6 +455,10 @@ def main():
     soak = args.soak_minutes is not None
     if soak:
         args.no_bench = True   # benches would make a soak cell unbounded
+    mission_on = args.mission is not None
+    if mission_on:
+        args.no_bench = True   # a mission cell has no per-op benches and no measured loop
+        args.serve = 0
     bench_forced_off = None
     if args.quant != "fp32":
         args.no_bench = True   # isolation benches deep-copy leaves and synthesize fp32 inputs
@@ -465,6 +487,8 @@ def main():
         logger.info(f"--soak-minutes {args.soak_minutes}: per-op benches forced off")
     if bench_forced_off:
         logger.info(f"--quant {args.quant}: per-op benches forced off")
+    if mission_on:
+        logger.info(f"--mission {args.mission}: --frames, --serve and the per-op benches are ignored")
 
     try:
         pin_status = pinning.apply_mode(args.cpu_mhz, fan_mode, args.governor)
@@ -608,7 +632,17 @@ def main():
         op_rows = []
         frames_done: dict[str, int] = {}
         lat_ms: list[float] = []
-        for mode in modes:
+        mission_records = None
+        held = {}
+        if mission_on:
+            # the mission owns the tasks from here on: a load phase must be able to free the model it replaces
+            held = {args.model: task}
+            task = prof.model = None
+            mission_records = mission_profile.run_mission(
+                mission_profile.expand(args.mission_profile), args, sampler,
+                lambda m, a: make_task("image", m, a), held, _check_thermal, phase, logger, prof=prof)
+            task = list(held.values())[-1]
+        for mode in ([] if mission_on else modes):
             logger.info(f"== mode: {mode} ==")
             prof.set_mode(mode)
             phase["name"] = "soak" if soak else mode
@@ -878,6 +912,10 @@ def main():
                            + (" | monsoon: 5 V input power @5 kHz, events on lab PTP wall clock, "
                               "aligned offline by sync pulses (host/align.py)" if monsoon else ""),
         }
+        if mission_on:
+            meta.update({"mission": {"name": args.mission_profile.get("name"), "profile": args.mission_profile,
+                                     "phases": mission_records},
+                         "modes": [], "lifecycle_modes": modes, "serve_requests": 0, "frames_done": {}})
         with open(os.path.join(outdir, "run_meta.json"), "w") as f:
             json.dump(meta, f, indent=2)
 
@@ -905,7 +943,7 @@ def main():
                         errors.append(f"{dom} {r['config_id']}: P_delta_W={r['P_delta_W']}")
                     if r["samples_used"] < MIN_SAMPLES:
                         errors.append(f"{dom} {r['config_id']}: samples={r['samples_used']}<{MIN_SAMPLES}")
-        if not op_rows:
+        if not op_rows and not mission_on:
             errors.append("op_table empty")
         min_hz = MONSOON_MIN_HZ if monsoon else PMIC_MIN_HZ
         if achieved_hz < min_hz:
@@ -945,11 +983,12 @@ def main():
                 errors.append(f"concurrent worker {worker.tag} completed no iterations")
             if worker_task is not None and not worker_task.oracle():
                 errors.append(f"task oracle failed for the concurrent model {args.concurrent}")
-        if not task.oracle():
-            extra = getattr(task, "_checked", None)
-            oracle_note = f" (best_conf={extra:.3f})" if extra is not None else ""
-            errors.append(f"task oracle failed: model output invalid / no object"
-                          f"{oracle_note}")
+        for t in (held.values() if mission_on else [task]):   # a mission checks every model it still holds
+            if not t.oracle():
+                extra = getattr(t, "_checked", None)
+                oracle_note = f" (best_conf={extra:.3f})" if extra is not None else ""
+                errors.append(f"task oracle failed: model output invalid / no object"
+                              f"{oracle_note}")
 
         logger.info(f"[summary] task={args.task} model={args.model} modes={modes} "
                     f"baseline_W={baseline_W:.4f} hz={achieved_hz:.0f} "

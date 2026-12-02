@@ -94,6 +94,14 @@ def test_derive_cell_hand_computation(tmp_path):
     assert r["slips_total"] == 0 and r["slips_in_scored"] == 0
 
 
+def test_mission_cell_derives_nothing(tmp_path):
+    mission = {"name": "P1", "profile": {"phases": []}, "phases": [{"label": "mission:0:idle", "kind": "idle"}]}
+    assert derive.derive_cell(_cell(tmp_path, "m1", meta={"mission": mission, "modes": []})) == []
+    # even with a measured-looking mode, the mission key alone switches per-image derivation off
+    assert derive.derive_cell(_cell(tmp_path, "m2", meta={"mission": mission})) == []
+    assert len(derive.derive_cell(_cell(tmp_path, "m3", meta={"mission": None}))) == 1
+
+
 def _write_trace(cell, I_A=2.0, t_end=60.0):
     """power_trace.parquet at 1 kHz with a constant current, on the phase_energy time axis."""
     t = np.arange(0.0, t_end, 0.001)

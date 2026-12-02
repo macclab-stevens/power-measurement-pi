@@ -1,0 +1,7 @@
+{"name": "P1", "phases": [
+  {"kind": "idle", "duration_s": 60},
+  {"kind": "load", "model": "yolo11n.pt", "imgsz": 640},
+  {"kind": "repeat", "times": 10, "phases": [
+    {"kind": "infer", "model": "yolo11n.pt", "n_images": 20, "gap_s": 0.0},
+    {"kind": "idle", "duration_s": 10}]},
+  {"kind": "idle", "duration_s": 30}]}

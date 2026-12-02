@@ -108,12 +108,15 @@ def _serve(pe: pd.DataFrame) -> dict:
 
 
 def derive_cell(cell) -> list[dict]:
-    """One dict per measured mode of the cell (see COLUMNS); [] if the cell has no phase_energy."""
+    """One dict per measured mode of the cell (see COLUMNS); [] if the cell has no phase_energy or is a mission cell
+    (scored from the trace by mission.py, not per image)."""
     cell = Path(cell)
     pe = data.read_csv_opt(cell, "phase_energy.csv")
     if pe is None:
         return []
     meta = data.read_meta(cell)
+    if meta.get("mission"):
+        return []
     batch = int(meta.get("batch") or 1)
     slips = slip_times_s(data.read_json_opt(cell, "alignment.json"), meta)
     base_w, base_a, base_b = _baselines(pe)

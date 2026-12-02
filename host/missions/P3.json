@@ -1,0 +1,6 @@
+{"name": "P3", "phases": [
+  {"kind": "load", "model": "torchvision:resnet50", "imgsz": 224},
+  {"kind": "infer", "model": "torchvision:resnet50", "n_images": 50, "gap_s": 0.0},
+  {"kind": "load", "model": "torchvision:efficientnet_b0", "imgsz": 224},
+  {"kind": "infer", "model": "torchvision:efficientnet_b0", "n_images": 50, "gap_s": 0.0},
+  {"kind": "idle", "duration_s": 60}]}

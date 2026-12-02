@@ -1,0 +1,3 @@
+{"name": "P2", "phases": [
+  {"kind": "load", "model": "torchvision:mobilenet_v3_small", "imgsz": 224},
+  {"kind": "infer", "model": "torchvision:mobilenet_v3_small", "n_images": 300, "gap_s": 0.5}]}

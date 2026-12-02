@@ -1,0 +1,310 @@
+# tests/test_mission_profile.py -- mission cells: src/mission_profile.py (profile, expansion, run_mission with fakes) and the
+# --mission flag of src/run.py. importing run.py needs torch (Pi suite).
+import json
+import os
+import sys
+from types import SimpleNamespace
+
+HERE = os.path.dirname(__file__)
+ROOT = os.path.join(HERE, "..")
+sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.join(ROOT, "host"))
+import pytest
+
+import matrix_v5
+import mission_profile as mission
+import run
+from eventlog import EventLog
+
+PROFILE = {"name": "T", "phases": [
+    {"kind": "idle", "duration_s": 2.5},
+    {"kind": "load", "model": "yolo11n.pt", "imgsz": 640},
+    {"kind": "repeat", "times": 2, "phases": [
+        {"kind": "infer", "model": "yolo11n.pt", "n_images": 3, "gap_s": 0.0},
+        {"kind": "idle", "duration_s": 1}]},
+    {"kind": "load", "model": "torchvision:resnet50", "imgsz": 224},
+    {"kind": "infer", "model": "torchvision:resnet50", "n_images": 2, "gap_s": 0.5}]}
+
+
+def _bad(profile, match):
+    with pytest.raises(ValueError, match=match):
+        mission.validate(profile)
+
+
+# ---- profile ----------------------------------------------------------------------------------
+def test_expand_flattens_repeats_and_labels_items():
+    items = mission.expand(PROFILE)
+    assert [it["kind"] for it in items] == ["idle", "load", "infer", "idle", "infer", "idle", "load", "infer"]
+    assert [it["i"] for it in items] == list(range(8))
+    assert [it["label"] for it in items] == [f"mission:{i}:{k}" for i, k in enumerate(
+        ["idle", "load", "infer", "idle", "infer", "idle", "load", "infer"])]
+    assert PROFILE["phases"][2]["phases"][0].get("label") is None   # the profile itself is not annotated
+
+
+def test_expand_nested_repeats():
+    p = {"phases": [{"kind": "repeat", "times": 2, "phases": [
+        {"kind": "idle", "duration_s": 1}, {"kind": "repeat", "times": 3, "phases": [{"kind": "idle", "duration_s": 0}]}]}]}
+    assert len(mission.expand(p)) == 2 * (1 + 3)
+
+
+def test_validate_accepts_the_profile_and_the_shipped_missions():
+    mission.validate(PROFILE)
+    for name in matrix_v5.MISSIONS:
+        mission.load_profile(matrix_v5.profile_path(name))
+
+
+def test_validate_rejects_bad_profiles():
+    _bad({"phases": []}, "empty")
+    _bad({}, "empty")
+    _bad({"phases": [{"kind": "repeat", "times": 2, "phases": []}]}, "empty")
+    _bad({"phases": [{"kind": "capture", "duration_s": 1}]}, "unknown kind")
+    _bad({"phases": [{"kind": "idle", "duration_s": -1}]}, "duration_s")
+    _bad({"phases": [{"kind": "idle"}]}, "missing duration_s")
+    _bad({"phases": [{"kind": "load", "model": "a.pt", "imgsz": 0}]}, "imgsz")
+    _bad({"phases": [{"kind": "load", "imgsz": 640}]}, "model")
+    _bad({"phases": [{"kind": "repeat", "times": 0, "phases": [{"kind": "idle", "duration_s": 1}]}]}, "times")
+    ld = {"kind": "load", "model": "a.pt", "imgsz": 640}
+    _bad({"phases": [ld, {"kind": "infer", "model": "a.pt", "n_images": -1}]}, "n_images")
+    _bad({"phases": [ld, {"kind": "infer", "model": "a.pt", "n_images": 3, "gap_s": -0.1}]}, "gap_s")
+    _bad({"phases": [{"kind": "infer", "model": "a.pt", "n_images": 3}]}, "no earlier load")
+    _bad({"phases": [{"kind": "infer", "model": "a.pt", "n_images": 3}, ld]}, "no earlier load")   # load comes after
+    _bad({"phases": [ld, {"kind": "infer", "model": "b.pt", "n_images": 3}]}, "no earlier load")
+
+
+def test_load_profile_validates(tmp_path):
+    f = tmp_path / "p.json"
+    f.write_text(json.dumps(PROFILE))
+    assert mission.load_profile(f) == PROFILE
+    f.write_text(json.dumps({"phases": []}))
+    with pytest.raises(ValueError):
+        mission.load_profile(f)
+
+
+def test_importing_mission_does_not_import_torch():
+    import subprocess
+    code = f"import sys; sys.path.insert(0, {os.path.join(ROOT, 'src')!r}); import mission_profile; assert 'torch' not in sys.modules"
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+# ---- run_mission with fakes ---------------------------------------------------------------------
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, s):
+        self.sleeps.append(s)
+        self.t += s
+
+    sleeps: list = []
+
+
+class FakeTask:
+    def __init__(self, model, imgsz, log, clock):
+        self.model, self.imgsz, self.log, self.clock = model, imgsz, log, clock
+        self.step = None
+
+    def run_one(self, mode):
+        assert mode == "forward"
+        self.log.append(("run_one", self.model, self.imgsz))
+        self.clock.t += 0.01
+
+
+class FakeSampler:
+    def __init__(self):
+        self.events = EventLog()
+        self.markers = []
+
+    def marker(self, name):
+        self.markers.append(name)
+        self.events.marker(name)
+
+
+class FakeProf:
+    def __init__(self):
+        self.calls = []
+
+    def set_mode(self, m):
+        self.calls.append(("mode", m))
+
+    def set_frame(self, f):
+        self.calls.append(("frame", f))
+
+
+def _run(items, held=None, thermal=lambda: None, prof=None):
+    clock = Clock()
+    clock.sleeps = []
+    log, sampler, phase = [], FakeSampler(), {"name": "init"}
+    made = []
+
+    def factory(model, opt):
+        t = FakeTask(model, opt.imgsz, log, clock)
+        made.append(t)
+        clock.t += 0.2 if model.startswith("yolo") else 0.1    # load time
+        return t
+
+    args = SimpleNamespace(imgsz=999, model="yolo11n.pt")
+    held = {} if held is None else held
+    checks = []
+    recs = mission.run_mission(items, args, sampler, factory, held,
+                               lambda: (checks.append(1), thermal())[1], phase, SimpleNamespace(info=lambda m: None),
+                               prof=prof, sleep=clock.sleep, clock=clock)
+    return recs, held, log, sampler, phase, clock, made, checks
+
+
+def test_run_mission_executes_items_in_order_and_records_them():
+    recs, held, log, sampler, phase, clock, made, checks = _run(mission.expand(PROFILE))
+    assert sampler.markers == [f"mission:{i}:{k}" for i, k in enumerate(
+        ["idle", "load", "infer", "idle", "infer", "idle", "load", "infer"])]
+    assert phase["name"] == "mission:7:infer"
+    assert [r["label"] for r in recs] == sampler.markers
+    idle0, load0, inf0 = recs[0], recs[1], recs[2]
+    assert idle0["wall_s"] == pytest.approx(2.5) and idle0["duration_s"] == 2.5 and idle0["model"] is None
+    assert load0["load_s"] == pytest.approx(0.2) and load0["imgsz"] == 640 and load0["model"] == "yolo11n.pt"
+    assert load0["wall_s"] == pytest.approx(0.2 + 0.01)                       # load plus the cold first call
+    assert (inf0["n_images"], inf0["gap_s"], inf0["imgsz"], inf0["model"]) == (3, 0.0, 640, "yolo11n.pt")
+    assert inf0["wall_s"] == pytest.approx(0.03)
+    assert recs[7]["imgsz"] == 224 and recs[7]["wall_s"] == pytest.approx(2 * 0.01 + 2 * 0.5)
+    assert [x for x in log] == (
+        [("run_one", "yolo11n.pt", 640)] * (1 + 3 + 3) + [("run_one", "torchvision:resnet50", 224)] * (1 + 2))
+    assert set(held) == {"yolo11n.pt", "torchvision:resnet50"}
+    assert all(t.step == sampler.events.step for t in made)                    # step sink attached to every task
+
+
+def test_idle_sleeps_in_chunks_of_at_most_one_second_with_thermal_checks():
+    recs, _h, _l, _s, _p, clock, _m, checks = _run(mission.expand({"phases": [{"kind": "idle", "duration_s": 2.5}]}))
+    assert clock.sleeps == [1.0, 1.0, 0.5]
+    assert len(checks) == 1 + 3                                                # phase start + after each chunk
+
+
+def test_thermal_abort_propagates_and_names_the_phase():
+    class Hot(Exception):
+        pass
+
+    n = []
+
+    def thermal():
+        n.append(1)
+        if len(n) == 3:
+            raise Hot
+
+    items = mission.expand({"phases": [{"kind": "idle", "duration_s": 5}]})
+    clock = Clock()
+    clock.sleeps = []
+    phase = {"name": "x"}
+    with pytest.raises(Hot):
+        mission.run_mission(items, SimpleNamespace(imgsz=1), FakeSampler(), None, {}, thermal, phase,
+                            SimpleNamespace(info=lambda m: None), sleep=clock.sleep, clock=clock)
+    assert phase["name"] == "mission:0:idle" and clock.sleeps == [1.0, 1.0]
+
+
+def test_load_of_a_held_model_is_a_real_reload():
+    import gc
+    import weakref
+    old = FakeTask("yolo11n.pt", 640, [], Clock())
+    ref = weakref.ref(old)
+    held = {"yolo11n.pt": old}
+    del old
+    items = mission.expand({"phases": [{"kind": "load", "model": "yolo11n.pt", "imgsz": 320},
+                                       {"kind": "infer", "model": "yolo11n.pt", "n_images": 1}]})
+    seen = []
+    clock = Clock()
+    clock.sleeps = []
+    log = []
+
+    def factory(model, opt):
+        gc.collect()
+        seen.append(ref() is None)          # the held task is gone before the new one is built
+        return FakeTask(model, opt.imgsz, log, clock)
+
+    recs = mission.run_mission(items, SimpleNamespace(imgsz=640), FakeSampler(), factory, held, lambda: None,
+                               {"name": ""}, SimpleNamespace(info=lambda m: None), sleep=clock.sleep, clock=clock)
+    assert seen == [True] and held["yolo11n.pt"].imgsz == 320 and recs[1]["imgsz"] == 320
+
+
+def test_infer_gap_runs_inside_an_idle_between_requests_step_and_args_are_not_mutated():
+    ev_args = SimpleNamespace(imgsz=999, model="yolo11n.pt")
+    items = mission.expand({"phases": [{"kind": "load", "model": "m", "imgsz": 224},
+                                       {"kind": "infer", "model": "m", "n_images": 2, "gap_s": 0.5}]})
+    clock = Clock()
+    clock.sleeps = []
+    sampler = FakeSampler()
+
+    class T(FakeTask):
+        def run_one(self, mode):
+            with self.step("forward"):
+                clock.t += 0.01
+
+    mission.run_mission(items, ev_args, sampler, lambda m, o: T(m, o.imgsz, [], clock), {}, lambda: None,
+                        {"name": ""}, SimpleNamespace(info=lambda m: None), sleep=clock.sleep, clock=clock)
+    names = [(r["kind"], r["name"]) for r in sampler.events.rows() if r["kind"].startswith("step")]
+    assert names.count(("step_begin", "idle_between_requests")) == 2
+    assert names.count(("step_begin", "forward")) == 3                          # cold call + 2 images
+    assert ev_args.imgsz == 999                                                 # load worked on a copy
+    assert clock.sleeps == [0.5, 0.5]
+
+
+def test_prof_gets_the_label_as_mode_and_the_image_number_as_frame():
+    prof = FakeProf()
+    _run(mission.expand({"phases": [{"kind": "load", "model": "m", "imgsz": 224},
+                                    {"kind": "infer", "model": "m", "n_images": 2}]}), prof=prof)
+    assert prof.calls == [("mode", "mission:0:load"), ("frame", 0), ("mode", "mission:1:infer"), ("frame", 0),
+                          ("frame", 0), ("frame", 1)]
+
+
+# ---- run.py flags ---------------------------------------------------------------------------------
+def _err(capsys, *argv):
+    with pytest.raises(SystemExit) as e:
+        run.parse_args(list(argv))
+    assert e.value.code == 2
+    return capsys.readouterr().err
+
+
+@pytest.fixture
+def prof_file(tmp_path):
+    f = tmp_path / "p.json"
+    f.write_text(json.dumps(PROFILE))
+    return str(f)
+
+
+def test_mission_flag_default_off_and_dataset_version_unchanged():
+    a = run.parse_args([])
+    assert a.mission is None and run.dataset_version(a) == 1
+
+
+def test_mission_needs_monsoon_hooks_off_and_image_task(capsys, prof_file):
+    ok = ["--mission", prof_file, "--sampler", "monsoon", "--layer-hooks", "off"]
+    a = run.parse_args(ok)
+    assert a.mission == prof_file and a.mission_profile == PROFILE and run.dataset_version(a) == 2
+    assert "--sampler monsoon" in _err(capsys, "--mission", prof_file, "--layer-hooks", "off")
+    assert "--layer-hooks off" in _err(capsys, "--mission", prof_file, "--sampler", "monsoon")
+    assert "--task image" in _err(capsys, *ok, "--task", "lm", "--model", "minigpt")
+    assert "--concurrent" in _err(capsys, *ok, "--concurrent", "spinner")
+    assert "--soak-minutes" in _err(capsys, *ok, "--soak-minutes", "1")
+    run.parse_args([*ok, "--frames", "30", "--serve", "10"])      # ignored with a log line, not an error
+
+
+def test_mission_profile_errors_are_argparse_errors(capsys, tmp_path):
+    ok = ["--sampler", "monsoon", "--layer-hooks", "off", "--mission"]
+    assert "--mission" in _err(capsys, *ok, str(tmp_path / "nope.json"))
+    f = tmp_path / "bad.json"
+    f.write_text(json.dumps({"phases": [{"kind": "infer", "model": "x", "n_images": 1}]}))
+    assert "no earlier load" in _err(capsys, *ok, str(f))
+    f.write_text("{not json")
+    assert "--mission" in _err(capsys, *ok, str(f))
+
+
+@pytest.mark.parametrize("part", matrix_v5.PARTS)
+def test_every_v5_cell_parses_with_run_parse_args(part, monkeypatch):
+    monkeypatch.chdir(ROOT)           # --mission host/missions/P*.json is relative to the repo root
+    for r in matrix_v5.cells(part):
+        a = run.parse_args(r["args"])
+        assert a.sampler == "monsoon" and a.layer_hooks == "off" and a.cpu_mhz == r["cpu_mhz"]
+        if r["family"] == "mission":
+            assert a.mission_profile["name"] == r["cell_id"].split("_")[1] and a.frames == 1 and a.serve == 0
+            first = next(p for p in mission.expand(a.mission_profile) if p["kind"] == "load")
+            assert a.model == first["model"] and a.imgsz == first["imgsz"]
+        else:
+            assert a.mission is None and a.serve == 10
