@@ -12,12 +12,15 @@ must have been loaded by an earlier load phase) and repeat{times, phases} (nesti
 repeats into items with an index `i` and the phase label `mission:<i>:<kind>` that run.py writes as the marker.
 
 R7 peripheral phases (the analytics composer prices them from a measured phase-power table, not from a model):
-  camera{duration_s, fps}: Picamera2 640x480 (src/cam.py), one capture every 1/fps s for duration_s. The camera is
-      opened and warmed up BEFORE the phase marker (the 2 s warm-up and AE/AWB lock stay out of the window) and stopped
-      after the phase; a camera that cannot be imported or opened fails the phase with a clear error.
+  camera{duration_s, fps}: Picamera2 640x480 (src/cam.py), one capture every 1/fps s. The marker comes first and the whole
+      cost of a camera phase is inside its window: open, the 2 s warm-up with AE/AWB lock, capture, stop. The window
+      lasts duration_s in total (capture fills what the warm-up leaves; a warm-up longer than duration_s fails the
+      phase). The record carries open_s, warm_s and capture_s, offsets from the marker, so the trace can be split into a
+      startup part and a steady-capture part, and fps_ok (achieved within 5 % of fps). A camera that cannot be imported
+      or opened fails the phase with a clear error.
   radio{duration_s, mode: idle|tx, target: "host:port", mbps}: `idle` sleeps with Wi-Fi associated; `tx` sends UDP
-      datagrams of UDP_PAYLOAD bytes at `mbps` Mbit/s (paced by a fixed schedule) and records bytes_sent and
-      achieved_mbps. The code never touches the Wi-Fi state: the operator enables it for radio cells (README 4.8 wants
+      datagrams of UDP_PAYLOAD (1200) bytes at `mbps` Mbit/s (paced by a fixed schedule) and records bytes_sent,
+      achieved_mbps, pacing_err_pct and rate_ok (|error| <= 5 %; a miss is recorded, not fatal). The code never touches the Wi-Fi state: the operator enables it for radio cells (README 4.8 wants
       it off otherwise), and run.py refuses a radio phase without --allow-wifi.
 
 No torch import at module level: host/ tests and the matrix validate profiles with this file.
@@ -32,6 +35,7 @@ import time
 
 KINDS = ("idle", "load", "infer", "repeat", "camera", "radio")
 RADIO_MODES = ("idle", "tx")
+RATE_TOL_PCT = 5.0       # achieved camera fps / radio Mbit/s must be within this of the asked rate (rate_ok / fps_ok)
 UDP_PAYLOAD = 1200      # bytes per tx datagram: under any path MTU, so no fragmentation changes the energy per byte
 CHUNK_S = 1.0           # idle sleeps in chunks this long, so the thermal watchdog is read between them
 
@@ -155,39 +159,71 @@ def _default_socket():
     return socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
 
-def _camera_phase(cam, it, rec, check_thermal, sleep, clock) -> None:
-    """Capture one frame every 1/fps s until duration_s has passed (a frame slower than the period just goes back to back)."""
-    period, t0, frames = 1.0 / float(it["fps"]), clock(), 0
-    end, gen = t0 + float(it["duration_s"]), cam.frames()
-    while clock() < end:
-        check_thermal()
-        next(gen)
-        frames += 1
-        if (wait := min(t0 + frames * period, end) - clock()) > 0:
-            sleep(wait)
-    wall = max(clock() - t0, 1e-9)
-    rec.update(fps=it["fps"], frames=frames, achieved_fps=round(frames / wall, 3))
+def _camera_phase(factory, it, rec, check_thermal, sleep, clock, t0) -> None:
+    """Open + warm up the camera inside the window, then capture one frame every 1/fps s until t0 + duration_s (a frame slower
+    than the period just goes back to back), then stop. Offsets from the marker go in the record: open_s (constructed),
+    warm_s (started and AE/AWB locked), capture_s (last frame). Warm-up past duration_s fails the phase."""
+    label, dur = it["label"], float(it["duration_s"])
+    cam = None
+    try:
+        try:
+            cam = factory()
+            rec["open_s"] = round(clock() - t0, 4)
+            cam.start()
+        except Exception as e:  # noqa: BLE001 - any open failure names the phase
+            raise RuntimeError(f"{label}: cannot open the camera ({e})") from e
+        rec["warm_s"] = round(clock() - t0, 4)
+        if rec["warm_s"] > dur:
+            raise RuntimeError(f"{label}: camera warm-up took {rec['warm_s']:.2f} s, longer than the phase "
+                               f"(duration_s {it['duration_s']:g}): raise duration_s")
+        period, start, frames, gen = 1.0 / float(it["fps"]), clock(), 0, cam.frames()
+        end = t0 + dur
+        while clock() < end:
+            check_thermal()
+            next(gen)
+            frames += 1
+            if (wait := min(start + frames * period, end) - clock()) > 0:
+                sleep(wait)
+        rec["capture_s"] = round(clock() - t0, 4)
+        fps = frames / max(clock() - start, 1e-9)
+        rec.update(fps=it["fps"], frames=frames, achieved_fps=round(fps, 3),
+                   fps_ok=abs(fps - float(it["fps"])) / float(it["fps"]) * 100.0 <= RATE_TOL_PCT)
+    finally:
+        if cam is not None and hasattr(cam, "stop"):
+            try:
+                cam.stop()
+            except Exception:  # noqa: BLE001 - a failed stop must not hide the phase's own error
+                pass
 
 
-def _radio_phase(sock, it, rec, check_thermal, sleep, clock) -> None:
-    """idle: sleep in chunks. tx: datagram k is due at t0 + k * UDP_PAYLOAD * 8 / (mbps * 1e6); sleep until then (a late one
-    goes out at once, so the average rate holds). A socket error fails the phase naming the target."""
+def _radio_phase(sock_factory, it, rec, check_thermal, sleep, clock) -> None:
+    """idle: sleep in chunks. tx: UDP_PAYLOAD (1200) byte datagram k is due at t0 + k * UDP_PAYLOAD * 8 / (mbps * 1e6); sleep
+    until then (a late one goes out at once, so the average rate holds when the host can keep up). The socket is created
+    here, after the marker. check_thermal runs at most once a second of clock() time (not per datagram). A socket error
+    fails the phase naming the target; a rate off by more than RATE_TOL_PCT is recorded (pacing_err_pct, rate_ok)."""
     t0, end, mode = clock(), clock() + float(it["duration_s"]), it["mode"]
+    sock, last_check = None, t0
     sent = n = 0
     if mode == "tx":
         host, port = _split_target(it["target"], it["label"])
+        sock = sock_factory()
         gap, data = UDP_PAYLOAD * 8.0 / (float(it["mbps"]) * 1e6), bytes(UDP_PAYLOAD)
-        while (t := clock()) < end:
-            check_thermal()
-            if (due := t0 + n * gap) > t:
-                sleep(min(due, end) - t)
-                continue
-            try:
-                sent += sock.sendto(data, (host, port))
-            except OSError as e:
-                raise RuntimeError(f"{it['label']}: UDP send to {it['target']} failed after {n} datagrams "
-                                   f"({sent} bytes): {e}") from e
-            n += 1
+        try:
+            while (t := clock()) < end:
+                if t - last_check >= CHUNK_S:
+                    check_thermal()
+                    last_check = t
+                if (due := t0 + n * gap) > t:
+                    sleep(min(due, end) - t)
+                    continue
+                try:
+                    sent += sock.sendto(data, (host, port))
+                except OSError as e:
+                    raise RuntimeError(f"{it['label']}: UDP send to {it['target']} failed after {n} datagrams "
+                                       f"({sent} bytes): {e}") from e
+                n += 1
+        finally:
+            sock.close()
     else:
         while (left := end - clock()) > 0:
             sleep(min(CHUNK_S, left))
@@ -195,6 +231,15 @@ def _radio_phase(sock, it, rec, check_thermal, sleep, clock) -> None:
     wall = max(clock() - t0, 1e-9)
     rec.update(mode=mode, target=it.get("target"), mbps=it.get("mbps"), bytes_sent=sent, datagrams=n,
                achieved_mbps=round(sent * 8 / wall / 1e6, 4))
+    if mode == "tx":
+        err = (sent * 8 / wall / 1e6 - float(it["mbps"])) / float(it["mbps"]) * 100.0
+        rec.update(pacing_err_pct=round(err, 2), rate_ok=abs(err) <= RATE_TOL_PCT)
+
+
+def shortfalls(records: list[dict]) -> dict:
+    """run_meta lists: labels of tx phases off their rate (radio_rate_shortfall) and camera phases off their fps."""
+    return {"radio_rate_shortfall": [r["label"] for r in records if r.get("rate_ok") is False],
+            "camera_fps_shortfall": [r["label"] for r in records if r.get("fps_ok") is False]}
 
 
 def run_mission(items, args, sampler, task_factory, held, check_thermal, phase, logger, prof=None,
@@ -209,8 +254,8 @@ def run_mission(items, args, sampler, task_factory, held, check_thermal, phase, 
       infer  n_images x (check_thermal(), run_one("forward")), then, if gap_s > 0, an idle_between_requests step.
     `held` maps model -> task and is updated in place (the caller seeds it with the primary task and must not keep
     another reference to it). `prof` (optional) gets the label as its mode and the image number as its frame, so
-    events.csv labels each image. R7: `camera` (camera_factory() -> object with start/frames/stop; default src/cam.py, opened
-    before the marker) and `radio` (socket_factory() -> UDP socket, tx only) phases, see the module docstring."""
+    events.csv labels each image. R7: `camera` (camera_factory() -> object with start/frames/stop; default src/cam.py; built, warmed up and
+    stopped inside the window) and `radio` (socket_factory() -> UDP socket, tx only) phases, see the module docstring."""
     imgsz = {m: args.imgsz for m in held}
     records = []
     for it in items:
@@ -220,20 +265,6 @@ def run_mission(items, args, sampler, task_factory, held, check_thermal, phase, 
                "n_images": it.get("n_images"), "gap_s": it.get("gap_s"), "duration_s": it.get("duration_s")}
         phase["name"] = label
         check_thermal()
-        cam = sock = None
-        if kind == "camera":      # open and warm up outside the window, so the phase is steady capture
-            try:
-                cam = (camera_factory or _default_camera)()
-                cam.start()
-            except Exception as e:  # noqa: BLE001 - any open failure names the phase
-                if cam is not None and hasattr(cam, "stop"):
-                    try:
-                        cam.stop()
-                    except Exception:  # noqa: BLE001
-                        pass
-                raise RuntimeError(f"{label}: cannot open the camera ({e})") from e
-        elif kind == "radio" and it["mode"] == "tx":
-            sock = (socket_factory or _default_socket)()
         sampler.marker(label)
         if prof is not None:
             prof.set_mode(label)
@@ -245,16 +276,9 @@ def run_mission(items, args, sampler, task_factory, held, check_thermal, phase, 
                 sleep(min(CHUNK_S, left))
                 check_thermal()
         elif kind == "camera":
-            try:
-                _camera_phase(cam, it, rec, check_thermal, sleep, clock)
-            finally:
-                cam.stop()
+            _camera_phase(camera_factory or _default_camera, it, rec, check_thermal, sleep, clock, t0)
         elif kind == "radio":
-            try:
-                _radio_phase(sock, it, rec, check_thermal, sleep, clock)
-            finally:
-                if sock is not None:
-                    sock.close()
+            _radio_phase(socket_factory or _default_socket, it, rec, check_thermal, sleep, clock)
         elif kind == "load":
             model = it["model"]
             if model in held:

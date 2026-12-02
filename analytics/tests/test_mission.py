@@ -374,16 +374,40 @@ def test_same_peripheral_row_deltas_add_not_quadrature():
 @pytest.mark.parametrize("ph", [
     {"kind": "camera", "duration_s": 10, "fps": 30},                                      # fps not in the table
     {"kind": "radio", "duration_s": 10, "mode": "tx", "mbps": 5, "target": "h:9"},         # mbps not in the table
-    {"kind": "radio", "duration_s": 10, "mode": "idle", "extra": 1},                       # fine below: control
 ])
 def test_peripheral_without_a_matching_row_is_unsupported(ph):
     r = mission.compose(_prof({"kind": "idle", "duration_s": 10}, ph), {}, {}, FLAT_IDLE, peripheral=_periph())
-    if ph.get("extra"):
-        assert r["complete"]
-        return
     assert not r["complete"] and r["phases"][1]["E_J"] is None and r["phases"][1]["reason"] == "no peripheral data"
     assert f"unsupported phase kind {ph['kind']}: no peripheral data" in r["flags"]
     assert r["E_J"] == pytest.approx(40.0)
+
+
+def test_peripheral_row_with_an_extra_key_on_the_phase_still_matches():
+    r = mission.compose(_prof({"kind": "radio", "duration_s": 10, "mode": "idle", "extra": 1}), {}, {}, FLAT_IDLE,
+                        peripheral=_periph())
+    assert r["complete"] and r["E_J"] == pytest.approx(45.0)
+
+
+@pytest.mark.parametrize("drop", ["fps", "mode", "mbps"])
+def test_table_missing_a_key_column_is_no_peripheral_data_not_a_keyerror(drop):
+    ph = {"kind": "camera", "duration_s": 10, "fps": 5} if drop == "fps" else \
+        {"kind": "radio", "duration_s": 10, "mode": "tx", "mbps": 2, "target": "h:9"}
+    r = mission.compose(_prof(ph), {}, {}, FLAT_IDLE, peripheral=_periph().drop(columns=[drop]))
+    assert r["phases"][0]["reason"] == "no peripheral data" and not r["complete"]
+
+
+def test_camera_startup_columns_split_the_phase_into_startup_and_steady():
+    t = _periph()
+    t["startup_s"], t["startup_J"] = [3.0, 0.0, 0.0, 0.0], [20.0, 0.0, 0.0, 0.0]
+    p = _prof({"kind": "camera", "duration_s": 10, "fps": 5}, {"kind": "camera", "duration_s": 2, "fps": 5})
+    r = mission.compose(p, {}, {}, FLAT_IDLE, peripheral=t)
+    assert r["phases"][0]["E_J"] == pytest.approx(20.0 + 5.0 * 7.0)
+    assert r["phases"][1]["E_J"] == pytest.approx(20.0)             # shorter than the startup: no steady part, startup at face value
+    assert r["phases"][0]["duration_s"] == pytest.approx(10.0)
+    # band on the steady part only (0.2 / 0.3 W): 7 s and 0 s, added within one row
+    assert r["E_J"] - r["lo_J"] == pytest.approx(0.2 * 7.0) and r["hi_J"] - r["E_J"] == pytest.approx(0.3 * 7.0)
+    assert mission.compose(_prof({"kind": "camera", "duration_s": 10, "fps": 5}), {}, {}, FLAT_IDLE,
+                           peripheral=_periph())["E_J"] == pytest.approx(50.0)     # no startup columns: unchanged
 
 
 def test_peripheral_wrong_clock_is_unsupported_and_missing_file_is_no_data(tmp_path, monkeypatch):

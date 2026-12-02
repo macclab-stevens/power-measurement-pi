@@ -940,6 +940,7 @@ def main():
                                      "phases": mission_records},
                          "allow_wifi": bool(args.allow_wifi),
                          "radio": "radio" in mission_profile.kinds_in(args.mission_profile["phases"]),
+                         **mission_profile.shortfalls(mission_records),
                          "modes": [], "lifecycle_modes": modes, "serve_requests": 0, "frames_done": {}})
         with open(os.path.join(outdir, "run_meta.json"), "w") as f:
             json.dump(meta, f, indent=2)

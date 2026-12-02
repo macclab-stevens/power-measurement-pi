@@ -13,11 +13,14 @@ the idle group's deltas are added before entering the quadrature. The infer phas
 Assumptions. Per-image energy and latency are the caller's (held-out Mode A) predictions at the profile's clock; the
 infer arithmetic is deploy.predict, not re-implemented; a soak factor ramps with each infer phase's own duration
 (deploy.predict), a lower bound for a mission of several phases; with a fan other than `full` the Idle given is for that
-fan and the offsets' idle_W is taken back out before deploy.predict adds it. R7 `camera{duration_s, fps}` and `radio{duration_s, mode idle|tx, mbps}`: energy = measured phase power x duration, from the table
-reports/r7/peripheral_power.csv (kind, fps | mode + mbps, cpu_mhz, P_W, lo_W, hi_W; an `idle` radio phase has mbps 0); the match is
-exact on kind + fps (camera) or kind + mode + mbps (radio) + a pinned cpu_mhz, and a phase without a row (or a missing table) is
-unsupported with the reason "no peripheral data". The band is the row's, deltas of phases on the same row add (one measured power),
-different rows combine in quadrature. Other unsupported phase kinds (capture, ...)
+fan and the offsets' idle_W is taken back out before deploy.predict adds it.
+R7 `camera{duration_s, fps}` and `radio{duration_s, mode idle|tx, mbps}`: energy = measured phase power x duration, from the
+table reports/r7/peripheral_power.csv (kind, fps | mode + mbps, cpu_mhz, P_W, lo_W, hi_W; an `idle` radio phase has mbps 0);
+the match is exact on kind + fps (camera) or kind + mode + mbps (radio) + a pinned cpu_mhz, and a phase without a row (or a
+missing table) is unsupported with the reason "no peripheral data". The band is the row's, deltas of phases on the same row
+add (one measured power), different rows combine in quadrature. A camera row may carry startup_s and startup_J (absent: 0):
+the phase energy is startup_J + P_W x max(0, duration_s - startup_s), the band applies to the steady part only and startup_J
+is taken at face value. Other unsupported phase kinds (capture, ...)
 are reported with E_J None and left out of the totals, so `complete` is False. Harness loss: the Monsoon trace includes the
 rig's I2R loss, so board energy = E * (1 - share) with `harness_share` from the R4 table; this is a one-signed bias
 (Monsoon >= board), not a +/- uncertainty, and the band is not widened for it.
@@ -291,7 +294,9 @@ def load_peripheral(path=None) -> pd.DataFrame | None:
 def peripheral_row(table: pd.DataFrame | None, ph: dict, cpu_mhz):
     """The row of `table` for a camera / radio phase (kind + fps | kind + mode + mbps, + cpu_mhz), or None. The clock must be
     pinned; numbers match to 1e-9 relative."""
-    if table is None or len(table) == 0 or str(cpu_mhz) == "ondemand":
+    need = {"camera": ("fps",), "radio": ("mode", "mbps")}.get(ph["kind"], ())
+    if table is None or len(table) == 0 or str(cpu_mhz) == "ondemand" or any(
+            c not in table.columns for c in ("kind", "cpu_mhz", "P_W", "lo_W", "hi_W") + need):
         return None
     t = table[table["kind"] == ph["kind"]]
     m = np.isclose(pd.to_numeric(t["cpu_mhz"], errors="coerce"), float(cpu_mhz))
@@ -316,8 +321,8 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
     behaviour of R5. `lm` (an lm.LMModel, R7) makes `generate` phases supported (R requests x (prefill over the prompt + N decode
     steps) + R gaps at idle power, see `_generate`); without it a generate phase is unsupported with reason "no LM training
     data". `peripheral` (the peripheral_power.csv table; default: that file, read once if a camera / radio phase is present)
-    prices camera and radio phases. Returns E_J, lo_J, hi_J, Wh, duration_s, complete, flags and phases ({i, kind, model, E_J, lo_J, hi_J,
-    duration_s, share_pct}); an unsupported phase has E_J None and is left out of the totals."""
+    prices camera and radio phases. Returns E_J, lo_J, hi_J, Wh, duration_s, complete, flags and phases ({i, kind, model,
+    E_J, lo_J, hi_J, duration_s, share_pct}); an unsupported phase has E_J None and is left out of the totals."""
     validate_profile(profile)
     tab = _idle_df(profile, idle, offsets)
     groups: dict = {}                     # group key -> [sum of lower deltas, sum of upper deltas]
@@ -375,8 +380,11 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
             row["tier"] = tier
         elif k in PERIPHERAL_KINDS and (prow := peripheral_row(peripheral, ph, profile["cpu_mhz"])) is not None:
             d = float(ph["duration_s"])
-            e = float(prow["P_W"]) * d
-            dlo, dhi = max(0.0, float(prow["P_W"] - prow["lo_W"])) * d, max(0.0, float(prow["hi_W"] - prow["P_W"])) * d
+            su_s, su_J = (float(prow.get(c) if pd.notna(prow.get(c)) else 0.0) for c in ("startup_s", "startup_J"))
+            steady = max(0.0, d - su_s)      # camera warm-up (startup_s, startup_J) is charged as measured; P_W x the rest
+            e = su_J + float(prow["P_W"]) * steady
+            dlo = max(0.0, float(prow["P_W"] - prow["lo_W"])) * steady
+            dhi = max(0.0, float(prow["hi_W"] - prow["P_W"])) * steady
             add(("peripheral",) + tuple(str(prow.get(c)) for c in ("kind", "fps", "mode", "mbps")), dlo, dhi)
         else:
             complete = False

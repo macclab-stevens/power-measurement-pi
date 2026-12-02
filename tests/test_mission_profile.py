@@ -317,18 +317,19 @@ RADIO_TX = {"kind": "radio", "duration_s": 2.0, "mode": "tx", "target": "10.0.0.
 
 
 class FakeCamera:
-    def __init__(self, clock, fail_start=False):
-        self.clock, self.fail_start, self.events = clock, fail_start, []
+    def __init__(self, clock, fail_start=False, warm_s=0.0, frame_s=0.01):
+        self.clock, self.fail_start, self.events, self.warm_s, self.frame_s = clock, fail_start, [], warm_s, frame_s
 
     def start(self):
         if self.fail_start:
             raise RuntimeError("no camera")
         self.events.append("start")
+        self.clock.t += self.warm_s       # the Picamera2 warm-up + AE/AWB lock
         return {}
 
     def frames(self):
         while True:
-            self.clock.t += 0.01          # the capture itself costs 10 ms
+            self.clock.t += self.frame_s  # the capture itself
             yield object()
 
     def stop(self):
@@ -349,15 +350,19 @@ class FakeSocket:
         self.closed = True
 
 
-def _run_periph(items, cam=None, sock=None):
-    clock = Clock()
+def _run_periph(items, cam=None, sock=None, thermal=lambda: None):
+    clock = cam.clock if cam else sock.clock if sock else Clock()     # a fake that charges time shares the mission's clock
     clock.sleeps = []
     sampler, phase = FakeSampler(), {"name": "init"}
     cam = cam or FakeCamera(clock)
     sock = sock or FakeSocket(clock)
-    recs = mission.run_mission(items, SimpleNamespace(imgsz=1, model="m"), sampler, None, {}, lambda: None, phase,
+    order = cam.order = []                # call order across the sampler, the camera and the socket
+    real_marker = sampler.marker
+    sampler.marker = lambda name: (order.append("marker"), real_marker(name))[1]
+    recs = mission.run_mission(items, SimpleNamespace(imgsz=1, model="m"), sampler, None, {}, thermal, phase,
                                SimpleNamespace(info=lambda m: None), sleep=clock.sleep, clock=clock,
-                               camera_factory=lambda: cam, socket_factory=lambda: sock)
+                               camera_factory=lambda: (order.append("camera"), cam)[1],
+                               socket_factory=lambda: (order.append("socket"), sock)[1])
     return recs, sampler, phase, clock, cam, sock
 
 
@@ -388,6 +393,66 @@ def test_camera_phase_holds_fps_and_writes_marker():
     assert cam.events == ["start", "stop"]
     assert r["kind"] == "camera" and r["fps"] == 5 and r["frames"] == 10
     assert r["wall_s"] == pytest.approx(2.0, abs=0.02) and r["achieved_fps"] == pytest.approx(5.0, rel=0.02)
+
+
+def test_camera_opens_and_warms_up_inside_the_window_and_records_offsets():
+    clock = Clock()
+    clock.sleeps = []
+    cam = FakeCamera(clock, warm_s=2.5)
+    recs, sampler, _, _, cam, _ = _run_periph(mission.expand({"phases": [{"kind": "camera", "duration_s": 6.0, "fps": 5}]}), cam=cam)
+    r = recs[0]
+    assert cam.order == ["marker", "camera"]                   # the marker comes first, the camera is built after it
+    assert cam.events == ["start", "stop"]
+    assert r["open_s"] == pytest.approx(0.0) and r["warm_s"] == pytest.approx(2.5)
+    assert r["capture_s"] == pytest.approx(6.0, abs=0.02) and r["wall_s"] == pytest.approx(6.0, abs=0.02)
+    assert r["frames"] in (17, 18) and r["achieved_fps"] == pytest.approx(5.0, rel=0.06)   # steady capture only: the warm-up is not in the rate
+
+
+def test_camera_warmup_longer_than_the_phase_fails_clearly():
+    clock = Clock()
+    clock.sleeps = []
+    with pytest.raises(RuntimeError, match=r"mission:0:camera.*warm-up.*2\.5.*duration_s 2"):
+        _run_periph(mission.expand({"phases": [CAM]}), cam=FakeCamera(clock, warm_s=2.5))
+
+
+def test_radio_tx_socket_is_created_after_the_marker():
+    recs, _, _, _, cam, _ = _run_periph(mission.expand({"phases": [RADIO_TX]}))
+    assert cam.order == ["marker", "socket"]
+
+
+def test_radio_tx_slow_sends_are_recorded_as_a_rate_shortfall():
+    clock = Clock()
+    clock.sleeps = []
+
+    class SlowSocket(FakeSocket):
+        def sendto(self, data, addr):
+            clock.t += 0.02            # each send takes 20 ms: ~0.48 Mbit/s at most against 1.0 asked
+            return super().sendto(data, addr)
+
+    recs, *_ = _run_periph(mission.expand({"phases": [RADIO_TX]}), sock=SlowSocket(clock))
+    r = recs[0]
+    assert r["rate_ok"] is False and r["pacing_err_pct"] < -5
+    assert r["pacing_err_pct"] == pytest.approx((r["achieved_mbps"] - 1.0) / 1.0 * 100.0, abs=0.5)
+    ok, *_ = _run_periph(mission.expand({"phases": [RADIO_TX]}))
+    assert ok[0]["rate_ok"] is True and abs(ok[0]["pacing_err_pct"]) <= 5
+    assert mission.shortfalls(recs + ok[0:1]) == {"radio_rate_shortfall": ["mission:0:radio"], "camera_fps_shortfall": []}
+
+
+def test_camera_fps_shortfall_is_recorded():
+    clock = Clock()
+    clock.sleeps = []
+    recs, *_ = _run_periph(mission.expand({"phases": [CAM]}), cam=FakeCamera(clock, frame_s=0.5))   # 2 fps against 5
+    assert recs[0]["fps_ok"] is False and recs[0]["achieved_fps"] == pytest.approx(2.0, rel=0.1)
+    ok, *_ = _run_periph(mission.expand({"phases": [CAM]}))
+    assert ok[0]["fps_ok"] is True
+    assert mission.shortfalls(recs)["camera_fps_shortfall"] == ["mission:0:camera"]
+
+
+def test_tx_thermal_check_is_throttled_to_once_a_second():
+    checks = []
+    clock_box = []
+    recs, _, _, clock, _, sock = _run_periph(mission.expand({"phases": [RADIO_TX]}), thermal=lambda: checks.append(1))
+    assert len(sock.sent) > 100 and len(checks) <= 1 + 2 + 2          # 2 s phase: the pre-phase check plus ~1 per second
 
 
 def test_camera_phase_failure_is_a_clear_error_and_stops_the_camera():
