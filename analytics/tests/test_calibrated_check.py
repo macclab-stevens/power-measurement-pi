@@ -86,7 +86,8 @@ def test_check_skips_other_threads_and_unmatched(tmp_path):
     assert list(res["rows"]["config_key"]) == ["A2400"] and any("threads" in w for w in warns)
 
 
-def test_cli_check_writes_csv_and_calibration(tmp_path, capsys):
+def test_cli_check_writes_csv_and_calibration(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(cc, "MIN_CALIBRATION_N", 5)
     t = tmp_path / "t.csv"
     table().to_csv(t, index=False)
     d1, d2 = session(tmp_path, "d1", S1), session(tmp_path, "d2", S2)
@@ -100,6 +101,35 @@ def test_cli_check_writes_csv_and_calibration(tmp_path, capsys):
     loaded = calibrated.load_timing_calibration(cal)           # the file Task 3 reads validates
     assert loaded["scale"] == doc["scale"] and loaded["rel"] == doc["rel"]
     assert "cross-session spread" in capsys.readouterr().out
+
+
+def _run_check(tmp_path, specs):
+    t = tmp_path / "t.csv"
+    table().to_csv(t, index=False)
+    cal = tmp_path / "r7" / "cal.json"
+    code = cli.main(["calibrated-check", "--timing", str(session(tmp_path, "d1", specs)), "--out", str(tmp_path / "c.csv"),
+                     "--table", str(t), "--calibration-out", str(cal)])
+    return code, cal
+
+
+def test_cli_check_refuses_to_write_a_calibration_from_too_few_configs(tmp_path, capsys):
+    code, cal = _run_check(tmp_path, S1)                       # 5 matched < MIN_CALIBRATION_N (10)
+    assert code == 1 and not cal.exists()
+    assert "at least 10" in capsys.readouterr().err
+
+
+def test_cli_check_refuses_a_degenerate_rel(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(cc, "MIN_CALIBRATION_N", 1)
+    code, cal = _run_check(tmp_path, [("resnet18", 2400, 10.0, 10.0), ("resnet18", 2000, 12.5, 12.5), ("resnet50", 2400, 1000.0, 1000.0)])   # ratios 0.1, 0.1, 5
+    assert code == 1 and not cal.exists()
+    assert "rel" in capsys.readouterr().err
+
+
+def test_validate_calibration():
+    assert cc.validate_calibration({"n": 12, "scale": 1.02, "rel": 0.03}) is None
+    for bad in ({"n": 9, "scale": 1.0, "rel": 0.1}, {"n": 12, "scale": 0.0, "rel": 0.1}, {"n": 12, "scale": float("nan"), "rel": 0.1},
+                {"n": 12, "scale": 1.0, "rel": 1.0}, {"n": 12, "scale": 1.0, "rel": float("inf")}):
+        assert cc.validate_calibration(bad)
 
 
 def lockbox_csv(path, cand, rows):
@@ -127,5 +157,21 @@ def test_replay_energy_ape_and_summary(tmp_path):
 def test_replay_cli_prints_exploratory_and_writes_csv(tmp_path, capsys):
     out = tmp_path / "r.csv"
     assert cli.main(["calibrated-replay", "--out", str(out)]) == 0
-    assert "exploratory" in capsys.readouterr().out
-    assert pd.read_csv(out)["exploratory"].all()
+    printed = capsys.readouterr().out
+    assert "exploratory" in printed and "dropped" in printed
+    df = pd.read_csv(out)
+    assert df["exploratory"].all()
+    s = cc.replay_summary(df).set_index(["lockbox", "candidate"])      # the frozen lockbox CSVs: pinned (percentage points)
+    for cand, md, mx in (("AUTO family", 2.46, 14.98), ("M4Physics", 2.03, 14.98)):
+        assert s.at[("all", cand), "mdape"] * 100 == pytest.approx(md, abs=0.05)
+        assert s.at[("all", cand), "maxape"] * 100 == pytest.approx(mx, abs=0.05)
+
+
+def test_replay_counts_dropped_configurations(tmp_path):
+    a = tmp_path / "a.csv"
+    lockbox_csv(a, "AUTO", [("k1", 100.0, 10.0, 1100.0)])
+    d = pd.read_csv(a)
+    d = pd.concat([d, d[d["target"] == "energy_mJ"].assign(config_key="k9")])      # an energy row without latency or power rows
+    d.to_csv(a, index=False)
+    df = cc.replay_table((("lb3", a, ("AUTO",)),))
+    assert len(df) == 1 and df.attrs["dropped"] == 1

@@ -27,6 +27,7 @@ import settings
 
 TABLE = settings.HERE / "reports" / "r6" / "mode_a_configs_r6.csv"
 CALIBRATION_OUT = settings.HERE / "reports" / "r7" / "timing_calibration.json"
+MIN_CALIBRATION_N = 10          # fewest matched configurations a calibration file may rest on
 CLOCK_FROM = 2400
 CLOCK_TO = (1500, 2000)
 REPLAY_FILES = (("lockbox3", settings.HERE / "reports" / "r4" / "lockbox3_mode_a.csv", ("AUTO", "M4Physics")),
@@ -143,6 +144,18 @@ def format_summary(s: dict) -> str:
     return "\n".join(L)
 
 
+def validate_calibration(s: dict) -> str | None:
+    """Why `s` (check summary) must not become the calibration file, or None: it feeds battery quotes."""
+    import math
+    if s.get("n", 0) < MIN_CALIBRATION_N:
+        return f"only {s.get('n', 0)} matched configurations; a calibration needs at least {MIN_CALIBRATION_N}"
+    if not (math.isfinite(s["scale"]) and s["scale"] > 0):
+        return f"scale {s['scale']} is not a finite positive number"
+    if not (math.isfinite(s["rel"]) and 0 <= s["rel"] < 1):
+        return f"rel {s['rel']} is not finite in [0, 1)"
+    return None
+
+
 def calibration_doc(s: dict, timing_dirs, table_path) -> dict:
     return {"scale": s["scale"], "rel": s["rel"], "n": s["n"], "timing_dirs": [str(d) for d in timing_dirs],
             "table": {"path": str(table_path), "sha256": hashlib.sha256(Path(table_path).read_bytes()).hexdigest()},
@@ -152,7 +165,7 @@ def calibration_doc(s: dict, timing_dirs, table_path) -> dict:
 def replay_table(files=REPLAY_FILES) -> pd.DataFrame:
     """One row per (lockbox, candidate, configuration): energy_hat = truth latency_ms x predicted mean_P_W, APE against the truth
     energy_mJ. `files`: (name, csv path, candidates)."""
-    out = []
+    out, dropped = [], 0
     for name, path, cands in files:
         d = pd.read_csv(path)
         for c in cands:
@@ -168,7 +181,11 @@ def replay_table(files=REPLAY_FILES) -> pd.DataFrame:
                                 "imgsz": int(en.at[k, "imgsz"]), "truth_latency_ms": float(lat[k]), "pred_mean_P_W": float(pw[k]),
                                 "energy_hat_mJ": hat, "truth_energy_mJ": truth, "ape": abs(hat - truth) / truth,
                                 "exploratory": True})
-    return pd.DataFrame(out)
+                else:
+                    dropped += 1
+    df = pd.DataFrame(out)
+    df.attrs["dropped"] = dropped
+    return df
 
 
 def replay_summary(df: pd.DataFrame) -> pd.DataFrame:
@@ -211,6 +228,9 @@ def cmd_calibrated_check(args) -> int:
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     res["rows"].to_csv(args.out, index=False)
     out = Path(args.calibration_out)
+    if (why := validate_calibration(res["summary"])) is not None:
+        print(f"error: calibration file not written: {why}", file=sys.stderr)
+        return 1
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(calibration_doc(res["summary"], args.timing, args.table), indent=2) + "\n")
     print(f"{len(res['rows'])} configurations -> {args.out}; calibration -> {out}")
@@ -228,7 +248,7 @@ def cmd_calibrated_replay(args) -> int:
     print((s.assign(mdape=s["mdape"] * 100, maxape=s["maxape"] * 100)).round(2).to_string(index=False))
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(args.out, index=False)
-    print(f"{len(df)} rows -> {args.out}")
+    print(f"{len(df)} rows -> {args.out}; {df.attrs.get('dropped', 0)} configurations dropped for lacking a latency or power row")
     return 0
 
 
