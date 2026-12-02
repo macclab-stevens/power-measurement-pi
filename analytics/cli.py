@@ -304,8 +304,7 @@ def cmd_mission_predict(args) -> int:
             if args.timing:
                 import calibrated
                 warns: list = []
-                tim = calibrated.load_timing(args.timing, warns, prefer_mhz=None if str(prof["cpu_mhz"]) == "ondemand"
-                                             else int(float(prof["cpu_mhz"])))
+                tim = calibrated.load_timing(args.timing, warns, prefer_mhz=prof["cpu_mhz"])
                 for w in warns:
                     print(f"warning: {w}", file=sys.stderr)
                 keys = sorted({(p["model"], int(p["imgsz"])) for p in mission.expand_repeats(prof["phases"])

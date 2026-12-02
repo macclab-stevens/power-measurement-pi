@@ -73,6 +73,31 @@ def test_load_timing_prefers_the_wanted_clock_over_a_later_file(tmp_path):
     assert calibrated.load_timing([tmp_path])[("resnet18", 224, "fp32")].t_mean_ms == 70.0
 
 
+def test_load_timing_nearest_clock_ties_higher_then_latest(tmp_path):
+    write(tmp_path, "a.json", timing_doc(mean=60.0, mhz=1500, arm_max=1500))
+    write(tmp_path, "b.json", timing_doc(mean=80.0, mhz=2400, started="2026-11-01T10:00:00+00:00"))
+    key = ("resnet18", 224, "fp32")
+    assert calibrated.load_timing([tmp_path], prefer_mhz=2000)[key].t_mean_ms == 80.0     # 2400 is 400 MHz away, 1500 is 500
+    assert calibrated.load_timing([tmp_path], prefer_mhz="ondemand")[key].clock_mhz == 2400
+    assert calibrated.load_timing([tmp_path], prefer_mhz=1500)[key].clock_mhz == 1500
+    write(tmp_path, "c.json", timing_doc(mean=81.0, mhz=2400, started="2026-11-01T10:00:00.5+00:00"))
+    assert calibrated.load_timing([tmp_path], prefer_mhz=2400)[key].t_mean_ms == 81.0     # parsed timestamps, latest wins
+
+
+def test_only_a_1500_timing_for_ondemand_is_clock_transferred():
+    ctx = make_ctx()
+    _, notes = calibrated.predict_per_image_calibrated(ctx, [("resnet18", 224)], "ondemand",
+                                                       {("resnet18", 224, "fp32"): rec(clock=1500)}, (Fake(1.0), 0.2), CAL)
+    assert any("clock-transferred latency (timed at 1500 MHz)" in f for f in notes["flags"])
+
+
+def test_non_fp32_timing_warns_that_the_model_stays_blind(tmp_path):
+    p = write(tmp_path, "q.json", timing_doc(quant="int8"))
+    warns = []
+    calibrated.load_timing([p], warnings=warns)
+    assert warns == [f"{p}: quant int8 timings are not used yet (fp32 only); resnet18 stays blind"]
+
+
 def test_unknown_torchvision_name_maps_to_itself(tmp_path):
     assert mission.short_model("torchvision:not_in_keys_xyz") == "not_in_keys_xyz"
     assert mission.short_model("torchvision:resnet18") == "resnet18" and mission.short_model("yolo11n.pt") == "yolo11n"
@@ -92,6 +117,15 @@ def test_timing_calibration_present(tmp_path):
     p = write(tmp_path, "c.json", {"scale": 1.015, "rel": 0.02, "note": "x"})
     c = calibrated.load_timing_calibration(p)
     assert c["scale"] == 1.015 and c["rel"] == 0.02 and c["flags"] == [] and c["sha256"] == hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize("doc", [{"rel": 0.02}, {"scale": 1.0}, {"scale": 0.0, "rel": 0.02}, {"scale": float("nan"), "rel": 0.02},
+                                 {"scale": -1.0, "rel": 0.02}, {"scale": 1.0, "rel": -0.01}, {"scale": 1.0, "rel": 1.0},
+                                 {"scale": 1.0, "rel": float("inf")}, {"scale": "x", "rel": 0.1}])
+def test_timing_calibration_invalid_is_a_lockbox_error(tmp_path, doc):
+    p = write(tmp_path, "c.json", doc)
+    with pytest.raises(lb.LockboxError, match="c.json"):
+        calibrated.load_timing_calibration(p)
 
 
 # ------------------------------------------------------------------ arithmetic with fake models
@@ -132,7 +166,7 @@ def test_calibrated_energy_is_latency_times_power_with_the_band():
     pi = out[("resnet18", 224)]
     qt = np.log(1.03)
     q = np.hypot(0.2, qt)
-    assert pi.tier == "calibrated" and not pi.flagged
+    assert pi.tier == "calibrated" and not pi.flagged and pi.novelty == blind[("resnet18", 224)].novelty
     assert pi.t_ms == pytest.approx(80.0) and pi.e_mJ == pytest.approx(80.0 * P)
     assert pi.e_lo_mJ == pytest.approx(pi.e_mJ * np.exp(-q)) and pi.e_hi_mJ == pytest.approx(pi.e_mJ * np.exp(q))
     assert pi.t_lo_ms == pytest.approx(80.0 * np.exp(-qt)) and pi.t_hi_ms == pytest.approx(80.0 * np.exp(qt))
@@ -156,6 +190,24 @@ def test_clock_transfer_scales_latency_and_flags():
                                                          {("resnet18", 224, "fp32"): rec(clock=2400)}, (Fake(1.0), 0.2), CAL)
     assert out[("resnet18", 224)].t_ms == pytest.approx(80.0 * 40.0 / 24.0)
     assert any("clock-transferred latency (timed at 2400 MHz)" in f for f in notes["flags"])
+
+
+def test_blind_novelty_and_flag_carry_over_to_the_calibrated_entry(monkeypatch):
+    ctx = make_ctx()
+    real = lockbox5.predict_per_image
+
+    def flagged(c, keys, mhz, rig="nov2026"):
+        out, feats = real(c, keys, mhz, rig)
+        return {k: __import__("dataclasses").replace(v, flagged=True, novelty=2.5) for k, v in out.items()}, feats
+    t = {("resnet18", 224, "fp32"): rec()}
+    out, notes = calibrated.predict_per_image_calibrated(ctx, [("resnet18", 224)], 2400, t, (Fake(1.0), 0.2), CAL)
+    assert not out[("resnet18", 224)].flagged and out[("resnet18", 224)].novelty == 0.0
+    assert not any("extrapolated" in f for f in notes["flags"])
+    monkeypatch.setattr(lockbox5, "predict_per_image", flagged)
+    out, notes = calibrated.predict_per_image_calibrated(ctx, [("resnet18", 224)], 2400, t, (Fake(1.0), 0.2), CAL)
+    pi = out[("resnet18", 224)]
+    assert pi.flagged and pi.novelty == 2.5 and pi.tier == "calibrated"
+    assert "resnet18@224: calibrated latency, but power is extrapolated (novel model or MACs outside training)" in notes["flags"]
 
 
 def test_keys_without_a_record_are_left_out_and_ondemand_reads_2400():

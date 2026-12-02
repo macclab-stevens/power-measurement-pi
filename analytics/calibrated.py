@@ -17,6 +17,7 @@ lockbox 6: nothing here has been scored on a held-out set.
 from __future__ import annotations
 
 import dataclasses
+import datetime as dt
 import hashlib
 import json
 import math
@@ -58,6 +59,11 @@ def _nearest_clock(mhz: float) -> int:
     return min(CLOCKS, key=lambda c: abs(c - mhz))
 
 
+def _when(r: TimingRecord) -> dt.datetime:
+    t = dt.datetime.fromisoformat(r.started_utc)
+    return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
+
+
 def _files(paths) -> list:
     out = []
     for p in ([paths] if isinstance(paths, (str, Path)) else list(paths)):
@@ -84,6 +90,7 @@ def _record(p: Path) -> TimingRecord:
     t = float(lat["mean"])
     if not math.isfinite(t) or t <= 0:
         raise ValueError(f"latency mean {lat['mean']!r} is not positive")
+    dt.datetime.fromisoformat(str(d["started_utc"]))          # ValueError (skipped with a warning) when unparseable
     return TimingRecord(mission.short_model(d["model"]), int(d["imgsz"]), str(d["quant"]), t, float(lat["median"]), clock,
                         str(p), hashlib.sha256(raw).hexdigest(), str(d["started_utc"]))
 
@@ -91,7 +98,7 @@ def _record(p: Path) -> TimingRecord:
 def load_timing(paths, warnings: list | None = None, prefer_mhz: int | None = None) -> dict:
     """{(base_model, imgsz, quant): TimingRecord} from `r7-timing-1` files (a path, or a directory of *.json, or a list of them).
     A refused, unreadable or foreign file is skipped with a line appended to `warnings`. Of several files of one key and clock the
-    latest `started_utc` wins; across clocks the one at `prefer_mhz` if there is one, else the latest."""
+    latest `started_utc` wins; across clocks the one nearest `prefer_mhz` (ondemand reads 2400; a tie goes to the higher clock), then the latest."""
     warnings = [] if warnings is None else warnings
     best: dict = {}                                  # (key, clock) -> record
     for p in _files(paths):
@@ -100,14 +107,17 @@ def load_timing(paths, warnings: list | None = None, prefer_mhz: int | None = No
         except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
             warnings.append(f"skipped timing file {p}: {exc}")
             continue
+        if r.quant != "fp32":
+            warnings.append(f"{p}: quant {r.quant} timings are not used yet (fp32 only); {r.model} stays blind")
         k = ((r.model, r.imgsz, r.quant), r.clock_mhz)
-        if k not in best or r.started_utc > best[k].started_utc:
+        if k not in best or _when(r) > _when(best[k]):
             best[k] = r
+    want = None if prefer_mhz is None else _mhz(prefer_mhz)
+    # nearest clock to the wanted one (a tie goes to the higher clock), then the latest start
+    rank = lambda x: (0 if want is None else (-abs(x.clock_mhz - want), x.clock_mhz), _when(x))   # noqa: E731
     out: dict = {}
     for (key, clock), r in best.items():
-        cur = out.get(key)
-        rank = lambda x: (x.clock_mhz == prefer_mhz, x.started_utc)   # noqa: E731
-        if cur is None or rank(r) > rank(cur):
+        if key not in out or rank(r) > rank(out[key]):
             out[key] = r
     return out
 
@@ -119,8 +129,14 @@ def load_timing_calibration(path=None) -> dict:
     if not p.is_file():
         return {"scale": 1.0, "rel": LATENCY_TRANSFER_REL, "sha256": None, "flags": [UNCALIBRATED_FLAG]}
     raw = p.read_bytes()
-    d = json.loads(raw)
-    return {"scale": float(d["scale"]), "rel": float(d["rel"]), "sha256": hashlib.sha256(raw).hexdigest(), "flags": []}
+    try:
+        d = json.loads(raw)
+        scale, rel = float(d["scale"]), float(d["rel"])
+    except (ValueError, KeyError, TypeError) as exc:
+        raise lb.LockboxError(f"timing calibration {p} is unreadable or lacks scale / rel: {exc!r}") from None
+    if not (math.isfinite(scale) and scale > 0 and math.isfinite(rel) and 0 <= rel < 1):
+        raise lb.LockboxError(f"timing calibration {p}: need a finite scale > 0 and rel in [0, 1), got scale={scale}, rel={rel}")
+    return {"scale": scale, "rel": rel, "sha256": hashlib.sha256(raw).hexdigest(), "flags": []}
 
 
 def load_power_model(man: dict) -> tuple:
@@ -154,7 +170,7 @@ def predict_per_image_calibrated(ctx, keys, cpu_mhz, timings: dict, power: tuple
     if not have:
         return {}, notes
     pmodel, qp = power
-    _, feats = lockbox5.predict_per_image(ctx, have, mhz, rig)
+    blind, feats = lockbox5.predict_per_image(ctx, have, mhz, rig)
     P = dict(zip(zip(feats["base_model"], feats["imgsz"].astype(int)), (float(x) for x in pmodel.predict(feats))))
     qt = math.log1p(cal["rel"])
     q = math.hypot(qp, qt)
@@ -166,7 +182,11 @@ def predict_per_image_calibrated(ctx, keys, cpu_mhz, timings: dict, power: tuple
             t *= latency_clock_ratio(ctx, k[0], k[1], r.clock_mhz, mhz, rig)
             notes["flags"].append(f"{k[0]}@{k[1]}: clock-transferred latency (timed at {r.clock_mhz} MHz)")
         e = t * P[k]
-        out[k] = mission.PerImage(e, e * math.exp(-q), e * math.exp(q), t, t * math.exp(-qt), t * math.exp(qt), False, 0.0,
-                                  "calibrated")
+        b = blind[k]            # the power is still the blind prediction: keep its novelty and extrapolation verdict
+        out[k] = mission.PerImage(e, e * math.exp(-q), e * math.exp(q), t, t * math.exp(-qt), t * math.exp(qt), b.flagged,
+                                  b.novelty, "calibrated")
+        if b.flagged:
+            notes["flags"].append(f"{k[0]}@{k[1]}: calibrated latency, but power is extrapolated "
+                                  "(novel model or MACs outside training)")
         notes["sources"][k] = {"source": r.source, "sha256": r.sha256}
     return out, notes
