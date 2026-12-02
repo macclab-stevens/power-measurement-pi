@@ -286,9 +286,11 @@ def predict_mission(profile: dict, ctx: Ctx, load_model: mission.LoadModel, idle
     return res
 
 
-def explain(res: dict, bat: dict | None = None) -> str:
+def explain(res: dict, bat: dict | None = None, pk: dict | None = None, show_peaks: bool = False) -> str:
     """Text of a composed mission (`predict_mission`): per-phase table, per-image predictions, total with band, board energy,
-    flags and, when `bat` (mission.battery) is given, the battery block with its assumptions."""
+    flags and, when `bat` (mission.battery) is given, the battery block (required capacity with its margin, the converter
+    efficiency sensitivity, the assumptions). `show_peaks` adds the peak block of `pk` (mission.mission_peaks), or
+    `peaks: no peak model` when `pk` is None."""
     ph = pd.DataFrame([{**{k: p[k] for k in ("i", "kind", "model", "E_J", "lo_J", "hi_J", "duration_s")},
                         "share_%": p["share_pct"]} for p in res["phases"]]).round(3)
     pi = pd.DataFrame([{"model": m, "imgsz": s, "e_mJ": v.e_mJ, "e_lo": v.e_lo_mJ, "e_hi": v.e_hi_mJ, "t_ms": v.t_ms,
@@ -305,7 +307,25 @@ def explain(res: dict, bat: dict | None = None) -> str:
     if bat:
         L += ["", f"battery: draws {bat['battery_J']:.1f} J ({bat['battery_Wh']:.4f} Wh) per mission, "
                   f"{100 * bat['fraction_of_usable']:.2f} % of the usable {bat['usable_Wh']:.2f} Wh, "
-                  f"{bat['missions_per_charge']:.1f} missions per charge"] + bat["assumptions"]
+                  f"{bat['missions_per_charge']:.1f} missions per charge"]
+        basis = "board upper band" if res.get("board_J") is not None else \
+            "no harness share for this rig: Monsoon upper band (conservative)"
+        L += [f"required capacity {bat['required_Wh']:.4f} Wh = {basis} {bat['hi_board_J']:.1f} J / 3600 x (1 + margin) / "
+              f"(conv_eff x usable), margin {100 * bat['margin']:.0f} %",
+              "sensitivity of the required capacity to the converter efficiency:"]
+        L += [f"  conv_eff {r['conv_eff']:.2f}: {r['required_Wh']:.4f} Wh" for r in bat["sensitivity"]]
+        L += bat["assumptions"]
+    if show_peaks:
+        if pk is None:
+            L += ["", "peaks: no peak model"]
+        else:
+            L += ["", f"peaks (p99 over 10 ms and max over 1 ms; current at {mission.SUPPLY_V} V, the Pi 5 supply voltage):",
+                  pd.DataFrame([{"i": p["i"], "kind": p["kind"], "model": p["model"], "mean_W": p["mean_W"], "p99_W": p["p99_W"],
+                                 "peak_W": p["peak_W"], "peak_A_5V1": p["peak_A_5V1"], "ratios": p["family"]}
+                                for p in pk["phases"]]).round(3).to_string(index=False),
+                  f"peak {pk['peak_W']:.2f} W = {pk['peak_A_5V1']:.2f} A at {mission.SUPPLY_V} V (phase {pk['peak_phase']}), "
+                  f"p99 over 10 ms up to {pk['p99_W']:.2f} W",
+                  "peaks are Monsoon-side values (they include the harness), which is conservative for sizing"]
     return "\n".join(L)
 
 

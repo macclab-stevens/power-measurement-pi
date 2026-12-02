@@ -524,3 +524,19 @@ def test_cli_battery_ready(tmp_path, monkeypatch, capsys):
     f["mode_a_summary"].to_csv(tmp_path / "lockbox4_mode_a_summary.csv", index=False)
     assert cli.main(["battery-ready"]) == 0
     assert "BATTERY_READY: false (failed: G1)" in capsys.readouterr().out
+
+
+def test_explain_prints_required_capacity_sensitivity_and_peaks():
+    res = lockbox4.predict_mission(PROFILE, _ctx(), _load_model(), IDLE, None, {"nov2026": 0.07})
+    bat = mission.battery(res["board_J"], battery_Wh=5.0, hi_board_J=res["hi_J"] * 0.93, margin=0.25)
+    pm = pd.DataFrame([{"family": "*", "kind": k, "r_p99_10ms": 1.1, "r_max_1ms": 1.5, "n_cells": 4} for k in ("infer", "load", "idle")])
+    txt = lockbox4.explain(res, bat, mission.mission_peaks(res, pm), show_peaks=True)
+    assert "required capacity" in txt and "margin 25 %" in txt and "board upper band" in txt
+    for e in ("0.80", "0.90", "0.95"):
+        assert f"conv_eff {e}" in txt
+    assert "for this Pi 5 unit; converter efficiency and usable fraction are assumptions" in txt
+    assert "peak " in txt and "5.1 V" in txt and "Monsoon-side" in txt
+    assert "peaks: no peak model" in lockbox4.explain(res, bat, None, show_peaks=True)
+    assert "peaks:" not in lockbox4.explain(res, bat)                                   # opt-in: old callers unchanged
+    nb = lockbox4.explain({**res, "board_J": None, "harness_share": None}, mission.battery(res["E_J"], battery_Wh=5.0, hi_board_J=res["hi_J"]))
+    assert "no harness share" in nb and "Monsoon upper band" in nb

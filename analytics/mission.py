@@ -346,11 +346,23 @@ def board(E_J: float, share: float) -> float:
     return E_J * (1.0 - share)
 
 
+CONV_EFF_SENSITIVITY = (0.80, 0.90, 0.95)
+UNIT_ASSUMPTION = "for this Pi 5 unit; converter efficiency and usable fraction are assumptions"
+SUPPLY_V = 5.1                      # Pi 5 supply voltage: peak current is reported here (Ruling 6)
+
+
+def required_Wh(hi_board_J: float, margin: float, conv_eff: float, usable: float) -> float:
+    """Battery capacity that covers the board upper band with a safety margin: hi / 3600 * (1 + margin) / (conv_eff * usable)."""
+    return hi_board_J / 3600.0 * (1.0 + margin) / (conv_eff * usable)
+
+
 def battery(E_board_J: float, battery_Wh: float | None = None, mAh: float | None = None, volts: float | None = None,
-            conv_eff: float = 0.90, usable: float = 0.80) -> dict:
+            conv_eff: float = 0.90, usable: float = 0.80, hi_board_J: float | None = None, margin: float = 0.25) -> dict:
     """Energy drawn from the battery for a board energy: E_board / conv_eff, against usable * capacity. Capacity is
     `battery_Wh` or `mAh` * `volts` / 1000 (exactly one form, else ValueError). Returns battery_J, battery_Wh (drawn),
-    usable_Wh, fraction_of_usable, missions_per_charge and the two assumptions."""
+    usable_Wh, fraction_of_usable, missions_per_charge, required_Wh (the board upper band `hi_board_J`, else E_board_J, with
+    the safety `margin` through the converter and the usable fraction), a `sensitivity` of required_Wh to the converter
+    efficiency (CONV_EFF_SENSITIVITY) and the assumptions."""
     by_mah = mAh is not None or volts is not None
     if (battery_Wh is not None) == by_mah:
         raise ValueError("give the capacity as battery_Wh, or as mAh and volts (exactly one form)")
@@ -359,11 +371,50 @@ def battery(E_board_J: float, battery_Wh: float | None = None, mAh: float | None
             raise ValueError("mAh and volts go together")
         battery_Wh = mAh * volts / 1000.0
     drawn_J = E_board_J / conv_eff
+    hi_J = E_board_J if hi_board_J is None else hi_board_J
     usable_Wh = battery_Wh * usable
     frac = drawn_J / 3600.0 / usable_Wh
     return {"battery_J": drawn_J, "battery_Wh": drawn_J / 3600.0, "usable_Wh": usable_Wh, "fraction_of_usable": frac,
             "missions_per_charge": 1.0 / frac if frac > 0 else float("inf"),
-            "assumptions": [DCDC_ASSUMPTION.format(conv_eff), USABLE_ASSUMPTION.format(100 * usable)]}
+            "hi_board_J": hi_J, "margin": margin, "required_Wh": required_Wh(hi_J, margin, conv_eff, usable),
+            "sensitivity": [{"conv_eff": e, "required_Wh": required_Wh(hi_J, margin, e, usable)} for e in CONV_EFF_SENSITIVITY],
+            "assumptions": [DCDC_ASSUMPTION.format(conv_eff), USABLE_ASSUMPTION.format(100 * usable), UNIT_ASSUMPTION]}
+
+
+PEAK_KIND = {"idle": "idle", "infer": "infer", "load": "load", "cold_start": "load", "swap": "load"}
+
+
+def mission_peaks(res: dict, model: pd.DataFrame | None) -> dict | None:
+    """Peak power and current of every phase of a composed mission `res` (lockbox4.predict_mission) from a peak model
+    (peaks.peak_model), None without one. A phase's mean power is E_J / duration_s, for an infer phase the busy power
+    e_mJ / t_ms of its per-image prediction (the phase mean is diluted by the gaps). Per phase: mean_W, p99_W (mean x
+    r_p99_10ms), peak_W (mean x r_max_1ms), peak_A_5V1 = peak_W / 5.1 V and the ratio family. Mission level: the maxima.
+    Monsoon-side values: they include the harness, which is conservative for sizing."""
+    if model is None:
+        return None
+    import peaks
+    prof = res["profile"]["phases"]
+    out = []
+    for p in res["phases"]:
+        kind = PEAK_KIND.get(p["kind"])
+        if kind is None or p.get("E_J") is None:
+            continue
+        ph = prof[p["i"]]
+        if p["kind"] == "infer":
+            pi = res["per_image"][(p["model"], int(ph["imgsz"]))]
+            mean = pi.e_mJ / pi.t_ms
+        else:
+            mean = p["E_J"] / p["duration_s"] if p["duration_s"] else float("nan")
+        r = peaks.peak_ratios(model, p.get("model"), kind)
+        if r is None or not np.isfinite(mean):
+            continue
+        out.append({"i": p["i"], "kind": p["kind"], "model": p.get("model"), "mean_W": mean, "p99_W": mean * r["r_p99_10ms"],
+                    "peak_W": mean * r["r_max_1ms"], "peak_A_5V1": mean * r["r_max_1ms"] / SUPPLY_V, "family": r["family"]})
+    if not out:
+        return None
+    top = max(out, key=lambda p: p["peak_W"])
+    return {"phases": out, "peak_W": top["peak_W"], "p99_W": max(p["p99_W"] for p in out), "peak_A_5V1": top["peak_A_5V1"],
+            "peak_phase": top["i"]}
 
 
 # ------------------------------------------------------------------ truth from the trace

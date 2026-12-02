@@ -13,17 +13,24 @@ the mean and the p99 / p99.9 / max of P_W and I_A over sliding windows of one sa
 These are Monsoon-side values: they include the harness (`harness.py`) and are taken at the rig's 5.40 V supply.
 
   cd analytics && .venv/bin/python peaks.py --source lockbox5 --out /tmp/peaks.csv
+
+The peak model (R7 Phase 6) turns the per-phase peaks of many cells into ratios peak / mean power per (family, kind), so a
+composed mission (mission.mission_peaks) can put a peak on every phase it predicts the mean power of:
+  cd analytics && .venv/bin/python cli.py peak-model --out reports/r7/peak_model.csv
 """
 from __future__ import annotations
 
 import argparse
 import math
+import re
 import sys
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 import data
+import mode_a_models
 
 WINDOWS_MS = (None, 1.0, 10.0, 100.0)        # None = a single sample
 SIGNALS = ("P_W", "I_A")
@@ -92,6 +99,71 @@ def peaks_table(cat: pd.DataFrame, drop_ctx_read: bool = True) -> pd.DataFrame:
         return pd.DataFrame()
     df = pd.concat(out, ignore_index=True)
     return df[keys + [c for c in df.columns if c not in keys]]
+
+
+# ------------------------------------------------------------------ peak model (R7 Phase 6)
+
+PEAK_KINDS = ("infer", "load", "idle")
+_KIND = {"forward": "infer", "serve": "infer", "warmup": "infer", "first:forward": "infer", "load_weights": "load",
+         "idle": "idle", "baseline_A": "idle", "baseline_B": "idle"}
+_MISSION_LABEL = re.compile(r"^mission:\d+:(infer|load|idle)$")
+PEAK_Q = 0.90                       # quantile over cells of the peak / mean ratios
+POOLED = "*"                        # family of the pooled fallback row
+R7_OUT = Path(__file__).resolve().parent / "reports" / "r7"
+PEAK_MODEL_CSV = R7_OUT / "peak_model.csv"
+PEAK_MODEL_COLS = ["family", "kind", "r_p99_10ms", "r_max_1ms", "n_cells"]
+
+
+def kind_of(label) -> str | None:
+    """Peak kind (`infer`, `load`, `idle`) of a trace phase label, None for every other label (sync markers, swaps, ...)."""
+    m = _MISSION_LABEL.match(str(label))
+    return m.group(1) if m else _KIND.get(str(label))
+
+
+def peak_model(df: pd.DataFrame) -> pd.DataFrame:
+    """Peak / mean power ratios from a `peaks_table` (columns cell_id, base_model, phase, mean_P_W, P_W_p99_10ms,
+    P_W_max_1ms; n_samples, when present, weights the phases of one cell). One value per (cell, kind): the largest peak of
+    its phases of that kind over their sample-weighted mean power. Per (family via mode_a_models.family_of, kind) and for the
+    pooled family `*`: r_p99_10ms and r_max_1ms are the 0.90 quantile over cells of P_W_p99_10ms / mean_P_W and
+    P_W_max_1ms / mean_P_W, and n_cells the cells behind them. Columns family, kind, r_p99_10ms, r_max_1ms, n_cells."""
+    d = df.assign(kind=df["phase"].map(kind_of)).dropna(subset=["kind"])
+    d = d[d["mean_P_W"] > 0].dropna(subset=["mean_P_W", "P_W_p99_10ms", "P_W_max_1ms"])
+    w = d["n_samples"].to_numpy(float) if "n_samples" in d else np.ones(len(d))
+    d = d.assign(_w=w, _wm=d["mean_P_W"] * w)
+    g = d.groupby(["cell_id", "base_model", "kind"], sort=True)
+    c = g.agg(wm=("_wm", "sum"), w=("_w", "sum"), p99=("P_W_p99_10ms", "max"), mx=("P_W_max_1ms", "max")).reset_index()
+    c["mean"] = c["wm"] / c["w"]
+    c["r_p99_10ms"], c["r_max_1ms"] = c["p99"] / c["mean"], c["mx"] / c["mean"]
+    c["family"] = [mode_a_models.family_of(str(m)) for m in c["base_model"]]
+    rows = []
+    for fam, sub in [*c.groupby("family"), (POOLED, c)]:
+        for kind, k in sub.groupby("kind"):
+            rows.append({"family": fam, "kind": kind, "r_p99_10ms": float(np.quantile(k["r_p99_10ms"], PEAK_Q)),
+                         "r_max_1ms": float(np.quantile(k["r_max_1ms"], PEAK_Q)), "n_cells": int(k["cell_id"].nunique())})
+    out = pd.DataFrame(rows, columns=PEAK_MODEL_COLS)
+    return out.sort_values(["family", "kind"], key=lambda s: s.map(lambda v: "" if v == POOLED else v)).reset_index(drop=True)
+
+
+def peak_ratios(model: pd.DataFrame, base_model, kind: str) -> dict | None:
+    """The (family of `base_model`, `kind`) row of a peak model as a dict, else the pooled `*` row, else None."""
+    fam = mode_a_models.family_of(str(base_model)) if base_model is not None else POOLED
+    for f in (fam, POOLED):
+        r = model[(model["family"] == f) & (model["kind"] == kind)]
+        if len(r):
+            return r.iloc[0].to_dict()
+    return None
+
+
+def load_peak_model(path=None) -> pd.DataFrame | None:
+    """The peak model CSV at `path` (default reports/r7/peak_model.csv), None when the file is absent."""
+    p = Path(path) if path else PEAK_MODEL_CSV
+    return pd.read_csv(p) if p.is_file() else None
+
+
+def train_cell_ids(configs_csv) -> list:
+    """Cell ids of an R6-style mode_a_configs table (`cell_ids` column, ';'-separated), sorted and unique."""
+    ids = pd.read_csv(configs_csv)["cell_ids"].dropna().astype(str)
+    return sorted({c for s in ids for c in s.split(";") if c})
 
 
 def main(argv=None) -> int:

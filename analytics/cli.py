@@ -323,13 +323,36 @@ def cmd_mission_predict(args) -> int:
             res = lockbox4.predict_mission(prof, b["ctx"], b["load_model"], b["idle"], b["offsets"], b["share"])
         bat = None
         if args.battery_wh is not None or args.mah is not None or args.volts is not None:
-            if res["board_J"] is None:
-                raise ValueError(f"no harness share for rig {res['profile']['rig']!r}: cannot give the board energy a battery needs")
-            bat = mission.battery(res["board_J"], args.battery_wh, args.mah, args.volts, args.conv_eff, args.usable)
+            sh = res["harness_share"]          # Ruling 15: the board upper band; without a share the Monsoon one (explain says so)
+            bat = mission.battery(res["board_J"] if sh is not None else res["E_J"], args.battery_wh, args.mah, args.volts,
+                                  args.conv_eff, args.usable, hi_board_J=mission.board(res["hi_J"], sh) if sh is not None else res["hi_J"],
+                                  margin=args.margin)
+        import peaks
+        pm = peaks.load_peak_model(args.peaks)
+        pk = mission.mission_peaks(res, pm)
     except (lockbox4.lb.LockboxError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    print(lockbox4.explain(res, bat))
+    print(lockbox4.explain(res, bat, pk, show_peaks=True))
+    return 0
+
+
+def cmd_peak_model(args) -> int:
+    import data
+    import peaks
+    ids = peaks.train_cell_ids(args.configs)
+    cat = data.catalogue()
+    cat = cat[cat["cell_id"].isin(ids)]
+    missing = sorted(set(ids) - set(cat["cell_id"]))
+    if cat.empty:
+        print("error: none of the training cells is in the catalogue", file=sys.stderr)
+        return 1
+    if missing:
+        print(f"warning: {len(missing)} training cells not in the catalogue, e.g. {missing[:3]}", file=sys.stderr)
+    df = peaks.peak_model(peaks.peaks_table(cat))
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(args.out, index=False)
+    print(f"peak model over {cat['cell_id'].nunique()} cells -> {args.out}\n{df.to_string(index=False)}")
     return 0
 
 
@@ -500,6 +523,15 @@ def add_mission_predict_args(p) -> None:
     p.add_argument("--volts", type=float, help="battery nominal voltage (with --mah)")
     p.add_argument("--conv-eff", type=float, default=0.90, help="DC-DC efficiency, an assumption (default 0.90)")
     p.add_argument("--usable", type=float, default=0.80, help="usable fraction of the capacity, an assumption (default 0.80)")
+    p.add_argument("--margin", type=float, default=0.25, help="safety margin on the required battery capacity (default 0.25)")
+    p.add_argument("--peaks", metavar="CSV", help="peak model (cli.py peak-model; default reports/r7/peak_model.csv if present)")
+
+
+def add_peak_model_args(p) -> None:
+    import peaks
+    p.add_argument("--configs", default=str(REPORTS / "r6" / "mode_a_configs_r6.csv"),
+                   help="Mode A config table whose cell_ids are the training cells (default the R6 table)")
+    p.add_argument("--out", default=str(peaks.PEAK_MODEL_CSV), help="CSV to write (default reports/r7/peak_model.csv)")
 
 
 def add_mode_a_args(p) -> None:
@@ -543,6 +575,9 @@ COMMANDS = {
                         "if lockbox5.py froze one, else R5): per-phase table, total with 90 % band, board energy and an optional "
                         "battery block; run lockbox5.py (or lockbox4.py) freeze first",
                         cmd_mission_predict, add_mission_predict_args),
+    "peak-model": ("peak / mean power ratios per (family, kind) over the R6 training cells (reads their 5 kHz traces; slow) "
+                   "-> reports/r7/peak_model.csv, used by mission-predict for peak power and current",
+                   cmd_peak_model, add_peak_model_args),
     "mission-replay": ("leave-one-profile-out replay of the swap and idle-decay models on the spent mission cells (exploratory) "
                        "-> reports/r6/mission_replay.csv", cmd_mission_replay, None),
     "battery-ready": ("evaluate gates G0-G6 (docs/battery-ready.md) from the lockbox-4 and mission scores in reports/r5/ (--round r6: "

@@ -166,7 +166,7 @@ def test_battery_numbers_by_hand():
     assert b["usable_Wh"] == pytest.approx(8.0)
     assert b["fraction_of_usable"] == pytest.approx(2000.0 / 3600.0 / 8.0)
     assert b["missions_per_charge"] == pytest.approx(14.4)
-    assert b["assumptions"] == ["assumption: DC-DC efficiency 0.90", "assumption: usable capacity 80 %"]
+    assert b["assumptions"] == ["assumption: DC-DC efficiency 0.90", "assumption: usable capacity 80 %", mission.UNIT_ASSUMPTION]
     c = mission.battery(1800.0, mAh=2000, volts=3.7, conv_eff=1.0, usable=1.0)        # 7.4 Wh
     assert c["usable_Wh"] == pytest.approx(7.4) and c["battery_J"] == pytest.approx(1800.0)
     assert c["missions_per_charge"] == pytest.approx(7.4 * 3600 / 1800)
@@ -287,3 +287,43 @@ def test_real_mission_validate_covers_the_r4_cells(real_missions, tmp_path):
             "truth_share_load", "truth_share_infer", "truth_share_idle"} <= set(v.columns)
     assert (v["lo_J"] <= v["pred_J"]).all() and (v["pred_J"] <= v["hi_J"]).all()
     assert s["mdape"].iloc[0] < s["naive_mdape"].iloc[0]                       # composing beats n_images * e
+
+
+# ------------------------------------------------------------------ R7 Phase 6: battery margin, sensitivity, peaks
+
+def test_required_capacity_uses_the_upper_band_margin_and_efficiency():
+    b = mission.battery(1800.0, battery_Wh=10.0, hi_board_J=2160.0, margin=0.25, conv_eff=0.90, usable=0.80)
+    assert b["required_Wh"] == pytest.approx(2160.0 / 3600 * 1.25 / (0.90 * 0.80))        # 1.0417 Wh
+    assert b["margin"] == 0.25 and b["hi_board_J"] == 2160.0
+    assert [r["conv_eff"] for r in b["sensitivity"]] == [0.80, 0.90, 0.95]
+    for r in b["sensitivity"]:
+        assert r["required_Wh"] == pytest.approx(2160.0 / 3600 * 1.25 / (r["conv_eff"] * 0.80))
+    assert b["sensitivity"][1]["required_Wh"] == pytest.approx(b["required_Wh"])
+    assert b["missions_per_charge"] == pytest.approx(1.0 / b["fraction_of_usable"])     # existing outputs stay
+    assert "for this Pi 5 unit; converter efficiency and usable fraction are assumptions" in b["assumptions"]
+    d = mission.battery(1800.0, battery_Wh=10.0)                                         # no band: the energy itself
+    assert d["required_Wh"] == pytest.approx(1800.0 / 3600 * 1.25 / (0.90 * 0.80)) and d["margin"] == 0.25
+
+
+def _pm():
+    return pd.DataFrame([{"family": f, "kind": k, "r_p99_10ms": 1.1, "r_max_1ms": r, "n_cells": 3}
+                         for f, r in [("*", 1.5)] for k in ("infer", "load", "idle")] +
+                        [{"family": "yolo", "kind": "infer", "r_p99_10ms": 1.2, "r_max_1ms": 2.0, "n_cells": 5}])
+
+
+def test_mission_peaks_arithmetic():
+    res = {"profile": {"phases": [{"kind": "idle"}, {"kind": "swap", "model": "yolo11n", "imgsz": 640},
+                                  {"kind": "infer", "model": "yolo11n", "imgsz": 640}]},
+           "per_image": {("yolo11n", 640): mission.PerImage(300.0, 0, 0, 100.0, 0, 0)},       # 3 W busy
+           "phases": [{"i": 0, "kind": "idle", "model": None, "E_J": 20.0, "duration_s": 5.0},
+                      {"i": 1, "kind": "swap", "model": "yolo11n", "E_J": 12.0, "duration_s": 2.0},
+                      {"i": 2, "kind": "infer", "model": "yolo11n", "E_J": 40.0, "duration_s": 20.0}]}
+    pk = mission.mission_peaks(res, _pm())
+    ph = {p["i"]: p for p in pk["phases"]}
+    assert ph[0]["mean_W"] == pytest.approx(4.0) and ph[0]["peak_W"] == pytest.approx(6.0)   # pooled idle ratio 1.5
+    assert ph[1]["mean_W"] == pytest.approx(6.0) and ph[1]["peak_W"] == pytest.approx(9.0)   # swap = load kind, pooled
+    assert ph[2]["mean_W"] == pytest.approx(3.0)                       # busy power e_mJ/t_ms, not E/duration (2 W)
+    assert ph[2]["peak_W"] == pytest.approx(6.0) and ph[2]["p99_W"] == pytest.approx(3.6)    # yolo family row
+    assert ph[2]["peak_A_5V1"] == pytest.approx(6.0 / 5.1)
+    assert pk["peak_W"] == pytest.approx(9.0) and pk["peak_A_5V1"] == pytest.approx(9.0 / 5.1)
+    assert mission.mission_peaks(res, None) is None

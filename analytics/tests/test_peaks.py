@@ -58,3 +58,50 @@ def test_a_phase_shorter_than_a_window_has_no_value_for_it():
     t = _trace().iloc[:5000 + 100]                    # forward is only 20 ms long
     r = peaks.phase_peaks(t).set_index("phase").loc["forward"]
     assert np.isfinite(r["P_W_max_10ms"]) and np.isnan(r["P_W_max_100ms"])
+
+
+# ------------------------------------------------------------------ peak model (R7 Phase 6)
+
+def _ptable():
+    """Synthetic peaks_table: two cells of yolo11n (family yolo) and one of resnet18 (family resnet); phases of every kind
+    plus ignored labels. Ratios p99/mean and max/mean are set by hand."""
+    def row(cell, base, phase, mean, p99, mx):
+        return {"cell_id": cell, "base_model": base, "phase": phase, "mean_P_W": mean, "P_W_p99_10ms": p99, "P_W_max_1ms": mx}
+    return pd.DataFrame([
+        row("a", "yolo11n", "forward", 10.0, 11.0, 12.0), row("a", "yolo11n", "load_weights", 5.0, 6.0, 8.0),
+        row("a", "yolo11n", "baseline_A", 4.0, 4.0, 5.0), row("a", "yolo11n", "sync:start", 6.0, 60.0, 60.0),
+        row("b", "yolo11n", "serve", 10.0, 12.0, 15.0), row("b", "yolo11n", "idle", 4.0, 4.4, 4.8),
+        row("c", "resnet18", "mission:3:infer", 8.0, 10.0, 16.0), row("c", "resnet18", "mission:0:load", 4.0, 5.0, 6.0),
+        row("c", "resnet18", "mission:1:idle", 4.0, 4.0, 4.0)])
+
+
+def test_kind_mapping():
+    k = {p: peaks.kind_of(p) for p in ["forward", "serve", "warmup", "first:forward", "mission:7:infer", "load_weights",
+                                       "mission:2:load", "idle", "baseline_A", "baseline_B", "mission:4:idle",
+                                       "sync:start", "mission:1:swap", "x"]}
+    assert [k[p] for p in ["forward", "serve", "warmup", "first:forward", "mission:7:infer"]] == ["infer"] * 5
+    assert k["load_weights"] == k["mission:2:load"] == "load"
+    assert k["idle"] == k["baseline_A"] == k["baseline_B"] == k["mission:4:idle"] == "idle"
+    assert k["sync:start"] is None and k["mission:1:swap"] is None and k["x"] is None
+
+
+def test_peak_model_quantile_family_rows_and_pooled_fallback():
+    m = peaks.peak_model(_ptable()).set_index(["family", "kind"])
+    assert ("*", "infer") in m.index and "sync:start" not in str(m.index)
+    # yolo infer: cells a (1.1, 1.2) and b (1.2, 1.5): 0.90 quantile by linear interpolation
+    y = m.loc[("yolo", "infer")]
+    assert y["n_cells"] == 2
+    assert y["r_p99_10ms"] == pytest.approx(np.quantile([1.1, 1.2], 0.9))
+    assert y["r_max_1ms"] == pytest.approx(np.quantile([1.2, 1.5], 0.9))
+    # pooled over the three cells
+    p = m.loc[("*", "infer")]
+    assert p["n_cells"] == 3 and p["r_max_1ms"] == pytest.approx(np.quantile([1.2, 1.5, 2.0], 0.9))
+    assert m.loc[("*", "load")]["n_cells"] == 2 and m.loc[("*", "idle")]["n_cells"] == 3
+
+
+def test_peak_model_lookup_falls_back_to_pooled():
+    m = peaks.peak_model(_ptable())
+    fam = m[(m["kind"] == "infer") & (m["family"] != "*")]["family"].iloc[0]
+    assert peaks.peak_ratios(m, "yolo11n", "infer")["family"] == peaks.mode_a_models.family_of("yolo11n")
+    assert peaks.peak_ratios(m, "never_seen_model", "infer")["family"] == "*"
+    assert peaks.peak_ratios(m, "yolo11n", "nokind") is None and fam
