@@ -34,7 +34,10 @@ KEYS = {"mobilenet_v3_small": "mbv3", "efficientnet_b0": "effb0", "resnet18": "r
         # v5 train and lockbox 4 (R5)
         "shufflenet_v2_x0_5": "shufv2x05", "regnet_x_400mf": "regnetx400", "mnasnet1_0": "mnasnet10",
         "shufflenet_v2_x1_5": "shufv2x15", "regnet_y_800mf": "regnety800", "vit_l_32": "vitl32",
-        "densenet121": "densenet121", "googlenet": "googlenet", "squeezenet1_1": "squeezenet11"}
+        "densenet121": "densenet121", "googlenet": "googlenet", "squeezenet1_1": "squeezenet11",
+        # lockbox 5 (R6)
+        "mnasnet0_5": "mnasnet05", "squeezenet1_0": "squeezenet10", "resnext50_32x4d": "resnext50",
+        "efficientnet_v2_s": "effv2s", "swin_v2_t": "swinv2t"}
 
 
 def _sdpa_cpu_flops(query_shape, key_shape, value_shape, *args, out_shape=None, **kwargs) -> int:

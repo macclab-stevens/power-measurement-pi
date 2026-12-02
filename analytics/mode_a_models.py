@@ -402,14 +402,16 @@ class M4Physics:
 
 # R4: architecture families (a base model not listed is its own family)
 FAMILY: dict[str, str] = {
-    **{m: "yolo" for m in ("yolov8n", "yolov8s", "yolov8m", "yolo11n", "yolo11s", "yolo11m", "yolo12n", "yolo12s", "yolo12m")},
+    **{m: "yolo" for m in ("yolov8n", "yolov8s", "yolov8m", "yolo11n", "yolo11s", "yolo11m", "yolo12n", "yolo12s", "yolo12m", "yolov8l")},
     **{m: "mobile" for m in ("mbv3", "mbv3l", "mbv2", "shufv2", "effb0", "effb1", "effb2",   # inverted-residual / depthwise CNNs
-                             "shufv2x05", "shufv2x15", "mnasnet10")},                          # R5: v5 and lockbox 4
+                             "shufv2x05", "shufv2x15", "mnasnet10",                           # R5: v5 and lockbox 4
+                             "mnasnet05", "effv2s")},                                         # R6: lockbox 5
     **{m: "regnet" for m in ("regnetx400", "regnety800")},
-    **{m: "resnet" for m in ("resnet18", "resnet34", "resnet50")},
+    **{m: "resnet" for m in ("resnet18", "resnet34", "resnet50", "resnext50")},
     **{m: "convnext" for m in ("convnextt", "convnexts")},
     **{m: "vit" for m in ("vitb16", "vitb32", "vitl32")},
-    **{m: "swin" for m in ("swint", "swins")},
+    **{m: "swin" for m in ("swint", "swins", "swinv2t")},
+    **{m: "squeezenet" for m in ("squeezenet11", "squeezenet10")},
     "maxvitt": "maxvit",
 }
 
