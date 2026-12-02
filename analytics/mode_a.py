@@ -35,6 +35,14 @@ on the same folds, nothing is chosen here):
   * `M5Pooled` (M4Physics plus architecture-family offsets, `mode_a_models`), a normal candidate on the same terms as M4Physics.
   * `AUTO_R4`: the lowest balanced inner error among `AUTO_AMONG` + `R4_EXTRA` (ties: first); `AUTO` itself still
     chooses among `AUTO_AMONG` only.
+
+R6 size-extrapolation guard (the other candidates, AUTO and AUTO_R4 are unchanged; pre-registered in
+docs/review/2026-12-02-r6-plan.md): `AUTO_R6` is AUTO, except for a test configuration whose `macs` (whole-model MACs, per
+configuration) lie outside [min, max] of `macs` over the training rows of that fold, which takes M4Physics's prediction and
+intervals (`y_pred`, `lo90`, `hi90`, `lo90_cf`, `hi90_cf`, plus its `params` and `n_resid`). No extra fit: the block is built
+from the AUTO and M4Physics rows of the fold. `extrapolated` (last column, in every candidate's rows) is True on such
+configurations; `flagged` is unchanged. Every target lists M4Physics, so the guard always has a physics model; a candidate
+list without it would give AUTO_R6 = AUTO (still with `extrapolated`).
 """
 import hashlib
 import itertools
@@ -58,6 +66,8 @@ LEARNED = ["M1Ridge", "M2Trees"]
 PARTS = {"latency": "latency_ms", "power": "mean_P_W"}
 FACTORED = ("M3Factored", "M4Physics", "M5Pooled")   # energy = latency part x power part
 AUTO_R4 = "AUTO_R4"
+AUTO_R6 = "AUTO_R6"
+GUARD_FALLBACK = "M4Physics"   # AUTO_R6 takes this candidate's rows outside the training macs range
 COMBOS = ("ENS", "STACK")   # combinations of the selected M1Ridge and M4Physics (no class of their own)
 R4_EXTRA = ["ENS", "STACK", "M5Pooled"]
 STACK_W = (0.0, 0.25, 0.5, 0.75, 1.0)   # weight of M1Ridge in STACK's log-space blend (M4Physics gets 1 - w)
@@ -68,7 +78,7 @@ AUTO_AMONG = {"energy_mJ": LEARNED + ["M3Factored", "M4Physics"], "latency_ms": 
               "mean_P_W": LEARNED + ["M4Physics"]}
 OUT_COLS = ["split", "fold", "similarity_class", "config_key", "base_model", "candidate", "target", "seed",
             "y_true", "y_pred", "lo90", "hi90", "lo90_cf", "hi90_cf", "novelty", "flagged", "threshold", "params",
-            "n_resid"]
+            "n_resid", "extrapolated"]
 
 
 def _json(p) -> str:
@@ -302,6 +312,10 @@ def _run_fold(train_t, test_t, fold_info: tuple, target: str, seed: int, desc, g
     train_models = sorted(set(train_t["base_model"]))
     nov = {m: _model_novelty(desc, m, train_models) for m in sorted(set(test_t["base_model"]))}
     novelty = test_t["base_model"].map(nov).to_numpy(float)
+    macs_tr = train_t["macs"].to_numpy(float)
+    macs_te = test_t["macs"].to_numpy(float)
+    with np.errstate(invalid="ignore"):
+        extrapolated = ~((macs_te >= np.nanmin(macs_tr)) & (macs_te <= np.nanmax(macs_tr)))   # R6; NaN macs counts as outside
 
     final = {n: np.asarray(_make(n, desc, seed).fit(train_t, target, sel[n]["params"]).predict(test_t), float)
              for n in names if n not in COMBOS}   # one refit per candidate; AUTO and AUTO_R4 reuse the chosen one
@@ -325,17 +339,27 @@ def _run_fold(train_t, test_t, fold_info: tuple, target: str, seed: int, desc, g
             "base_model": test_t["base_model"].to_numpy(), "candidate": label, "target": target, "seed": seed,
             "y_true": test_t[target].to_numpy(float), "y_pred": yhat, "lo90": lo, "hi90": hi,
             "lo90_cf": lo_cf, "hi90_cf": hi_cf, "novelty": novelty, "flagged": novelty > threshold, "threshold": threshold, "params": _json(shown),
-            "n_resid": int(resid.size)})
+            "n_resid": int(resid.size), "extrapolated": extrapolated})
 
     parts = [block(n, n, sel[n]["params"]) for n in names]
     parts.append(block(AUTO, auto, sel[auto]["params"]))
     parts.append(block(AUTO_R4, auto_r4, sel[auto_r4]["params"]))
+    r6 = parts[-2].assign(candidate=AUTO_R6)   # AUTO's rows, M4Physics's where extrapolated
+    if GUARD_FALLBACK in names and extrapolated.any():
+        phys = parts[names.index(GUARD_FALLBACK)]
+        swap = extrapolated
+        for col in ("y_pred", "lo90", "hi90", "lo90_cf", "hi90_cf", "n_resid"):
+            r6.loc[swap, col] = phys.loc[swap, col].to_numpy()
+        r6["params"] = np.where(swap, _json({"candidate": GUARD_FALLBACK, "params": sel[GUARD_FALLBACK]["params"]}),
+                                r6["params"])
+        r6["n_resid"] = r6["n_resid"].astype(int)
+    parts.append(r6)
     return pd.concat(parts, ignore_index=True)[OUT_COLS]
 
 
 def run_split(t: pd.DataFrame, folds: list, target: str, seed: int, desc: pd.DataFrame,
               n_jobs: int = 1, grids: dict | None = None) -> pd.DataFrame:
-    """Score every candidate (plus AUTO and AUTO_R4) on each outer fold: one row per (fold, test config, candidate).
+    """Score every candidate (plus AUTO, AUTO_R4 and AUTO_R6) on each outer fold: one row per (fold, test config, candidate).
     Results are identical for any `n_jobs`. `grids` defaults to `mode_a_models.GRIDS`."""
     if target not in CANDIDATES_BY_TARGET:
         raise ValueError(f"unknown target {target!r}")
@@ -396,7 +420,11 @@ def fit_candidates(t: pd.DataFrame, target: str, seed: int, desc: pd.DataFrame, 
     NaN when there are fewer than two residuals), `qcf` the half-width of the base-model conformal interval
     [p exp(-qcf), p exp(qcf)] (R4, `conformal_halfwidth`) and, for AUTO, the candidate it picked (the lowest balanced error among
     `AUTO_AMONG`, ties to the first). Only `t` is read. The R4 extras are not fitted unless `r4` (then M5Pooled is, ENS and STACK
-    never are: they have no model to freeze), so the frozen lockbox outputs keep exactly their candidates."""
+    never are: they have no model to freeze), so the frozen lockbox outputs keep exactly their candidates. With `r4` there is
+    also an `AUTO_R6` entry (R6 size-extrapolation guard): "model" an `mode_a_models.ExtrapolationGuard` (AUTO's model inside
+    [macs min, macs max] of `t`, the M4Physics model outside), "qcf" AUTO's and "qcf_physics" M4Physics's conformal half-width
+    (apply the one of the model that predicted the row), "chosen" AUTO's choice and "macs_range" (min, max) of `t["macs"]`;
+    its q5, q95, params and score are AUTO's. Targets without M4Physics (none) would get AUTO's entry unchanged."""
     if regime not in REGIMES:
         raise ValueError(f"unknown regime {regime!r}; expected one of {REGIMES}")
     if target not in CANDIDATES_BY_TARGET:
@@ -416,6 +444,11 @@ def fit_candidates(t: pd.DataFrame, target: str, seed: int, desc: pd.DataFrame, 
                   "chosen": n}
     auto = min(AUTO_AMONG[target], key=lambda n: sel[n]["score"])
     out[AUTO] = {**out[auto], "chosen": auto}
+    if r4 and GUARD_FALLBACK in out:
+        macs = t0["macs"].to_numpy(float)
+        lo, hi = float(np.nanmin(macs)), float(np.nanmax(macs))
+        out[AUTO_R6] = {**out[AUTO], "model": mm.ExtrapolationGuard(out[auto]["model"], out[GUARD_FALLBACK]["model"], lo, hi),
+                        "qcf": out[auto]["qcf"], "qcf_physics": out[GUARD_FALLBACK]["qcf"], "macs_range": (lo, hi)}
     return out
 
 

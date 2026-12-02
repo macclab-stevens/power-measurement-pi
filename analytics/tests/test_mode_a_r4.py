@@ -93,9 +93,9 @@ def test_existing_candidates_are_unchanged_by_the_r4_additions(runs, monkeypatch
     for tg in mm.TARGETS:
         old = mode_a.run_split(t, lomo(t), tg, 7, desc, grids=SMALL_GRIDS)
         new = res[tg]
-        assert set(old["candidate"]) - {"AUTO_R4"} == set(legacy[tg]) | {"AUTO"}
-        keep = new[new["candidate"].isin(set(old["candidate"]) - {"AUTO_R4"})].reset_index(drop=True)
-        old = old[old["candidate"] != "AUTO_R4"].reset_index(drop=True)
+        assert set(old["candidate"]) - {"AUTO_R4", "AUTO_R6"} == set(legacy[tg]) | {"AUTO"}
+        keep = new[new["candidate"].isin(set(old["candidate"]) - {"AUTO_R4", "AUTO_R6"})].reset_index(drop=True)
+        old = old[~old["candidate"].isin(["AUTO_R4", "AUTO_R6"])].reset_index(drop=True)
         pd.testing.assert_frame_equal(old, keep, check_exact=True)
 
 
@@ -229,5 +229,5 @@ def test_fit_candidates_keeps_the_frozen_candidate_set_unless_r4(runs):
     a = mode_a.fit_candidates(t, "mean_P_W", 1, desc, "new-model", SMALL_GRIDS)
     assert set(a) == set(LEGACY) - {"M3Factored"}
     b = mode_a.fit_candidates(t, "mean_P_W", 1, desc, "new-model", SMALL_GRIDS, r4=True)
-    assert set(b) == set(a) | {"M5Pooled"}
+    assert set(b) == set(a) | {"M5Pooled", "AUTO_R6"}
     assert b["AUTO"]["chosen"] == a["AUTO"]["chosen"] and b["M5Pooled"]["model"].predict(t).shape == (len(t),)

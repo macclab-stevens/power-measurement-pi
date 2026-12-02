@@ -473,6 +473,28 @@ class M5Pooled(M4Physics):
         return M4Physics.predict_power(self, test) * self._shift(test, self.pwr_offset_)
 
 
+class ExtrapolationGuard:
+    """R6 `AUTO_R6` model: `inner` (AUTO's chosen model) on rows whose `macs` lie inside [macs_lo, macs_hi] (the range over the
+    training rows), `physics` (M4Physics) on every other row, including a non-finite `macs`. Both are fitted models; the
+    guard fits nothing itself. Plain attributes only, so it pickles with the models it holds."""
+
+    def __init__(self, inner, physics, macs_lo: float, macs_hi: float):
+        self.inner, self.physics = inner, physics
+        self.macs_lo, self.macs_hi = float(macs_lo), float(macs_hi)
+
+    def extrapolated(self, test) -> np.ndarray:
+        """True where the row's macs are outside the training range (or not finite)."""
+        m = np.asarray(test["macs"], float)
+        return ~((m >= self.macs_lo) & (m <= self.macs_hi))
+
+    def predict(self, test):
+        out = np.asarray(self.inner.predict(test), float).copy()
+        out_of_range = self.extrapolated(test)
+        if out_of_range.any():
+            out[out_of_range] = np.asarray(self.physics.predict(test), float)[out_of_range]
+        return out
+
+
 CANDIDATES: dict[str, type] = {"B0Median": B0Median, "B1MacsProportional": B1MacsProportional,
                                "B2NearestModel": B2NearestModel, "B3LogLinear": B3LogLinear,
                                "M1Ridge": M1Ridge, "M2Trees": M2Trees, "M3Factored": M3Factored,

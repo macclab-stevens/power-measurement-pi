@@ -8,7 +8,7 @@ import r5
 
 def test_sources_and_holdouts_cover_the_r5_sources():
     assert {"v5", "lockbox4", "mission"} <= set(data.SOURCES)
-    assert {"lockbox", "lockbox2", "lockbox3", "lockbox4", "mission"} == set(data.HOLDOUT_SOURCES)
+    assert {"lockbox", "lockbox2", "lockbox3", "lockbox4", "mission", "lockbox5", "mission2"} == set(data.HOLDOUT_SOURCES)
     assert set(r5.HOLDOUTS) == {"lockbox", "lockbox4", "mission"} and "lockbox3" in r5.TRAIN_SOURCES
     assert r5.MODELS == r4.MODELS + r5.LOCKBOX3_MODELS + r5.V5_MODELS
 
