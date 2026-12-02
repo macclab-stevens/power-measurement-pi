@@ -1,0 +1,20 @@
+{
+  "energy_per_frame_mJ": 26678.328125,
+  "dyn_energy_per_frame_mJ": 14066.607713637892,
+  "latency_ms_per_frame": 2805.3628309157466,
+  "energy_per_image_mJ": 26678.328125,
+  "n_frames": 29,
+  "batch": 1,
+  "baseline_mean_P_W": 4.495575428009033,
+  "by_mode": {
+    "forward": {
+      "n_frames": 29,
+      "energy_per_frame_mJ": 26678.328125,
+      "dyn_energy_per_frame_mJ": 14066.607713637892,
+      "latency_ms_per_frame": 2805.3628309157466
+    }
+  },
+  "variant": "yolov8l",
+  "holdout": null,
+  "map_reference": null
+}
