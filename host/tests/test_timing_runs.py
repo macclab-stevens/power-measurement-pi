@@ -184,3 +184,93 @@ def test_main_exit_code_and_summary(tmp_path, monkeypatch, capsys):
         assert tr.main(["run", "--specs", str(specs), "--out-dir", str(tmp_path)]) == code
     out = capsys.readouterr().out
     assert "done 1, refused 1, failed 0" in out and "done 0, refused 0, failed 1" in out
+
+
+# ---- Task 7b: op_profile specs --------------------------------------------------------------------------------------
+ID = "resnet18_224_ondemand_fp32_t4_b1"
+
+
+def test_command_op_profile():
+    toks = shlex.split(tr.ssh_command({**SPEC, "op_profile": "5"}, "a_b", "/r").split("&&", 2)[2])
+    assert toks[toks.index("--op-profile") + 1] == "5"
+    assert toks[toks.index("--op-out") + 1] == "/tmp/r7timing/a_b_ops.csv"
+    for sp in (SPEC, {**SPEC, "op_profile": ""}, {**SPEC, "op_profile": "0"}):
+        t = shlex.split(tr.ssh_command(sp, "a_b", "/r").split("&&", 2)[2])
+        assert "--op-profile" not in t and "--op-out" not in t
+
+
+def _scp_both(error=None):
+    def f(cmd):
+        dest = cmd[-1]
+        if dest.endswith("_ops.csv"):
+            open(dest, "w").write("op,ms\n")
+        else:
+            open(dest, "w").write(json.dumps({"refused": False, **({"op_profile_error": error} if error else {})}))
+        return 0, ""
+    return f
+
+
+def test_op_profile_second_scp(tmp_path):
+    r = FakeRun(scp=_scp_both())
+    rows = _run(tmp_path, [{**SPEC, "op_profile": "5"}], r)
+    scps = [c for c in r.calls if c[0] == "scp"]
+    assert [c[-2] for c in scps] == [f"h:/tmp/r7timing/{ID}.json", f"h:/tmp/r7timing/{ID}_ops.csv"]
+    assert (tmp_path / "L" / f"{ID}_ops.csv").exists() and rows[0]["rc"] == 0
+    r = FakeRun(scp=_scp_writes())
+    _run(tmp_path / "n", [SPEC], r)
+    assert sum(c[0] == "scp" for c in r.calls) == 1
+
+
+def test_op_profile_error_not_done_and_no_csv_scp(tmp_path):
+    r = FakeRun(scp=_scp_both(error="boom"))
+    rows = _run(tmp_path, [{**SPEC, "op_profile": "5"}], r)
+    assert sum(c[0] == "scp" for c in r.calls) == 1 and sum("timing.py" in c[-1] for c in r.calls) == 1
+    assert rows[0]["rc"] == tr.EXIT_OP_PROFILE and "boom" in rows[0]["stderr_tail"]
+    assert not tr.is_done(tmp_path / "L" / f"{ID}.json", need_ops=True)
+
+
+def test_resume_rule_op_profile(tmp_path):
+    j = tmp_path / f"{ID}.json"
+    j.write_text('{"refused": false}')
+    assert tr.is_done(j) and not tr.is_done(j, need_ops=True)      # CSV missing
+    (tmp_path / f"{ID}_ops.csv").write_text("op\n")
+    assert tr.is_done(j, need_ops=True)
+    j.write_text('{"refused": false, "op_profile_error": "x"}')
+    assert not tr.is_done(j, need_ops=True) and tr.is_done(j)
+    j.write_text('{"refused": true}')
+    assert not tr.is_done(j, need_ops=True)
+    # run_specs honours it: JSON done but CSV absent -> rerun; with the CSV -> skip
+    d = tmp_path / "L"
+    d.mkdir()
+    (d / f"{ID}.json").write_text('{"refused": false}')
+    r = FakeRun(scp=_scp_both())
+    _run(tmp_path, [{**SPEC, "op_profile": "3"}], r)
+    assert any("timing.py" in c[-1] for c in r.calls)
+    r = FakeRun()
+    _run(tmp_path, [{**SPEC, "op_profile": "3"}], r)
+    assert not any("timing.py" in c[-1] for c in r.calls)
+
+
+def test_specs_from_table_op_profile(tmp_path):
+    t = _table(tmp_path, ["yolo11n,fp32,640,1,4,2400\n"])
+    assert tr.specs_from_table(t, KEYS, op_profile=7)[0]["op_profile"] == "7"
+    assert tr.specs_from_table(t, KEYS)[0]["op_profile"] == ""
+    out = tmp_path / "s.csv"
+    tr.write_specs(tr.specs_from_table(t, KEYS, op_profile=7), out)
+    assert tr.read_specs(out)[0]["op_profile"] == "7"
+
+
+def test_old_format_spec_csv(tmp_path):
+    old = tmp_path / "old.csv"
+    cols = [c for c in tr.SPEC_COLS if c != "op_profile"]
+    old.write_text(",".join(cols) + "\n" + ",".join(SPEC[c] for c in cols) + "\n")
+    s = tr.read_specs(old)[0]
+    assert s["op_profile"] == "" and "--op-profile" not in tr.ssh_command(s, "x", "/r")
+
+
+def test_main_op_profile_flag(tmp_path, monkeypatch):
+    t = _table(tmp_path, ["yolo11n,fp32,640,1,4,2400\n"])
+    monkeypatch.setattr(tr, "load_keys", lambda: KEYS)
+    out = tmp_path / "s.csv"
+    assert tr.main(["specs-from-table", "--table", str(t), "--out", str(out), "--op-profile", "4"]) == 0
+    assert tr.read_specs(out)[0]["op_profile"] == "4"

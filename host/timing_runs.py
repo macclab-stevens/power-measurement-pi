@@ -1,7 +1,7 @@
 """NUC-side driver for Pi timing runs (R7): runs src/timing.py on the Pi over ssh for a list of configurations and
 collects the JSON files.
 
-  timing_runs.py specs-from-table [--table T.csv] --out S.csv   spec CSV for the R6 mode-A table (fp32, batch 1, threads 4)
+  timing_runs.py specs-from-table [--table T.csv] [--op-profile K] --out S.csv   spec CSV for the R6 mode-A table (fp32, batch 1, threads 4)
   timing_runs.py run --specs S.csv --out-dir DIR [--host H] [--repo R] [--label NAME]
 
 Why a driver: the 104 R6 configurations and the reproducibility test are the same job, many specs one after the other
@@ -32,12 +32,13 @@ FLOP_COUNT = REPO / "tools" / "flop_count.py"
 TABLE = REPO / "analytics" / "reports" / "r6" / "mode_a_configs_r6.csv"
 DEFAULT_REPO = "~/Desktop/power-measurement-pi"
 PI_OUT = "/tmp/r7timing"
-SPEC_COLS = ("model", "imgsz", "cpu_mhz", "threads", "quant", "batch", "frames", "warmup", "heat_soak_s", "fan")
+SPEC_COLS = ("model", "imgsz", "cpu_mhz", "threads", "quant", "batch", "frames", "warmup", "heat_soak_s", "fan", "op_profile")
 RETRY_WAIT_S = 30
 TAIL_CHARS = 600
 # `pytho[n]`: the pattern must not match the ssh command line that carries it
 BUSY_CMD = "pgrep -af 'pytho[n].*(run|timing)\\.py'"
 IDLE_WAIT_S, IDLE_MAX_S = 30, 20 * 60      # wait for a leftover timing.py (after a local timeout) to finish
+EXIT_OP_PROFILE = 5                         # run_specs row rc: timing JSON written but op profiling failed (no CSV)
 EXIT_NOT_CLEAN = 4                          # main: some spec ended refused or failed
 NO_TIMEOUT_S = 1800            # per spec on top of the heat soak: model load + warmup + frames of the slowest models
 
@@ -70,14 +71,16 @@ def run_model(base: str, inv: dict) -> str:
     return f"torchvision:{inv[base]}"
 
 
-def specs_from_table(table: Path, keys: dict | None = None, frames: int = 50, warmup: int = 10) -> list[dict]:
+def specs_from_table(table: Path, keys: dict | None = None, frames: int = 50, warmup: int = 10,
+                     op_profile: int = 0) -> list[dict]:
     inv = invert_keys(load_keys() if keys is None else keys)
     out = []
     for r in csv.DictReader(open(table)):
         if r["precision"] != "fp32" or r["batch"] != "1" or r["threads"] != "4":
             continue
         out.append({"model": run_model(r["base_model"], inv), "imgsz": r["imgsz"], "cpu_mhz": r["cpu_mhz"], "threads": "4",
-                    "quant": "fp32", "batch": "1", "frames": str(frames), "warmup": str(warmup), "heat_soak_s": "", "fan": ""})
+                    "quant": "fp32", "batch": "1", "frames": str(frames), "warmup": str(warmup), "heat_soak_s": "", "fan": "",
+                    "op_profile": str(op_profile) if op_profile else ""})
     return out
 
 
@@ -116,17 +119,31 @@ def ssh_command(spec: dict, sid: str, repo: str) -> str:
     for flag, col in (("--cpu-mhz", "cpu_mhz"), ("--fan", "fan"), ("--heat-soak-s", "heat_soak_s")):
         if spec[col]:
             args += [flag, spec[col]]
+    if spec.get("op_profile") and int(spec["op_profile"]) > 0:
+        args += ["--op-profile", str(int(spec["op_profile"])), "--op-out", f"{PI_OUT}/{sid}_ops.csv"]
     args += ["--out", f"{PI_OUT}/{sid}.json"]
     return (f"cd {_remote_dir(repo)} && mkdir -p {PI_OUT} && .venv/bin/python src/timing.py {shlex.join(args)}")
 
 
-def is_done(path: Path) -> bool:
-    """Resume rule: the JSON exists, parses and was not refused."""
+def ops_path(path: Path) -> Path:
+    """Local per-op CSV beside a result JSON: <id>.json -> <id>_ops.csv."""
+    return Path(path).with_name(Path(path).stem + "_ops.csv")
+
+
+def wants_ops(spec: dict) -> bool:
+    return bool(spec.get("op_profile")) and int(spec["op_profile"]) > 0
+
+
+def is_done(path: Path, need_ops: bool = False) -> bool:
+    """Resume rule: the JSON exists, parses and was not refused. With need_ops (spec has op_profile) it must also carry
+    no op_profile_error and the _ops.csv must exist locally."""
     try:
         d = json.loads(Path(path).read_text())
     except (OSError, ValueError):
         return False
-    return isinstance(d, dict) and d.get("refused") is False
+    if not (isinstance(d, dict) and d.get("refused") is False):
+        return False
+    return not need_ops or ("op_profile_error" not in d and ops_path(path).exists())
 
 
 def ssh_cmd(host: str, remote: str) -> list[str]:
@@ -153,6 +170,21 @@ def wait_idle(host: str, runner, sleep) -> None:
     raise PiBusy(f"Pi never became idle within {IDLE_MAX_S} s; aborting the run")
 
 
+def _fetch_ops(spec: dict, local: Path, host: str, sid: str, runner, out: str) -> tuple[int, str]:
+    """Second scp: the per-op CSV. timing.py exits 0 with `op_profile_error` in the JSON (and no CSV) when profiling failed;
+    that is not an ssh/transport fault, so it is not retried (EXIT_OP_PROFILE) and not copied, but it is reported as failed
+    and the next invocation reruns it (is_done)."""
+    try:
+        err = json.loads(local.read_text()).get("op_profile_error")
+    except (OSError, ValueError, AttributeError):
+        err = None
+    if err:
+        return EXIT_OP_PROFILE, f"op_profile_error: {err}"
+    rc, cp_out = runner(["scp", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+                         f"{host}:{PI_OUT}/{sid}_ops.csv", str(ops_path(local))], 120)
+    return (0, out) if rc == 0 else (rc, f"scp of ops csv failed: {cp_out}")
+
+
 def run_specs(specs: list[dict], out_dir, label: str, host: str = ex.PI, repo: str = DEFAULT_REPO,
               runner=default_runner, sleep=time.sleep, keys: dict | None = None) -> list[dict]:
     rc, out = runner(ssh_cmd(host, BUSY_CMD), 30)
@@ -167,7 +199,7 @@ def run_specs(specs: list[dict], out_dir, label: str, host: str = ex.PI, repo: s
     for spec in specs:
         sid = spec_id(spec, keys)
         local = d / f"{sid}.json"
-        if is_done(local):
+        if is_done(local, wants_ops(spec)):
             print(f"skip {sid} (done)", flush=True)
             continue
         timeout = NO_TIMEOUT_S + float(spec["heat_soak_s"] or 0)
@@ -180,7 +212,9 @@ def run_specs(specs: list[dict], out_dir, label: str, host: str = ex.PI, repo: s
                 cp_rc, cp_out = runner(["scp", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", src, str(local)], 120)
                 if cp_rc != 0:
                     rc, out = cp_rc, f"scp failed: {cp_out}"
-            if rc in (0, 3) or attempt == 2:
+                elif rc == 0 and wants_ops(spec):
+                    rc, out = _fetch_ops(spec, local, host, sid, runner, out)
+            if rc in (0, 3, EXIT_OP_PROFILE) or attempt == 2:
                 break
             sleep(RETRY_WAIT_S)
         row = {"id": sid, "spec": spec, "rc": rc, "attempts": attempt, "wall_s": round(time.time() - t0, 1),
@@ -199,6 +233,7 @@ def main(argv=None) -> int:
     s.add_argument("--out", required=True)
     s.add_argument("--frames", type=int, default=50)
     s.add_argument("--warmup", type=int, default=10)
+    s.add_argument("--op-profile", type=int, default=0, help="K extra profiled frames per spec (0: none)")
     r = sub.add_parser("run")
     r.add_argument("--specs", required=True)
     r.add_argument("--out-dir", required=True)
@@ -207,7 +242,7 @@ def main(argv=None) -> int:
     r.add_argument("--label", default=time.strftime("run_%Y%m%d_%H%M%S"))
     a = ap.parse_args(argv)
     if a.cmd == "specs-from-table":
-        specs = specs_from_table(Path(a.table), frames=a.frames, warmup=a.warmup)
+        specs = specs_from_table(Path(a.table), frames=a.frames, warmup=a.warmup, op_profile=a.op_profile)
         write_specs(specs, a.out)
         print(f"wrote {len(specs)} specs to {a.out}")
         return 0
