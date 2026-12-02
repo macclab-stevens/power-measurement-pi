@@ -5,6 +5,7 @@ Later tasks add a subcommand by writing one `cmd_<name>(args)` function (plus an
 """
 import argparse
 import sys
+from pathlib import Path
 
 import cli_lockbox
 import cli_report
@@ -258,6 +259,42 @@ def cmd_mission_validate(args) -> int:
     return 0
 
 
+def cmd_battery_ready(args) -> int:
+    import lockbox4
+    try:
+        frames = lockbox4.read_score_frames()
+    except FileNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    rows = lockbox4.gates(frames)
+    for r in rows:
+        v = "documented" if r["passed"] is None else ("PASS" if r["passed"] else "FAIL")
+        print(f"{r['gate']}  {v:10s} {r['criterion']}: {r['value']}")
+    ready, failed = lockbox4.battery_ready(rows)
+    print(f"BATTERY_READY: {'true' if ready else 'false'}" + (f" (failed: {', '.join(failed)})" if failed else ""))
+    return 0
+
+
+def cmd_mission_predict(args) -> int:
+    import json
+    import lockbox4
+    import mission
+    try:
+        prof = json.loads(Path(args.profile).read_text())
+        b = lockbox4.load_bundle()
+        res = lockbox4.predict_mission(prof, b["ctx"], b["load_model"], b["idle"], b["offsets"], b["share"])
+        bat = None
+        if args.battery_wh is not None or args.mah is not None or args.volts is not None:
+            if res["board_J"] is None:
+                raise ValueError(f"no harness share for rig {res['profile']['rig']!r}: cannot give the board energy a battery needs")
+            bat = mission.battery(res["board_J"], args.battery_wh, args.mah, args.volts, args.conv_eff, args.usable)
+    except (lockbox4.lb.LockboxError, ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(lockbox4.explain(res, bat))
+    return 0
+
+
 def cmd_mode_l(args) -> int:
     import data
     import derive
@@ -399,6 +436,15 @@ def add_mission_args(p) -> None:
                    help="whose held-out S-LOMO AUTO predictions to replay: R4 (default) or R5 (needs the R5 Mode A runs)")
 
 
+def add_mission_predict_args(p) -> None:
+    p.add_argument("profile", help="analytics-format mission profile (JSON: rig, cpu_mhz, fan_mode, phases; see mission.validate_profile)")
+    p.add_argument("--battery-wh", type=float, help="battery capacity in Wh (or --mah and --volts)")
+    p.add_argument("--mah", type=float, help="battery capacity in mAh (with --volts)")
+    p.add_argument("--volts", type=float, help="battery nominal voltage (with --mah)")
+    p.add_argument("--conv-eff", type=float, default=0.90, help="DC-DC efficiency, an assumption (default 0.90)")
+    p.add_argument("--usable", type=float, default=0.80, help="usable fraction of the capacity, an assumption (default 0.80)")
+
+
 def add_mode_a_args(p) -> None:
     p.add_argument("--label", choices=["monsoon", "board"], default="monsoon",
                    help="target the Monsoon's measured energy and power (default) or the board's, i.e. minus the "
@@ -436,6 +482,11 @@ COMMANDS = {
     "mission-validate": ("replay every R4 hooks-off cell as a mission (idle, load, inference, serve) with the mission "
                          "composer and held-out predictions -> reports/r5/mission_validate{,_summary}.csv",
                          cmd_mission_validate, add_mission_args),
+    "mission-predict": ("energy of a mission profile (idle, load, infer phases) from the frozen R5 bundle: per-phase table, total "
+                        "with 90 % band, board energy and an optional battery block; run lockbox4.py freeze first",
+                        cmd_mission_predict, add_mission_predict_args),
+    "battery-ready": ("evaluate gates G0-G6 (docs/battery-ready.md) from the lockbox-4 and mission scores in reports/r5/; prints "
+                      "BATTERY_READY: true|false", cmd_battery_ready, None),
     "windows": ("build derived/windows_r2.parquet (100 ms counter windows) and derived/pmic_windows_r2.parquet "
                 "(5 s PMIC windows); print drop, guard and memory figures", cmd_windows, add_derive_args),
     "mode-l": ("Mode L ladder (leave one YOLO model out), PMIC-only check and probe mode -> "

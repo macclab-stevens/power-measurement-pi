@@ -10,7 +10,7 @@ mission-holdout scores (`analytics/reports/r5/lockbox4.md`), never from cross-va
 | G1 Per-image | Lockbox 4 AUTO energy MdAPE ≤ 8 % | lockbox-4 score |
 | G2 Tail | Lockbox 4 AUTO energy MaxAPE ≤ 20 % on seen families | lockbox-4 score |
 | G3 Mission | Mission holdout total-energy MdAPE ≤ 10 % | mission score |
-| G4 Interval | Mission 90 % band covers ≥ 80 % of mission cells, and its median half-width is ≤ 1.5 × the median absolute error | mission score |
+| G4 Interval | Mission 90 % band covers ≥ 80 % of mission cells, and its median half-width is ≤ 1.5 × the median absolute error (both relative: half-width ÷ predicted energy, error ÷ measured energy, because the missions differ about 3× in energy) | mission score |
 | G5 Family | Unseen-family MdAPE < 25 %, or the composer flags those models as not supported (novelty flag) | lockbox-4 score |
 | G6 Harness | Board-corrected energy is reported beside the Monsoon energy; the harness loss is a one-signed bias, not a ± band | composer output |
 

@@ -1,0 +1,527 @@
+"""Lockbox 4 and the mission holdout (R5): pre-registered configurations, freeze and score refusals, seen families, profile
+expansion, mission scoring on synthetic cells, battery-ready gates and mission-predict on a synthetic bundle."""
+import importlib.util
+import json
+import sys
+
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+import cli
+import lockbox as lb
+import lockbox4
+import mission
+import r5
+import settings
+import static
+
+REPO = settings.HERE.parent
+V5 = list(r5.V5_MODELS)
+
+
+def _src_mission():
+    spec = importlib.util.spec_from_file_location("src_mission_t", REPO / "src" / "mission_profile.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# ------------------------------------------------------------------ pre-registration
+
+def test_configs_and_missions_match_matrix_v5():
+    sys.path.insert(0, str(REPO / "host"))
+    import matrix_v5
+    planned = {(matrix_v5.model_key(c.model), c.imgsz, c.mhz) for c in matrix_v5.LOCKBOX4}
+    assert planned == set(lockbox4.CONFIGS) and set(lockbox4.SEEN_FAMILY_PREREG) == {m for m, _, _ in lockbox4.CONFIGS}
+    assert tuple(matrix_v5.MISSIONS) == lockbox4.MISSIONS and matrix_v5.MISSION_MHZ == lockbox4.MISSION_FIXED["cpu_mhz"]
+    assert set(r5.V5_MODELS) <= set(matrix_v5.SHORT.values())
+
+
+def test_feature_rows_are_hooks_off_at_their_clocks():
+    t, shas = lockbox4.feature_rows()
+    assert len(t) == 6 and set(shas) == {(m, s) for m, s, _ in lockbox4.CONFIGS}
+    assert dict(zip(t["base_model"], t["cpu_mhz"])) == {m: mhz for m, _, mhz in lockbox4.CONFIGS}
+    assert (t["hooks_on"] == 0).all() and t["config_key"].str.endswith("|hooks=off").all()
+    attn = dict(zip(t["base_model"], t["frac_attn"]))
+    assert attn["vitl32"] > 0.3 and all(v == 0 for m, v in attn.items() if m != "vitl32")
+
+
+def test_missing_static_csv_names_the_file():
+    with pytest.raises(lb.LockboxError, match=r"nosuchmodel_224\.csv"):
+        lockbox4.build_rows([("nosuchmodel", 224, 2400)], None, (lockbox4.STATIC_DIR,))
+
+
+# ------------------------------------------------------------------ seen families
+
+def test_seen_family_from_the_r5_training_models():
+    got = lockbox4.seen_family(r5.MODELS)
+    assert got == lockbox4.SEEN_FAMILY_PREREG
+    assert got["shufv2x15"] and got["regnety800"] and got["vitl32"]
+    assert not (got["densenet121"] or got["googlenet"] or got["squeezenet11"])
+
+
+def test_seen_family_refuses_missing_family_member_and_leaked_models():
+    without_regnet = [m for m in r5.MODELS if m != "regnetx400"]
+    with pytest.raises(lb.LockboxError, match="regnety800"):
+        lockbox4.seen_family(without_regnet)                       # v5 not collected yet: regnety800 would be unseen
+    with pytest.raises(lb.LockboxError, match="in the training table"):
+        lockbox4.seen_family(r5.MODELS + ["googlenet"])
+
+
+def test_check_training_refuses_holdout_cells():
+    cat = pd.DataFrame({"cell_id": ["a", "b", "c"], "source": ["v4", "lockbox3", "lockbox4"]})
+    lockbox4._check_training(pd.DataFrame({"cell_ids": ["a;b"]}), cat)
+    with pytest.raises(lb.LockboxError, match="holdout"):
+        lockbox4._check_training(pd.DataFrame({"cell_ids": ["a;c"]}), cat)
+
+
+# ------------------------------------------------------------------ freeze refusals
+
+def test_freeze_refuses_when_cells_exist(monkeypatch):
+    monkeypatch.setattr(lockbox4, "cells_exist", lambda: True)
+    with pytest.raises(lb.LockboxError, match="already exist"):
+        lockbox4.freeze(0)
+
+
+@pytest.mark.parametrize("which", ["PRED", "MISSION_PRED"])
+def test_freeze_refuses_when_predictions_exist(tmp_path, monkeypatch, which):
+    monkeypatch.setattr(lockbox4, "cells_exist", lambda: False)
+    monkeypatch.setattr(lockbox4, "PRED", tmp_path / "lockbox4_predictions.csv")
+    monkeypatch.setattr(lockbox4, "MISSION_PRED", tmp_path / "mission_predictions.csv")
+    getattr(lockbox4, which).write_text("x\n")
+    with pytest.raises(lb.LockboxError, match="exists"):
+        lockbox4.freeze(0)
+
+
+def test_cells_exist_sees_both_sources(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANALYTICS_DATA", str(tmp_path))
+    assert not lockbox4.cells_exist()
+    (tmp_path / "mission" / "cells" / "m1").mkdir(parents=True)
+    assert lockbox4.cells_exist()
+    assert not lockbox4.cells_exist(("lockbox4",))
+
+
+# ------------------------------------------------------------------ profile expansion
+
+NESTED = {"name": "N", "phases": [
+    {"kind": "idle", "duration_s": 5},
+    {"kind": "load", "model": "yolo11n.pt", "imgsz": 640},
+    {"kind": "repeat", "times": 2, "phases": [
+        {"kind": "infer", "model": "yolo11n.pt", "n_images": 3, "gap_s": 0.1},
+        {"kind": "repeat", "times": 3, "phases": [{"kind": "idle", "duration_s": 1}]},
+        {"kind": "load", "model": "torchvision:resnet50", "imgsz": 224},
+        {"kind": "infer", "model": "torchvision:resnet50", "n_images": 2}]},
+    {"kind": "idle", "duration_s": 2}]}
+
+
+def test_expand_profile_labels_match_the_run_time_expansion():
+    src = _src_mission()
+    src.validate(NESTED)
+    prof = mission.expand_profile(NESTED, 2400, "full", "nov2026")
+    run = src.expand(NESTED)
+    assert [p["label"] for p in prof["phases"]] == [r["label"] for r in run] and len(run) == 3 + 2 * 6
+    assert [p["i"] for p in prof["phases"]] == list(range(len(run)))
+    assert [p["kind"] for p in prof["phases"]] == [r["kind"] for r in run]
+    mission.validate_profile(prof)
+    assert prof["phases"][2]["model"] == "yolo11n" and prof["phases"][2]["imgsz"] == 640      # infer takes its load's size
+    assert {p["model"] for p in prof["phases"] if p["kind"] == "infer"} == {"yolo11n", "resnet50"}
+    assert (prof["rig"], prof["cpu_mhz"], prof["fan_mode"], prof["name"]) == ("nov2026", 2400, "full", "N")
+    assert NESTED["phases"][2]["phases"][0]["model"] == "yolo11n.pt"                           # the input is not modified
+
+
+@pytest.mark.parametrize("name", lockbox4.MISSIONS)
+def test_expand_profile_matches_the_committed_missions(name):
+    src = _src_mission()
+    sp = json.loads((lockbox4.MISSION_DIR / f"{name}.json").read_text())
+    prof, sha = lockbox4.load_profile_file(name)
+    assert [p["label"] for p in prof["phases"]] == [r["label"] for r in src.expand(sp)] and len(sha) == 64
+    assert all(p["model"] in {"yolo11n", "mbv3", "resnet50", "effb0"} for p in prof["phases"] if p["kind"] != "idle")
+
+
+def test_short_model_names_and_unknown_model():
+    assert mission.short_model("yolo11n.pt") == "yolo11n"
+    assert mission.short_model("torchvision:mobilenet_v3_small") == "mbv3"
+    assert mission.short_model("torchvision:vit_l_32") == "vitl32"
+    with pytest.raises(ValueError, match="no short name"):
+        mission.short_model("torchvision:nonesuch")
+    with pytest.raises(ValueError, match="before any load"):
+        mission.expand_profile({"phases": [{"kind": "infer", "model": "yolo11n.pt", "n_images": 1}]}, 2400, "full", "nov2026")
+
+
+# ------------------------------------------------------------------ predictions with fake models
+
+class Fake:
+    """predict = k * whole-model GMACs (a stand-in for a fitted AUTO model)."""
+
+    def __init__(self, k):
+        self.k = k
+
+    def predict(self, f):
+        return np.asarray(f["macs_total"], float) / 1e9 * self.k
+
+
+def _static_table(dirs=("v5_static",)):
+    feats = {}
+    for d in dirs:
+        for k, lt in static.static_layer_tables(settings.HERE / d).items():
+            feats[k] = static.features_from_layer_table(lt)
+    st = pd.DataFrame.from_dict(feats, orient="index")
+    st.index = pd.MultiIndex.from_tuples(st.index, names=["base_model", "imgsz"])
+    return static.add_flops(st.sort_index())
+
+
+def _ctx(threshold=0.0, k_seen=40.0, k_new=100.0):
+    st = _static_table()
+    sel = lambda k: {t: {"model": Fake(k * m), "qcf": q} for t, m, q in (("energy_mJ", 1.0, 0.1), ("latency_ms", 0.6, 0.2))}   # noqa: E731
+    return lockbox4.Ctx(sel(k_seen), sel(k_new), V5, static.model_descriptor(st), threshold, st)
+
+
+def _load_model():
+    rows = [{"base_model": m, "imgsz": 224, "params": p, "precision": "fp32", "cpu_mhz": 2400, "E_load_J": 2.0 * p / 1e6,
+             "t_load_s": 0.5 * p / 1e6} for m, p in (("a", 2e6), ("b", 5e6), ("c", 11e6), ("d", 25e6), ("e", 40e6))]
+    return mission.LoadModel.fit(pd.DataFrame(rows))
+
+
+IDLE = pd.DataFrame([{"rig": "nov2026", "cpu_key": "2400", "fan_mode": "full", "P_idle_W": 4.9, "n": 10, "iqr_W": 0.07},
+                     {"rig": "nov2026", "cpu_key": "1500", "fan_mode": "full", "P_idle_W": 3.9, "n": 10, "iqr_W": 0.03}])
+PROFILE = {"name": "T", "rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [
+    {"kind": "idle", "duration_s": 10},
+    {"kind": "load", "model": "shufv2x05", "imgsz": 224},
+    {"kind": "repeat", "times": 2, "phases": [{"kind": "infer", "model": "shufv2x05", "imgsz": 224, "n_images": 10, "gap_s": 0.5},
+                                              {"kind": "idle", "duration_s": 5}]},
+    {"kind": "load", "model": "googlenet", "imgsz": 224},
+    {"kind": "infer", "model": "googlenet", "imgsz": 224, "n_images": 4}]}
+
+
+def test_per_image_uses_seen_models_for_training_models_and_new_models_with_the_flag():
+    pi, feats = lockbox4.predict_per_image(_ctx(), [("shufv2x05", 224), ("googlenet", 224)], 2400)
+    macs = dict(zip(feats["base_model"], feats["macs_total"] / 1e9))
+    s, g = pi[("shufv2x05", 224)], pi[("googlenet", 224)]
+    assert s.e_mJ == pytest.approx(40.0 * macs["shufv2x05"]) and g.e_mJ == pytest.approx(100.0 * macs["googlenet"])
+    assert s.t_ms == pytest.approx(24.0 * macs["shufv2x05"]) and g.t_ms == pytest.approx(60.0 * macs["googlenet"])
+    assert s.e_hi_mJ == pytest.approx(s.e_mJ * np.exp(0.1)) and s.e_lo_mJ == pytest.approx(s.e_mJ * np.exp(-0.1))
+    assert s.t_hi_ms == pytest.approx(s.t_ms * np.exp(0.2))
+    assert not s.flagged and s.novelty == 0.0
+    assert g.flagged and g.novelty > 0                              # above the (zero) threshold
+    assert not lockbox4.predict_per_image(_ctx(threshold=1e9), [("googlenet", 224)], 2400)[0][("googlenet", 224)].flagged
+
+
+def test_predict_mission_composes_with_repeats_board_and_flags():
+    ctx = _ctx()
+    res = lockbox4.predict_mission(PROFILE, ctx, _load_model(), IDLE, None, {"nov2026": 0.07})
+    assert [p["kind"] for p in res["phases"]] == ["idle", "load", "infer", "idle", "infer", "idle", "load", "infer"]
+    assert res["complete"] and res["flags"] == ["novelty-flagged model googlenet"]
+    assert res["lo_J"] < res["E_J"] < res["hi_J"] and res["board_J"] == pytest.approx(res["E_J"] * 0.93)
+    assert res["E_J"] == pytest.approx(sum(p["E_J"] for p in res["phases"]))
+    # 10 images with a 0.5 s gap: the gap time is idle at the table's power
+    inf = res["phases"][2]
+    t_s = res["per_image"][("shufv2x05", 224)].t_ms / 1000
+    assert inf["duration_s"] == pytest.approx(10 * (t_s + 0.5))
+    txt = lockbox4.explain(res, mission.battery(res["board_J"], battery_Wh=1.0))
+    assert "total" in txt and "novelty-flagged model googlenet" in txt and "assumption: DC-DC efficiency 0.90" in txt
+    rows = pd.DataFrame(lockbox4.mission_rows("T", res), columns=lockbox4.MISSION_COLS)
+    assert rows.iloc[-1]["label"] == lockbox4.TOTAL and rows.iloc[-1]["E_J"] == pytest.approx(res["E_J"])
+    assert list(rows["label"][:3]) == ["mission:0:idle", "mission:1:load", "mission:2:infer"]   # no label in the input: built from i
+
+
+def test_predict_mission_errors():
+    ctx, lm = _ctx(), _load_model()
+    bad = {**PROFILE, "phases": [{"kind": "load", "model": "nosuchmodel", "imgsz": 224}]}
+    with pytest.raises(lb.LockboxError, match=r"nosuchmodel_224\.csv"):
+        lockbox4.predict_mission(bad, ctx, lm, IDLE, None, None)
+    with pytest.raises(lb.LockboxError, match="idle power"):
+        lockbox4.predict_mission({**PROFILE, "cpu_mhz": 2000}, ctx, lm, IDLE, None, None)
+    with pytest.raises(lb.LockboxError, match="fan offsets"):
+        lockbox4.predict_mission({**PROFILE, "fan_mode": "off"}, ctx, lm, IDLE, None, None)
+    with pytest.raises(ValueError, match="fan_mode"):
+        lockbox4.predict_mission({**PROFILE, "fan_mode": "max"}, ctx, lm, IDLE, None, None)
+
+
+def test_idle_for_adds_the_fan_offset_when_the_fan_has_no_row():
+    off = {"off": {"idle_W": -0.9, "active_W": -1.0}, "assumption": "x"}
+    i = lockbox4.idle_for(IDLE, {**PROFILE, "fan_mode": "off"}, off)
+    base = lockbox4.idle_for(IDLE, PROFILE)
+    assert i.P_W == pytest.approx(base.P_W - 0.9) and base.lo_W < base.P_W < base.hi_W
+    assert base.hi_W - base.P_W == pytest.approx(1.645 * 0.07 / 1.349)
+
+
+def test_predict_mode_a_rows_use_the_conformal_interval_and_carry_seen_family(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANALYTICS_DATA", str(tmp_path))
+    feats, shas = lockbox4.feature_rows()
+    st = _static_table()
+    fit = {"AUTO": {"model": Fake(50.0), "params": {}, "score": 0.1, "q5": -0.2, "q95": 0.3, "qcf": 0.25, "chosen": "M1Ridge"}}
+    seen = {m: m in ("shufv2x15", "regnety800", "vitl32") for m, _, _ in lockbox4.CONFIGS}
+    pred, frozen = lockbox4.predict_mode_a({"energy_mJ": fit}, feats, shas, static.model_descriptor(st), V5, 3.0, seen)
+    assert list(pred.columns) == lockbox4.PRED_COLS and len(pred) == 6 and set(pred["role"]) == {"primary"}
+    assert np.allclose(pred["lo90"], pred["pred"] * np.exp(-0.25)) and np.allclose(pred["hi90"], pred["pred"] * np.exp(0.25))
+    assert np.allclose(pred["lo90_r3"], pred["pred"] * np.exp(-0.2))
+    assert dict(zip(pred["model"], pred["seen_family"])) == seen
+    assert (pred["novelty"] > 0).all() and frozen["energy_mJ/AUTO"]["qcf"] == 0.25
+    assert (pred["static_csv_sha256"].str.len() == 64).all()
+
+
+# ------------------------------------------------------------------ the frozen bundle, mission-predict
+
+@pytest.fixture
+def bundle(tmp_path, monkeypatch):
+    """A synthetic frozen bundle (fake models, real static CSVs) in a tmp data root; lockbox4.MANIFEST points at it."""
+    monkeypatch.setenv("ANALYTICS_DATA", str(tmp_path))
+    st = _static_table()
+    ctx = _ctx()
+    rec = lambda obj, name: lockbox4._pickle(obj, name)   # noqa: E731
+    man = {"threshold": 0.0, "seen_model": {}, "mode_a": {}}
+    for grp, sel in (("seen_model", ctx.seen), ("mode_a", ctx.new)):
+        for tg, v in sel.items():
+            man[grp][f"{tg}/AUTO"] = {**rec(v["model"], f"{grp}_{tg}"), "qcf": v["qcf"], "chosen": "x"}
+    man["load_model"] = rec(_load_model(), "load_model")
+    man["bundle"] = rec({"idle": IDLE, "offsets": {"assumption": "x"}, "harness_share": {"nov2026": 0.07}, "desc_train": ctx.desc_train,
+                         "train_models": V5, "static_table": st}, "bundle")
+    p = tmp_path / "lockbox4_frozen.json"
+    p.write_text(json.dumps(man))
+    monkeypatch.setattr(lockbox4, "MANIFEST", p)
+    return p
+
+
+def test_load_bundle_reproduces_the_in_memory_prediction(bundle):
+    b = lockbox4.load_bundle()
+    res = lockbox4.predict_mission(PROFILE, b["ctx"], b["load_model"], b["idle"], b["offsets"], b["share"])
+    ref = lockbox4.predict_mission(PROFILE, _ctx(), _load_model(), IDLE, None, {"nov2026": 0.07})
+    assert res["E_J"] == pytest.approx(ref["E_J"]) and res["lo_J"] == pytest.approx(ref["lo_J"])
+
+
+def test_load_bundle_refuses_a_changed_pickle_and_a_missing_manifest(bundle, tmp_path, monkeypatch):
+    man = json.loads(bundle.read_text())
+    open(man["load_model"]["path"], "ab").write(b"x")
+    with pytest.raises(lb.LockboxError, match="changed since the freeze"):
+        lockbox4.load_bundle()
+    monkeypatch.setattr(lockbox4, "MANIFEST", tmp_path / "nope.json")
+    with pytest.raises(lb.LockboxError, match="freeze` first"):
+        lockbox4.load_bundle()
+
+
+def test_cli_mission_predict(bundle, tmp_path, capsys):
+    p = tmp_path / "prof.json"
+    p.write_text(json.dumps(PROFILE))
+    assert cli.main(["mission-predict", str(p), "--mah", "5000", "--volts", "3.7", "--usable", "0.9"]) == 0
+    out = capsys.readouterr().out
+    assert "phases (J, 90 % band)" in out and "board energy" in out and "missions per charge" in out
+    assert "assumption: usable capacity 90 %" in out
+    assert cli.main(["mission-predict", str(p), "--battery-wh", "5", "--mah", "1000", "--volts", "3.7"]) == 1   # two capacity forms
+    assert "exactly one form" in capsys.readouterr().err
+    assert cli.main(["mission-predict", str(tmp_path / "missing.json")]) == 1
+
+
+def test_cli_mission_predict_without_a_bundle(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(lockbox4, "MANIFEST", tmp_path / "nope.json")
+    p = tmp_path / "prof.json"
+    p.write_text(json.dumps(PROFILE))
+    assert cli.main(["mission-predict", str(p)]) == 1
+    assert "freeze` first" in capsys.readouterr().err
+
+
+# ------------------------------------------------------------------ scoring: refusals
+
+def _manifest(tmp_path, monkeypatch, frozen_at=10, mission_sha=None):
+    out = tmp_path / "r5"
+    out.mkdir(exist_ok=True)
+    pred, mpred = out / "lockbox4_predictions.csv", out / "mission_predictions.csv"
+    pred.write_text("a\n1\n")
+    mpred.write_text("b\n2\n")
+    man = {"predictions_sha256": lockbox4.runlog.file_hash(pred), "mission_predictions_sha256": lockbox4.runlog.file_hash(mpred),
+           "frozen_at_ns": frozen_at, "code": {}, "mode_a": {}, "missions": {
+               n: {"path": f"host/missions/{n}.json", "sha256": mission_sha or lockbox4.runlog.file_hash(lockbox4.MISSION_DIR / f"{n}.json")}
+               for n in lockbox4.MISSIONS}}
+    mp = out / "lockbox4_frozen.json"
+    mp.write_text(json.dumps(man))
+    for k, v in (("OUT", out), ("PRED", pred), ("MISSION_PRED", mpred), ("MANIFEST", mp), ("REPORT", out / "lockbox4.md")):
+        monkeypatch.setattr(lockbox4, k, v)
+    monkeypatch.setattr(lockbox4.checks, "check_code", lambda pin, allow: {"changed_files": [], "relation": "same commit"})
+    return man
+
+
+def test_score_refuses_a_second_time(tmp_path, monkeypatch):
+    _manifest(tmp_path, monkeypatch)
+    lockbox4.REPORT.write_text("done")
+    with pytest.raises(lb.LockboxError, match="scored once"):
+        lockbox4.score(0)
+
+
+@pytest.mark.parametrize("which", ["PRED", "MISSION_PRED"])
+def test_score_refuses_changed_predictions(tmp_path, monkeypatch, which):
+    _manifest(tmp_path, monkeypatch)
+    getattr(lockbox4, which).write_text("tampered\n")
+    with pytest.raises(lb.LockboxError, match="changed since the freeze"):
+        lockbox4.score(0)
+
+
+def test_score_refuses_a_changed_mission_profile(tmp_path, monkeypatch):
+    _manifest(tmp_path, monkeypatch, mission_sha="0" * 64)
+    with pytest.raises(lb.LockboxError, match="mission profile"):
+        lockbox4.score(0)
+
+
+def _cell(tmp_path, source, name, t0, meta=None):
+    d = tmp_path / "cells" / name
+    d.mkdir(parents=True)
+    (d / "run_meta.json").write_text(json.dumps({"t0_real_ns": t0, **(meta or {})}))
+    return {"cell_id": name, "source": source, "path": str(d)}
+
+
+def test_score_refuses_cells_before_the_freeze_and_missing_cells(tmp_path, monkeypatch):
+    _manifest(tmp_path, monkeypatch, frozen_at=100)
+    empty = pd.DataFrame({"cell_id": [], "source": [], "path": []})
+    monkeypatch.setattr(lockbox4.data, "catalogue", lambda: empty)
+    with pytest.raises(lb.LockboxError, match="no lockbox4 cells"):
+        lockbox4.score(0)
+    cat = pd.DataFrame([_cell(tmp_path, "lockbox4", "l4_a", 150), _cell(tmp_path, "mission", "m_a", 90)])
+    monkeypatch.setattr(lockbox4.data, "catalogue", lambda: cat)
+    with pytest.raises(lb.LockboxError, match=r"started before the freeze: \['m_a'\]"):
+        lockbox4.score(0)
+
+
+# ------------------------------------------------------------------ scoring: missions on synthetic cells
+
+def _trace(cell, labels, p=5.0, dt=0.001):
+    ph = [x for lab, n in labels for x in [lab] * n]
+    pq.write_table(pa.table({"t_s": np.arange(len(ph)) * dt, "P_W": np.full(len(ph), p), "phase": pa.array(ph, type=pa.string())}),
+                   cell / "power_trace.parquet")
+
+
+MPRED = pd.DataFrame([
+    {"profile": "P2", "i": 0, "label": "mission:0:idle", "kind": "idle", "model": None, "E_J": 10.0, "lo_J": 9.5, "hi_J": 10.5},
+    {"profile": "P2", "i": 1, "label": "mission:1:load", "kind": "load", "model": "mbv3", "E_J": 20.0, "lo_J": 15.0, "hi_J": 28.0},
+    {"profile": "P2", "i": 2, "label": "mission:2:infer", "kind": "infer", "model": "mbv3", "E_J": 70.0, "lo_J": 66.0, "hi_J": 74.0},
+    {"profile": "P2", "i": np.nan, "label": "TOTAL", "kind": "TOTAL", "model": None, "E_J": 100.0, "lo_J": 92.0, "hi_J": 108.0,
+     "duration_s": 30.0, "Wh": 0.0278, "board_J": 93.0, "flags": None}])
+
+
+def _mission_cell(tmp_path, name, profile="P2", ok=True, scale=1.0):
+    c = _cell(tmp_path, "mission", name, 1_000, {"mission": {"name": profile}})
+    from pathlib import Path
+    d = Path(c["path"])
+    (d / "alignment.json").write_text(json.dumps({"pass": ok}))
+    # 5 W: idle 2000 samples = 10 J, load 4000 = 20 J, infer 14000 = 70 J, plus sync / baselines that are not mission energy
+    n = lambda x: int(x * scale)   # noqa: E731
+    _trace(d, [("sync:start", 500), ("baseline_A", 3000), ("mission:0:idle", n(2000)), ("mission:1:load", n(4000)),
+               ("mission:2:infer", n(14000)), ("baseline_B", 3000), ("sync:end", 500)])
+    return c
+
+
+def test_score_missions_on_synthetic_cells(tmp_path):
+    cat = pd.DataFrame([_mission_cell(tmp_path, "m1"), _mission_cell(tmp_path, "m2", scale=1.2),
+                        _mission_cell(tmp_path, "m3", ok=False), _mission_cell(tmp_path, "m4", profile="P9")])
+    cells, phases, summ, excluded = lockbox4.score_missions(cat, MPRED)
+    assert list(cells["cell_id"]) == ["m1", "m2"] and dict(excluded) == {"m3": "alignment.json does not pass",
+                                                                         "m4": "profile 'P9' has no frozen prediction"}
+    a, b = cells.iloc[0], cells.iloc[1]
+    assert a["truth_J"] == pytest.approx(100.0) and a["ape"] == pytest.approx(0.0) and a["inside"]       # no sync / baseline samples
+    assert b["truth_J"] == pytest.approx(120.0) and b["ape"] == pytest.approx(20 / 120) and not b["inside"]
+    assert a["half_width_J"] == pytest.approx(8.0) and a["rel_half_width"] == pytest.approx(0.08)
+    p = phases[phases["cell_id"] == "m2"].set_index("label")
+    assert p.loc["mission:1:load", "truth_J"] == pytest.approx(24.0) and p.loc["mission:1:load", "err_pct"] == pytest.approx(100 * (20 / 24 - 1))
+    assert p.loc["mission:2:infer", "kind"] == "infer" and not p.loc["mission:2:infer", "inside"]
+    s = summ.set_index("group").loc["all"]
+    assert s["n"] == 2 and s["mdape"] == pytest.approx((0 + 20 / 120) / 2) and s["maxape"] == pytest.approx(20 / 120)
+    assert s["coverage"] == 0.5 and s["median_half_width"] == pytest.approx(0.08 * 100 / 100)
+    assert s["hw_over_err"] == pytest.approx(s["median_half_width"] / s["median_abs_error"])
+    assert set(summ["group"]) == {"all", "P2"}
+    k = lockbox4.kind_table(phases).set_index("kind")
+    assert set(k.index) == {"idle", "load", "infer"} and k.loc["load", "n"] == 2
+
+
+def test_mission_summary_of_no_cells_is_empty():
+    assert lockbox4.mission_summary(pd.DataFrame()).empty
+
+
+def test_seen_unseen_table():
+    rows = []
+    for m, seen, ape, fl in (("a", True, 0.05, False), ("b", True, 0.15, False), ("c", False, 0.40, True), ("d", False, 0.10, False)):
+        rows.append({"model": m, "candidate": "AUTO", "target": "energy_mJ", "seen_family": seen, "truth": 100.0,
+                     "pred": 100.0 * (1 + ape), "inside": ape < 0.2, "flagged": fl})
+    rows.append({"model": "a", "candidate": "M1Ridge", "target": "energy_mJ", "seen_family": True, "truth": 1.0, "pred": 9.0,
+                 "inside": False, "flagged": False})
+    t = lockbox4.seen_unseen_table(pd.DataFrame(rows)).set_index("group")
+    assert t.loc["seen", "n"] == 2 and t.loc["seen", "maxape"] == pytest.approx(0.15) and t.loc["seen", "mdape"] == pytest.approx(0.10)
+    assert t.loc["unseen", "mdape"] == pytest.approx(0.25) and t.loc["unseen", "n_flagged"] == 1 and not t.loc["unseen", "all_flagged"]
+    assert t.loc["seen", "inside_90"] == 1.0 and t.loc["unseen", "inside_90"] == 0.5
+
+
+# ------------------------------------------------------------------ gates
+
+def _frames(mdape=0.069, seen_max=0.15, unseen=0.30, all_flagged=False, m_mdape=0.05, cov=0.9, hw=0.06, err=0.04):
+    ma = pd.DataFrame([{"target": "energy_mJ", "candidate": "AUTO", "n": 6, "mdape": mdape, "mape": mdape, "maxape": 0.2,
+                        "inside_90": 0.7, "width": 1.0}])
+    su = pd.DataFrame([{"target": "energy_mJ", "group": "seen", "n": 3, "n_models": 3, "mdape": 0.05, "maxape": seen_max,
+                        "inside_90": 1.0, "n_flagged": 0, "all_flagged": False},
+                       {"target": "energy_mJ", "group": "unseen", "n": 3, "n_models": 3, "mdape": unseen, "maxape": 0.6,
+                        "inside_90": 0.3, "n_flagged": 3 if all_flagged else 1, "all_flagged": all_flagged}])
+    ms = pd.DataFrame([{"group": "all", "n": 9, "mdape": m_mdape, "maxape": 0.1, "coverage": cov, "median_half_width": hw,
+                        "median_abs_error": err, "hw_over_err": hw / err}])
+    return {"mode_a_summary": ma, "seen_unseen": su, "mission_summary": ms}
+
+
+def _verdict(rows):
+    return {r["gate"]: r["passed"] for r in rows}
+
+
+def test_gates_all_pass_with_documentation_gates_marked():
+    v = _verdict(lockbox4.gates(_frames(unseen=0.2)))
+    assert v == {"G0": None, "G1": True, "G2": True, "G3": True, "G4": True, "G5": True, "G6": None}
+    assert lockbox4.battery_ready(lockbox4.gates(_frames(unseen=0.2))) == (True, [])
+
+
+@pytest.mark.parametrize("kw,gate", [({"mdape": 0.0801}, "G1"), ({"seen_max": 0.21}, "G2"), ({"m_mdape": 0.11}, "G3"),
+                                     ({"cov": 0.77}, "G4"), ({"hw": 0.07, "err": 0.04}, "G4"), ({"unseen": 0.25}, "G5")])
+def test_each_gate_fails_on_its_own_number(kw, gate):
+    rows = lockbox4.gates(_frames(**kw))
+    v = _verdict(rows)
+    assert v[gate] is False
+    failed = lockbox4.battery_ready(rows)[1]
+    assert gate in failed and (gate != "G5" or failed == ["G5"] or kw.get("unseen") == 0.25)
+
+
+def test_g5_passes_when_every_unseen_model_is_flagged():
+    assert _verdict(lockbox4.gates(_frames(unseen=0.5, all_flagged=True)))["G5"] is True
+    assert _verdict(lockbox4.gates(_frames(unseen=0.5, all_flagged=False)))["G5"] is False
+
+
+def test_gate_boundaries_are_inclusive_where_stated():
+    v = _verdict(lockbox4.gates(_frames(mdape=0.08, seen_max=0.20, m_mdape=0.10, cov=0.80, hw=0.06, err=0.04, unseen=0.1)))
+    assert v["G1"] and v["G2"] and v["G3"] and v["G4"]                      # <= 8 %, <= 20 %, <= 10 %, >= 80 %, <= 1.5x
+    assert not _verdict(lockbox4.gates(_frames(unseen=0.25)))["G5"]         # strictly below 25 %
+
+
+def test_missing_frames_fail_their_gates():
+    rows = lockbox4.gates({})
+    assert _verdict(rows) == {"G0": None, "G1": False, "G2": False, "G3": False, "G4": False, "G5": False, "G6": None}
+    assert all(r["value"] in ("documented", "missing") for r in rows)
+
+
+def test_gates_with_the_lockbox3_numbers():
+    p = settings.HERE / "reports" / "r4" / "lockbox3_mode_a_summary.csv"
+    if not p.is_file():
+        pytest.skip("lockbox 3 summary absent")
+    f = _frames(unseen=0.2)
+    f["mode_a_summary"] = pd.read_csv(p)                                    # AUTO energy MdAPE 6.9 %: G1 passes
+    rows = lockbox4.gates(f)
+    assert _verdict(rows)["G1"] is True and rows[1]["value"] == "6.9 %"
+
+
+def test_cli_battery_ready(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(lockbox4, "OUT", tmp_path)
+    assert cli.main(["battery-ready"]) == 1
+    assert "lockbox4_mode_a_summary.csv" in capsys.readouterr().err
+    f = _frames(unseen=0.2)
+    for k, n in (("mode_a_summary", "lockbox4_mode_a_summary.csv"), ("seen_unseen", "lockbox4_seen_unseen.csv"),
+                 ("mission_summary", "mission_summary.csv")):
+        f[k].to_csv(tmp_path / n, index=False)
+    assert cli.main(["battery-ready"]) == 0
+    out = capsys.readouterr().out
+    assert "BATTERY_READY: true" in out and "G0  documented" in out and "G6  documented" in out
+    f = _frames(mdape=0.12, unseen=0.2)
+    f["mode_a_summary"].to_csv(tmp_path / "lockbox4_mode_a_summary.csv", index=False)
+    assert cli.main(["battery-ready"]) == 0
+    assert "BATTERY_READY: false (failed: G1)" in capsys.readouterr().out

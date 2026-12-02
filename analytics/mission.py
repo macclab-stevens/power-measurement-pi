@@ -20,6 +20,8 @@ rig's I2R loss, so board energy = E * (1 - share) with `harness_share` from the 
 
   uv run python cli.py mission-validate [--source r4|r5]    reports/r5/mission_validate{,_summary}.csv
 """
+import ast
+import copy
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -228,6 +230,61 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
         flags.append("soak extrapolated")
     return {"E_J": total, "lo_J": lo, "hi_J": hi, "Wh": total / 3600.0, "duration_s": dur_total,
             "complete": complete, "flags": flags, "phases": phases}
+
+
+# ------------------------------------------------------------------ run-time profiles (src/mission_profile.py format)
+
+FLOP_COUNT = HERE.parent / "tools" / "flop_count.py"
+
+
+def run_model_keys() -> dict:
+    """{torchvision name: analytics base-model name}: the KEYS dict of tools/flop_count.py, read without importing it (the
+    module imports torch). One source for the short names of the lockbox, v5 and mission models."""
+    for node in ast.parse(FLOP_COUNT.read_text()).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "KEYS" for t in node.targets):
+            return ast.literal_eval(node.value)
+    raise ValueError(f"no KEYS dict in {FLOP_COUNT}")
+
+
+def short_model(run_model: str) -> str:
+    """Analytics base-model name of a run.py `--model` string: `yolo11n.pt` -> `yolo11n`, `torchvision:<name>` -> KEYS[name]."""
+    if run_model.startswith("torchvision:"):
+        name = run_model.split(":", 1)[1]
+        keys = run_model_keys()
+        if name not in keys:
+            raise ValueError(f"torchvision model {name!r} has no short name in {FLOP_COUNT.name} KEYS")
+        return keys[name]
+    return run_model.removesuffix(".pt")
+
+
+def expand_repeats(phases: list) -> list:
+    """The phase list with every `repeat{times, phases}` item (nesting allowed) replaced by its phases, `times` times, in
+    execution order (copies; the order src/mission_profile.py `expand` uses)."""
+    out = []
+    for ph in phases:
+        if ph.get("kind") == "repeat":
+            for _ in range(int(ph["times"])):
+                out += expand_repeats(ph["phases"])
+        else:
+            out.append(copy.deepcopy(ph))
+    return out
+
+
+def expand_profile(src_profile: dict, cpu_mhz, fan_mode: str, rig: str) -> dict:
+    """Analytics profile of a run-time profile (host/missions/P*.json, src/mission_profile.py): repeats expanded, model strings
+    mapped to analytics names, an infer phase given the imgsz of its model's latest load phase. Phase `i` is the index in
+    the expanded list and `label` = `mission:<i>:<kind>`, the marker run.py writes into the trace for that phase."""
+    items, imgsz = expand_repeats(src_profile["phases"]), {}
+    for i, it in enumerate(items):
+        it["i"], it["label"] = i, f"mission:{i}:{it['kind']}"
+        if it["kind"] in ("load", "infer"):
+            raw = it["model"]
+            if it["kind"] == "load":
+                imgsz[raw] = int(it["imgsz"])
+            elif raw not in imgsz:
+                raise ValueError(f"phase {i}: infer of {raw!r} before any load phase of it")
+            it["run_model"], it["model"], it["imgsz"] = raw, short_model(raw), imgsz[raw]
+    return {"name": src_profile.get("name"), "rig": rig, "cpu_mhz": cpu_mhz, "fan_mode": fan_mode, "phases": items}
 
 
 # ------------------------------------------------------------------ board label and battery
