@@ -321,10 +321,12 @@ def explain(res: dict, bat: dict | None = None, pk: dict | None = None, show_pea
         else:
             L += ["", f"peaks (p99 over 10 ms and max over 1 ms; current at {mission.SUPPLY_V} V, the Pi 5 supply voltage):",
                   pd.DataFrame([{"i": p["i"], "kind": p["kind"], "model": p["model"], "mean_W": p["mean_W"], "p99_W": p["p99_W"],
-                                 "peak_W": p["peak_W"], "peak_A_5V1": p["peak_A_5V1"], "ratios": p["family"]}
+                                 "peak_W": p["peak_W"], "peak_A_5V1": p["peak_A_5V1"], "ratios": p["family"],
+                                 "via": p["via"] if p["kind"] != p["via"] else ""}
                                 for p in pk["phases"]]).round(3).to_string(index=False),
                   f"peak {pk['peak_W']:.2f} W = {pk['peak_A_5V1']:.2f} A at {mission.SUPPLY_V} V (phase {pk['peak_phase']}), "
                   f"p99 over 10 ms up to {pk['p99_W']:.2f} W",
+                  "load / swap phases report the same model's infer peak: they end with the first forward (via infer)",
                   "peaks are Monsoon-side values (they include the harness), which is conservative for sizing"]
     return "\n".join(L)
 

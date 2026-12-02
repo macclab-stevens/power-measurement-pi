@@ -2,6 +2,7 @@
 (fake Mode A fits, real swap / idle fits on synthetic mission cells), the frozen bundle, mission-predict, the size guard in the
 per-image bands, gates with AUTO_R6 and battery-ready --round r6."""
 import json
+import re
 import sys
 
 import numpy as np
@@ -519,3 +520,27 @@ def test_real_swap_idle_fit_on_the_spent_missions(real_data):
     p = m.predict("resnet50", 224, "fp32", 2400, params=25557032.0)
     assert 1.0 < p.E_J < 30.0 and p.t_s < 3.0              # a swap of a running process, not a 20 s cold start
     assert np.isfinite(m.q["E"])
+
+
+def _cli_prof(tmp_path):
+    p = tmp_path / "prof.json"
+    p.write_text(json.dumps({"rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full",
+                             "phases": [{"kind": "idle", "duration_s": 60}, {"kind": "infer", "model": "resnet18", "imgsz": 224, "n_images": 5}]}))
+    return p
+
+
+def test_cli_margin_and_peaks_options(frozen, tmp_path, capsys):
+    p = _cli_prof(tmp_path)
+
+    def req(out):
+        return float(re.search(r"required capacity ([0-9.]+) Wh", out).group(1))
+    assert cli.main(["mission-predict", str(p), "--battery-wh", "10", "--peaks", str(tmp_path / "none_needed.csv")]) == 1
+    capsys.readouterr()
+    pm = tmp_path / "pm.csv"
+    pd.DataFrame([{"family": "*", "kind": k, "r_p99_10ms": 1.1, "r_max_1ms": 1.5, "n_cells": 9} for k in ("infer", "load", "idle")]).to_csv(pm, index=False)
+    assert cli.main(["mission-predict", str(p), "--battery-wh", "10", "--peaks", str(pm)]) == 0
+    base = capsys.readouterr().out
+    assert "margin 25 %" in base and "peaks (p99" in base and "peaks: no peak model" not in base
+    assert cli.main(["mission-predict", str(p), "--battery-wh", "10", "--margin", "0.5", "--peaks", str(pm)]) == 0
+    more = capsys.readouterr().out
+    assert "margin 50 %" in more and req(more) == pytest.approx(req(base) * 1.5 / 1.25, rel=2e-3)

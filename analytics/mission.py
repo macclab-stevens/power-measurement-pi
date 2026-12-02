@@ -381,15 +381,19 @@ def battery(E_board_J: float, battery_Wh: float | None = None, mAh: float | None
             "assumptions": [DCDC_ASSUMPTION.format(conv_eff), USABLE_ASSUMPTION.format(100 * usable), UNIT_ASSUMPTION]}
 
 
-PEAK_KIND = {"idle": "idle", "infer": "infer", "load": "load", "cold_start": "load", "swap": "load"}
+PEAK_KIND = {"idle": "idle", "infer": "infer", "load": "infer", "cold_start": "infer", "swap": "infer"}
 
 
 def mission_peaks(res: dict, model: pd.DataFrame | None) -> dict | None:
     """Peak power and current of every phase of a composed mission `res` (lockbox4.predict_mission) from a peak model
-    (peaks.peak_model), None without one. A phase's mean power is E_J / duration_s, for an infer phase the busy power
-    e_mJ / t_ms of its per-image prediction (the phase mean is diluted by the gaps). Per phase: mean_W, p99_W (mean x
-    r_p99_10ms), peak_W (mean x r_max_1ms), peak_A_5V1 = peak_W / 5.1 V and the ratio family. Mission level: the maxima.
-    Monsoon-side values: they include the harness, which is conservative for sizing."""
+    (peaks.peak_model), None without one. A phase's mean power is E_J / duration_s; for an infer phase, and for a load /
+    swap / cold_start phase (see below), the busy power e_mJ / t_ms of the model's per-image prediction (the phase mean
+    is diluted by the gaps, or includes the load). Per phase: mean_W, p99_W (mean x r_p99_10ms), peak_W (mean x
+    r_max_1ms), peak_A_5V1 = peak_W / 5.1 V, the ratio family and `via`. A load phase ends with the first forward, its
+    highest-power part, and its composed mean includes that forward while a load ratio is relative to the load_weights
+    mean, so it reports the same model's infer peak (`via` = infer, Ruling 16); the `load` rows of the model are not used.
+    A phase without a usable per-image entry (missing, t_ms <= 0) or ratio row is skipped. Monsoon-side values: they
+    include the harness, which is conservative for sizing."""
     if model is None:
         return None
     import peaks
@@ -399,9 +403,10 @@ def mission_peaks(res: dict, model: pd.DataFrame | None) -> dict | None:
         kind = PEAK_KIND.get(p["kind"])
         if kind is None or p.get("E_J") is None:
             continue
-        ph = prof[p["i"]]
-        if p["kind"] == "infer":
-            pi = res["per_image"][(p["model"], int(ph["imgsz"]))]
+        if kind == "infer":
+            pi = res["per_image"].get((p["model"], int(prof[p["i"]]["imgsz"])))
+            if pi is None or not pi.t_ms > 0:
+                continue
             mean = pi.e_mJ / pi.t_ms
         else:
             mean = p["E_J"] / p["duration_s"] if p["duration_s"] else float("nan")
@@ -409,7 +414,8 @@ def mission_peaks(res: dict, model: pd.DataFrame | None) -> dict | None:
         if r is None or not np.isfinite(mean):
             continue
         out.append({"i": p["i"], "kind": p["kind"], "model": p.get("model"), "mean_W": mean, "p99_W": mean * r["r_p99_10ms"],
-                    "peak_W": mean * r["r_max_1ms"], "peak_A_5V1": mean * r["r_max_1ms"] / SUPPLY_V, "family": r["family"]})
+                    "peak_W": mean * r["r_max_1ms"], "peak_A_5V1": mean * r["r_max_1ms"] / SUPPLY_V, "family": r["family"],
+                    "via": kind})
     if not out:
         return None
     top = max(out, key=lambda p: p["peak_W"])

@@ -328,7 +328,7 @@ def cmd_mission_predict(args) -> int:
                                   args.conv_eff, args.usable, hi_board_J=mission.board(res["hi_J"], sh) if sh is not None else res["hi_J"],
                                   margin=args.margin)
         import peaks
-        pm = peaks.load_peak_model(args.peaks)
+        pm = peaks.load_peak_model(args.peaks, explicit=args.peaks is not None)
         pk = mission.mission_peaks(res, pm)
     except (lockbox4.lb.LockboxError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -339,8 +339,9 @@ def cmd_mission_predict(args) -> int:
 
 def cmd_peak_model(args) -> int:
     import data
+    import lockbox4
     import peaks
-    ids = peaks.train_cell_ids(args.configs)
+    ids = peaks.train_cell_ids(args.configs, threads=lockbox4.FIXED["threads"], batch=lockbox4.FIXED["batch"])
     cat = data.catalogue()
     cat = cat[cat["cell_id"].isin(ids)]
     missing = sorted(set(ids) - set(cat["cell_id"]))
@@ -575,7 +576,7 @@ COMMANDS = {
                         "if lockbox5.py froze one, else R5): per-phase table, total with 90 % band, board energy and an optional "
                         "battery block; run lockbox5.py (or lockbox4.py) freeze first",
                         cmd_mission_predict, add_mission_predict_args),
-    "peak-model": ("peak / mean power ratios per (family, kind) over the R6 training cells (reads their 5 kHz traces; slow) "
+    "peak-model": ("peak / mean power ratios per (family, kind) over the R6 training cells of threads 4, batch 1 (reads their 5 kHz traces; slow) "
                    "-> reports/r7/peak_model.csv, used by mission-predict for peak power and current",
                    cmd_peak_model, add_peak_model_args),
     "mission-replay": ("leave-one-profile-out replay of the swap and idle-decay models on the spent mission cells (exploratory) "

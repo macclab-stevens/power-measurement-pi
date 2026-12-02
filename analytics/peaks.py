@@ -104,9 +104,11 @@ def peaks_table(cat: pd.DataFrame, drop_ctx_read: bool = True) -> pd.DataFrame:
 # ------------------------------------------------------------------ peak model (R7 Phase 6)
 
 PEAK_KINDS = ("infer", "load", "idle")
-_KIND = {"forward": "infer", "serve": "infer", "warmup": "infer", "first:forward": "infer", "load_weights": "load",
+_KIND = {"forward": "infer", "warmup": "infer", "first:forward": "infer", "load_weights": "load",
          "idle": "idle", "baseline_A": "idle", "baseline_B": "idle"}
 _MISSION_LABEL = re.compile(r"^mission:\d+:(infer|load|idle)$")
+# `serve` is left out: its 200 ms gaps dilute the mean, so its max / mean is inflated (resnet18@224 t4: forward 1.42, serve 2.31).
+MIN_FAMILY_CELLS = 5                # a family with fewer cells for a kind uses max(its ratio, the pooled one)
 PEAK_Q = 0.90                       # quantile over cells of the peak / mean ratios
 POOLED = "*"                        # family of the pooled fallback row
 R7_OUT = Path(__file__).resolve().parent / "reports" / "r7"
@@ -122,18 +124,14 @@ def kind_of(label) -> str | None:
 
 def peak_model(df: pd.DataFrame) -> pd.DataFrame:
     """Peak / mean power ratios from a `peaks_table` (columns cell_id, base_model, phase, mean_P_W, P_W_p99_10ms,
-    P_W_max_1ms; n_samples, when present, weights the phases of one cell). One value per (cell, kind): the largest peak of
-    its phases of that kind over their sample-weighted mean power. Per (family via mode_a_models.family_of, kind) and for the
+    P_W_max_1ms). One value per (cell, kind): the largest of its phases' own peak / own mean ratios. Per (family via mode_a_models.family_of, kind) and for the
     pooled family `*`: r_p99_10ms and r_max_1ms are the 0.90 quantile over cells of P_W_p99_10ms / mean_P_W and
     P_W_max_1ms / mean_P_W, and n_cells the cells behind them. Columns family, kind, r_p99_10ms, r_max_1ms, n_cells."""
     d = df.assign(kind=df["phase"].map(kind_of)).dropna(subset=["kind"])
     d = d[d["mean_P_W"] > 0].dropna(subset=["mean_P_W", "P_W_p99_10ms", "P_W_max_1ms"])
-    w = d["n_samples"].to_numpy(float) if "n_samples" in d else np.ones(len(d))
-    d = d.assign(_w=w, _wm=d["mean_P_W"] * w)
-    g = d.groupby(["cell_id", "base_model", "kind"], sort=True)
-    c = g.agg(wm=("_wm", "sum"), w=("_w", "sum"), p99=("P_W_p99_10ms", "max"), mx=("P_W_max_1ms", "max")).reset_index()
-    c["mean"] = c["wm"] / c["w"]
-    c["r_p99_10ms"], c["r_max_1ms"] = c["p99"] / c["mean"], c["mx"] / c["mean"]
+    d = d.assign(r_p99_10ms=d["P_W_p99_10ms"] / d["mean_P_W"], r_max_1ms=d["P_W_max_1ms"] / d["mean_P_W"])
+    # a phase's ratio is its own peak over its own mean; a cell's value for a kind is the largest of its phases' ratios
+    c = d.groupby(["cell_id", "base_model", "kind"], sort=True)[["r_p99_10ms", "r_max_1ms"]].max().reset_index()
     c["family"] = [mode_a_models.family_of(str(m)) for m in c["base_model"]]
     rows = []
     for fam, sub in [*c.groupby("family"), (POOLED, c)]:
@@ -145,25 +143,45 @@ def peak_model(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def peak_ratios(model: pd.DataFrame, base_model, kind: str) -> dict | None:
-    """The (family of `base_model`, `kind`) row of a peak model as a dict, else the pooled `*` row, else None."""
+    """The (family of `base_model`, `kind`) row of a peak model as a dict; the pooled `*` row when the family has none, and
+    for a family with fewer than MIN_FAMILY_CELLS cells the larger of its and the pooled ratio (conservative for sizing).
+    None when there is no row at all."""
     fam = mode_a_models.family_of(str(base_model)) if base_model is not None else POOLED
-    for f in (fam, POOLED):
-        r = model[(model["family"] == f) & (model["kind"] == kind)]
-        if len(r):
-            return r.iloc[0].to_dict()
-    return None
+    pooled = model[(model["family"] == POOLED) & (model["kind"] == kind)]
+    own = model[(model["family"] == fam) & (model["kind"] == kind)] if fam != POOLED else pooled
+    if own.empty:
+        return pooled.iloc[0].to_dict() if len(pooled) else None
+    r = own.iloc[0].to_dict()
+    if r["n_cells"] < MIN_FAMILY_CELLS and len(pooled):
+        for k in ("r_p99_10ms", "r_max_1ms"):
+            r[k] = max(r[k], float(pooled.iloc[0][k]))
+    return r
 
 
-def load_peak_model(path=None) -> pd.DataFrame | None:
-    """The peak model CSV at `path` (default reports/r7/peak_model.csv), None when the file is absent."""
+def load_peak_model(path=None, explicit: bool = False) -> pd.DataFrame | None:
+    """The peak model CSV at `path` (default reports/r7/peak_model.csv). The implicit default may be absent (None); an
+    `explicit` path that is missing, or a file without the PEAK_MODEL_COLS, is a ValueError naming the path."""
     p = Path(path) if path else PEAK_MODEL_CSV
-    return pd.read_csv(p) if p.is_file() else None
+    if not p.is_file():
+        if explicit:
+            raise ValueError(f"peak model {p} does not exist")
+        return None
+    df = pd.read_csv(p)
+    miss = [c for c in PEAK_MODEL_COLS if c not in df.columns]
+    if miss:
+        raise ValueError(f"peak model {p} lacks columns {miss}")
+    return df
 
 
-def train_cell_ids(configs_csv) -> list:
-    """Cell ids of an R6-style mode_a_configs table (`cell_ids` column, ';'-separated), sorted and unique."""
-    ids = pd.read_csv(configs_csv)["cell_ids"].dropna().astype(str)
-    return sorted({c for s in ids for c in s.split(";") if c})
+def train_cell_ids(configs_csv, threads: int | None = None, batch: int | None = None) -> list:
+    """Cell ids of an R6-style mode_a_configs table (`cell_ids` column, ';'-separated), sorted and unique; with `threads`
+    and `batch` only the table rows of that configuration (a quote covers threads 4, batch 1: lockbox4.FIXED)."""
+    t = pd.read_csv(configs_csv)
+    if threads is not None:
+        t = t[t["threads"] == threads]
+    if batch is not None:
+        t = t[t["batch"] == batch]
+    return sorted({c for s in t["cell_ids"].dropna().astype(str) for c in s.split(";") if c})
 
 
 def main(argv=None) -> int:

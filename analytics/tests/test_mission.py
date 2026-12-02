@@ -306,24 +306,36 @@ def test_required_capacity_uses_the_upper_band_margin_and_efficiency():
 
 
 def _pm():
-    return pd.DataFrame([{"family": f, "kind": k, "r_p99_10ms": 1.1, "r_max_1ms": r, "n_cells": 3}
-                         for f, r in [("*", 1.5)] for k in ("infer", "load", "idle")] +
-                        [{"family": "yolo", "kind": "infer", "r_p99_10ms": 1.2, "r_max_1ms": 2.0, "n_cells": 5}])
+    rows = [{"family": "*", "kind": k, "r_p99_10ms": 1.1, "r_max_1ms": 1.5, "n_cells": 100} for k in ("infer", "load", "idle")]
+    rows += [{"family": "yolo", "kind": "infer", "r_p99_10ms": 1.2, "r_max_1ms": 2.0, "n_cells": 50},
+             {"family": "yolo", "kind": "load", "r_p99_10ms": 9.0, "r_max_1ms": 9.0, "n_cells": 50}]      # must never be used
+    return pd.DataFrame(rows)
+
+
+def _res(per_image=None):
+    return {"profile": {"phases": [{"kind": "idle"}, {"kind": "swap", "model": "yolo11n", "imgsz": 640},
+                                   {"kind": "infer", "model": "yolo11n", "imgsz": 640}]},
+            "per_image": {("yolo11n", 640): mission.PerImage(300.0, 0, 0, 100.0, 0, 0)} if per_image is None else per_image,   # 3 W busy
+            "phases": [{"i": 0, "kind": "idle", "model": None, "E_J": 20.0, "duration_s": 5.0},
+                       {"i": 1, "kind": "swap", "model": "yolo11n", "E_J": 12.0, "duration_s": 2.0},
+                       {"i": 2, "kind": "infer", "model": "yolo11n", "E_J": 40.0, "duration_s": 20.0}]}
 
 
 def test_mission_peaks_arithmetic():
-    res = {"profile": {"phases": [{"kind": "idle"}, {"kind": "swap", "model": "yolo11n", "imgsz": 640},
-                                  {"kind": "infer", "model": "yolo11n", "imgsz": 640}]},
-           "per_image": {("yolo11n", 640): mission.PerImage(300.0, 0, 0, 100.0, 0, 0)},       # 3 W busy
-           "phases": [{"i": 0, "kind": "idle", "model": None, "E_J": 20.0, "duration_s": 5.0},
-                      {"i": 1, "kind": "swap", "model": "yolo11n", "E_J": 12.0, "duration_s": 2.0},
-                      {"i": 2, "kind": "infer", "model": "yolo11n", "E_J": 40.0, "duration_s": 20.0}]}
-    pk = mission.mission_peaks(res, _pm())
+    pk = mission.mission_peaks(_res(), _pm())
     ph = {p["i"]: p for p in pk["phases"]}
     assert ph[0]["mean_W"] == pytest.approx(4.0) and ph[0]["peak_W"] == pytest.approx(6.0)   # pooled idle ratio 1.5
-    assert ph[1]["mean_W"] == pytest.approx(6.0) and ph[1]["peak_W"] == pytest.approx(9.0)   # swap = load kind, pooled
     assert ph[2]["mean_W"] == pytest.approx(3.0)                       # busy power e_mJ/t_ms, not E/duration (2 W)
     assert ph[2]["peak_W"] == pytest.approx(6.0) and ph[2]["p99_W"] == pytest.approx(3.6)    # yolo family row
     assert ph[2]["peak_A_5V1"] == pytest.approx(6.0 / 5.1)
-    assert pk["peak_W"] == pytest.approx(9.0) and pk["peak_A_5V1"] == pytest.approx(9.0 / 5.1)
-    assert mission.mission_peaks(res, None) is None
+    # Ruling 16: a swap phase ends with the first forward, so it reports the same model's infer peak, not a load ratio
+    assert ph[1]["peak_W"] == pytest.approx(6.0) and ph[1]["p99_W"] == pytest.approx(3.6) and ph[1]["via"] == "infer"
+    assert pk["peak_W"] == pytest.approx(6.0) and pk["peak_A_5V1"] == pytest.approx(6.0 / 5.1)
+    assert mission.mission_peaks(_res(), None) is None
+
+
+@pytest.mark.parametrize("bad", [{}, {("yolo11n", 640): mission.PerImage(300.0, 0, 0, 0.0, 0, 0)},
+                                 {("yolo11n", 640): mission.PerImage(300.0, 0, 0, -5.0, 0, 0)}])
+def test_mission_peaks_skips_a_phase_without_a_usable_per_image_entry(bad):
+    pk = mission.mission_peaks(_res(bad), _pm())                       # no crash; the infer and swap phases are skipped
+    assert [p["i"] for p in pk["phases"]] == [0]

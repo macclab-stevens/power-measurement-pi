@@ -62,24 +62,28 @@ def test_a_phase_shorter_than_a_window_has_no_value_for_it():
 
 # ------------------------------------------------------------------ peak model (R7 Phase 6)
 
+def _row(cell, base, phase, mean, p99, mx, n=1000):
+    return {"cell_id": cell, "base_model": base, "phase": phase, "n_samples": n, "mean_P_W": mean,
+            "P_W_p99_10ms": p99, "P_W_max_1ms": mx}
+
+
 def _ptable():
     """Synthetic peaks_table: two cells of yolo11n (family yolo) and one of resnet18 (family resnet); phases of every kind
     plus ignored labels. Ratios p99/mean and max/mean are set by hand."""
-    def row(cell, base, phase, mean, p99, mx):
-        return {"cell_id": cell, "base_model": base, "phase": phase, "mean_P_W": mean, "P_W_p99_10ms": p99, "P_W_max_1ms": mx}
     return pd.DataFrame([
-        row("a", "yolo11n", "forward", 10.0, 11.0, 12.0), row("a", "yolo11n", "load_weights", 5.0, 6.0, 8.0),
-        row("a", "yolo11n", "baseline_A", 4.0, 4.0, 5.0), row("a", "yolo11n", "sync:start", 6.0, 60.0, 60.0),
-        row("b", "yolo11n", "serve", 10.0, 12.0, 15.0), row("b", "yolo11n", "idle", 4.0, 4.4, 4.8),
-        row("c", "resnet18", "mission:3:infer", 8.0, 10.0, 16.0), row("c", "resnet18", "mission:0:load", 4.0, 5.0, 6.0),
-        row("c", "resnet18", "mission:1:idle", 4.0, 4.0, 4.0)])
+        _row("a", "yolo11n", "forward", 10.0, 11.0, 12.0), _row("a", "yolo11n", "load_weights", 5.0, 6.0, 8.0),
+        _row("a", "yolo11n", "baseline_A", 4.0, 4.0, 5.0), _row("a", "yolo11n", "sync:start", 6.0, 60.0, 60.0),
+        _row("b", "yolo11n", "warmup", 10.0, 12.0, 15.0), _row("b", "yolo11n", "idle", 4.0, 4.4, 4.8),
+        _row("c", "resnet18", "mission:3:infer", 8.0, 10.0, 16.0), _row("c", "resnet18", "mission:0:load", 4.0, 5.0, 6.0),
+        _row("c", "resnet18", "mission:1:idle", 4.0, 4.0, 4.0)])
 
 
 def test_kind_mapping():
     k = {p: peaks.kind_of(p) for p in ["forward", "serve", "warmup", "first:forward", "mission:7:infer", "load_weights",
                                        "mission:2:load", "idle", "baseline_A", "baseline_B", "mission:4:idle",
                                        "sync:start", "mission:1:swap", "x"]}
-    assert [k[p] for p in ["forward", "serve", "warmup", "first:forward", "mission:7:infer"]] == ["infer"] * 5
+    assert [k[p] for p in ["forward", "warmup", "first:forward", "mission:7:infer"]] == ["infer"] * 4
+    assert k["serve"] is None                      # gaps dilute its mean: max / mean is inflated (Controller C1)
     assert k["load_weights"] == k["mission:2:load"] == "load"
     assert k["idle"] == k["baseline_A"] == k["baseline_B"] == k["mission:4:idle"] == "idle"
     assert k["sync:start"] is None and k["mission:1:swap"] is None and k["x"] is None
@@ -88,20 +92,56 @@ def test_kind_mapping():
 def test_peak_model_quantile_family_rows_and_pooled_fallback():
     m = peaks.peak_model(_ptable()).set_index(["family", "kind"])
     assert ("*", "infer") in m.index and "sync:start" not in str(m.index)
-    # yolo infer: cells a (1.1, 1.2) and b (1.2, 1.5): 0.90 quantile by linear interpolation
-    y = m.loc[("yolo", "infer")]
+    y = m.loc[("yolo", "infer")]                  # cells a (1.1, 1.2) and b (1.2, 1.5): 0.90 quantile, linear interpolation
     assert y["n_cells"] == 2
     assert y["r_p99_10ms"] == pytest.approx(np.quantile([1.1, 1.2], 0.9))
     assert y["r_max_1ms"] == pytest.approx(np.quantile([1.2, 1.5], 0.9))
-    # pooled over the three cells
     p = m.loc[("*", "infer")]
     assert p["n_cells"] == 3 and p["r_max_1ms"] == pytest.approx(np.quantile([1.2, 1.5, 2.0], 0.9))
     assert m.loc[("*", "load")]["n_cells"] == 2 and m.loc[("*", "idle")]["n_cells"] == 3
 
 
-def test_peak_model_lookup_falls_back_to_pooled():
-    m = peaks.peak_model(_ptable())
-    fam = m[(m["kind"] == "infer") & (m["family"] != "*")]["family"].iloc[0]
-    assert peaks.peak_ratios(m, "yolo11n", "infer")["family"] == peaks.mode_a_models.family_of("yolo11n")
+def test_cell_value_is_the_largest_per_phase_ratio_not_pooled_peak_over_pooled_mean():
+    """Two infer phases of one cell: warmup (mean 10, max 12: ratio 1.2) and forward (mean 5, max 10: ratio 2.0). Pooling
+    would give 12 / mean(5,10) = 1.6 (or 1.37 weighted); the per-phase maximum is 2.0 (Fix R1)."""
+    df = pd.DataFrame([_row("a", "yolo11n", "warmup", 10.0, 11.0, 12.0, n=100), _row("a", "yolo11n", "forward", 5.0, 6.0, 10.0, n=900)])
+    m = peaks.peak_model(df).set_index(["family", "kind"])
+    assert m.loc[("yolo", "infer")]["r_max_1ms"] == pytest.approx(2.0)
+    assert m.loc[("yolo", "infer")]["r_p99_10ms"] == pytest.approx(1.2)        # max(11/10, 6/5)
+    assert m.loc[("yolo", "infer")]["n_cells"] == 1
+
+
+def test_peak_ratios_family_pooled_fallback_and_small_family_floor():
+    rows = [{"family": "*", "kind": "infer", "r_p99_10ms": 1.4, "r_max_1ms": 1.8, "n_cells": 100},
+            {"family": "big", "kind": "infer", "r_p99_10ms": 1.2, "r_max_1ms": 1.5, "n_cells": 9},
+            {"family": "tiny", "kind": "infer", "r_p99_10ms": 1.1, "r_max_1ms": 2.2, "n_cells": 3}]
+    m = pd.DataFrame(rows)
+    fam = peaks.mode_a_models.family_of
     assert peaks.peak_ratios(m, "never_seen_model", "infer")["family"] == "*"
-    assert peaks.peak_ratios(m, "yolo11n", "nokind") is None and fam
+    assert peaks.peak_ratios(m, "yolo11n", "nokind") is None
+    big = pd.concat([m, m.iloc[[1]].assign(family=fam("yolo11n"))])           # a family with >= 5 cells keeps its own ratios
+    r = peaks.peak_ratios(big, "yolo11n", "infer")
+    assert r["family"] == fam("yolo11n") and r["r_max_1ms"] == 1.5 and r["r_p99_10ms"] == 1.2
+    small = pd.concat([m, m.iloc[[2]].assign(family=fam("yolo11n"))])         # < 5 cells: max(family, pooled), per ratio (C4)
+    r = peaks.peak_ratios(small, "yolo11n", "infer")
+    assert r["r_max_1ms"] == 2.2 and r["r_p99_10ms"] == 1.4 and r["n_cells"] == 3
+
+
+def test_load_peak_model_explicit_missing_or_malformed_raises(tmp_path):
+    assert peaks.load_peak_model(None) is None or isinstance(peaks.load_peak_model(None), pd.DataFrame)   # implicit default
+    with pytest.raises(ValueError, match="nope.csv"):
+        peaks.load_peak_model(tmp_path / "nope.csv", explicit=True)
+    bad = tmp_path / "bad.csv"
+    bad.write_text("family,kind\n*,infer\n")
+    with pytest.raises(ValueError, match="bad.csv"):
+        peaks.load_peak_model(bad, explicit=True)
+    ok = tmp_path / "ok.csv"
+    pd.DataFrame([{"family": "*", "kind": "infer", "r_p99_10ms": 1.0, "r_max_1ms": 1.0, "n_cells": 1}]).to_csv(ok, index=False)
+    assert len(peaks.load_peak_model(ok, explicit=True)) == 1
+
+
+def test_train_cell_ids_keeps_only_the_fixed_configuration(tmp_path):
+    c = tmp_path / "c.csv"
+    pd.DataFrame({"threads": [4, 2, 4, 4], "batch": [1, 1, 8, 1], "cell_ids": ["a;b", "c", "d", "e"]}).to_csv(c, index=False)
+    assert peaks.train_cell_ids(c, threads=4, batch=1) == ["a", "b", "e"]
+    assert peaks.train_cell_ids(c) == ["a", "b", "c", "d", "e"]
