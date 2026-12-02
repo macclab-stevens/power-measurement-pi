@@ -419,15 +419,15 @@ one conv row, and no child aten rows.
 ### Task 11: language-model task upgrades (Phase 4 Pi side)
 
 **Files.** Modify `src/tasks.py` (TokenLMTask, about line 450) and `src/run.py` (guard at about line 414). Add
-`models/hf_configs/` with config JSONs. Tests go in `tests/`.
+`data/hf_configs/` with config JSONs. Tests go in `tests/`.
 
 **Requirements.**
-- **`hf-config:<name>`** loads `models/hf_configs/<name>.json` via `transformers.AutoConfig.from_dict` (or
+- **`hf-config:<name>`** loads `data/hf_configs/<name>.json` via `transformers.AutoConfig.from_dict` (or
   `from_pretrained` on the directory) and `AutoModelForCausalLM.from_config`, with no download.
   - Add config JSONs for SmolLM2-135M, SmolLM2-360M, Qwen2.5-0.5B, TinyLlama-1.1B and gemma-3-270m. The NUC root `.venv`
     has transformers and may have internet. If a config can't be fetched, write it by hand from the published
     architecture: hidden size, layers, heads, KV heads, intermediate size, vocab, max positions, rope theta, tie
-    embeddings. Record the source in `models/hf_configs/README.md`.
+    embeddings. Record the source in `data/hf_configs/README.md`.
 - **Prefill:** one forward over `--seq` random token IDs (fixed seed), `use_cache=True`.
 - **Decode:** a real KV-cache decode of a fixed number of new tokens (a new arg `--gen N`, default 32), greedy over
   random logits, with no EOS stop. Each measured decode iteration = one token step with the cache, and the cache is
