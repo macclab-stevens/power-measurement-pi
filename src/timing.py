@@ -58,12 +58,20 @@ def git_commit() -> str | None:
         return None
 
 
-def make_opts(task: str, imgsz: int, batch: int, quant: str) -> SimpleNamespace:
+def make_opts(task: str, imgsz: int, batch: int, quant: str, check_image: str | None = None) -> SimpleNamespace:
     """The run.py arguments make_task reads, as tools/static_features.py _opts builds them, plus
-    batch and quant. Camera, check image and stream frames only affect the input tensor."""
-    return SimpleNamespace(imgsz=imgsz, conf=0.25, check_image=None, live_camera=False, batch=batch,
+    batch, quant and check_image (run.py passes it the same way). Camera, check image and stream frames only affect the input tensor."""
+    return SimpleNamespace(imgsz=imgsz, conf=0.25, check_image=check_image, live_camera=False, batch=batch,
                            input_image=None, frames_source="repeat", quant=quant, prune=None,
                            quant_weights=None)
+
+
+def default_check_image(task: str, model: str) -> str | None:
+    """What the training cells feed: bus.jpg for ultralytics models (the image changes NMS work and
+    so latency), nothing for torchvision models (fixed synthetic frame). See host/matrix_v4.py args_for."""
+    if task == "image" and not model.startswith(("torchvision:", "tv:")):
+        return os.path.join(REPO, "bus.jpg")
+    return None
 
 
 def percentile(xs: list[float], q: float) -> float:
@@ -141,6 +149,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--cpu-mhz", type=int, default=None, choices=[1500, 2000, 2400],
                     help="pin the clock (needs the sudo helper); omitted: do not pin, record the governor")
     ap.add_argument("--fan", default=None, choices=["full", "auto"], help="fan mode; with --cpu-mhz only")
+    ap.add_argument("--check-image", default=None,
+                    help="input image; default bus.jpg (repo root) for ultralytics models, none for torchvision")
     ap.add_argument("--frames", type=int, default=50, help="timed frames")
     ap.add_argument("--warmup", type=int, default=10)
     ap.add_argument("--heat-soak-s", type=float, default=0.0, help="untimed frames for this many seconds")
@@ -156,6 +166,10 @@ def main(argv=None) -> int:
     if a.fan and a.cpu_mhz is None:
         ap.error("--fan needs --cpu-mhz")
 
+    check_image = a.check_image or default_check_image(a.task, a.model)
+    if check_image and not os.path.isfile(check_image):
+        ap.error(f"check image {check_image} not found")
+
     started = datetime.datetime.now(datetime.timezone.utc)
     t_wall = time.time()
     apply_threads(a.threads)
@@ -164,7 +178,7 @@ def main(argv=None) -> int:
         pinning.apply_mode(a.cpu_mhz, fan, governor)
     else:
         governor, fan = read_governor(), None
-    task = make_task(a.task, a.model, make_opts(a.task, a.imgsz, a.batch, a.quant))
+    task = make_task(a.task, a.model, make_opts(a.task, a.imgsz, a.batch, a.quant, check_image))
     mode = task.modes()[0]
 
     sysfs = SysfsSampler(period_s=1.0)
@@ -192,6 +206,7 @@ def main(argv=None) -> int:
         tv = None
     s = stats(ms)
     out = {"schema": SCHEMA, "model": a.model, "task": a.task, "imgsz": a.imgsz, "quant": a.quant,
+           "check_image": check_image,
            "threads": a.threads, "batch": a.batch, "cpu_mhz_requested": a.cpu_mhz, "governor": governor,
            "fan": fan, "arm_mhz_min": lo, "arm_mhz_max": hi,
            "temp_c_start": temps[0] if temps else None, "temp_c_max": max(temps) if temps else None,

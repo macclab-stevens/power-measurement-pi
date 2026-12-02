@@ -10,7 +10,7 @@ import pytest
 
 import timing
 
-KEYS = {"schema", "model", "task", "imgsz", "quant", "threads", "batch", "cpu_mhz_requested", "governor", "fan",
+KEYS = {"check_image", "schema", "model", "task", "imgsz", "quant", "threads", "batch", "cpu_mhz_requested", "governor", "fan",
         "arm_mhz_min", "arm_mhz_max", "temp_c_start", "temp_c_max", "throttled_start", "throttled_end", "refused",
         "refused_reason", "frames", "warmup", "heat_soak_s", "latency_ms_per_frame", "latency_ms_per_image",
         "started_utc", "wall_s", "hostname", "kernel", "torch", "torchvision", "git_commit"}
@@ -58,8 +58,11 @@ class FakeSysfs:
 @pytest.fixture
 def rig(monkeypatch):
     clock = FakeClock()
-    rig = types.SimpleNamespace(clock=clock, task=FakeTask(clock), applied=[], thr=[0, 0], uv=False)
-    monkeypatch.setattr(timing, "make_task", lambda name, model, opt: rig.task)
+    rig = types.SimpleNamespace(clock=clock, task=FakeTask(clock), applied=[], opts=[], thr=[0, 0], uv=False)
+    def make(name, model, opt):
+        rig.opts.append(opt)
+        return rig.task
+    monkeypatch.setattr(timing, "make_task", make)
     monkeypatch.setattr(timing, "SysfsSampler", FakeSysfs)
     monkeypatch.setattr(timing, "apply_threads", lambda n: {"torch": n})
     monkeypatch.setattr(timing.pinning, "apply_mode", lambda *a: rig.applied.append(a) or "ok")
@@ -152,3 +155,32 @@ def test_usage_error_exits_2(rig, tmp_path):
     with pytest.raises(SystemExit) as e:
         timing.main(["--model", "tm", "--imgsz", "64", "--out", str(tmp_path / "x.json"), "--frames", "0"])
     assert e.value.code == 2
+
+
+def test_torchvision_model_gets_no_check_image(rig, tmp_path):
+    out = tmp_path / "t.json"
+    timing.main(["--model", "torchvision:resnet18", "--imgsz", "64", "--out", str(out), "--frames", "1"])
+    assert rig.opts[0].check_image is None and rig.opts[0].input_image is None
+    assert json.loads(out.read_text())["check_image"] is None
+
+
+def test_yolo_model_defaults_to_bus_jpg(rig, tmp_path):
+    out = tmp_path / "t.json"
+    timing.main(["--model", "yolo11n.pt", "--imgsz", "64", "--out", str(out), "--frames", "1"])
+    assert rig.opts[0].check_image == os.path.join(timing.REPO, "bus.jpg") and rig.opts[0].input_image is None
+    assert json.loads(out.read_text())["check_image"] == rig.opts[0].check_image
+
+
+def test_explicit_check_image_is_honoured(rig, tmp_path):
+    img = tmp_path / "x.jpg"
+    img.write_bytes(b"x")
+    timing.main(["--model", "yolo11n.pt", "--imgsz", "64", "--out", str(tmp_path / "t.json"), "--frames", "1",
+                 "--check-image", str(img)])
+    assert rig.opts[0].check_image == str(img)
+
+
+def test_missing_default_check_image_is_a_usage_error(rig, tmp_path, monkeypatch):
+    monkeypatch.setattr(timing, "REPO", str(tmp_path))          # no bus.jpg there
+    with pytest.raises(SystemExit) as e:
+        timing.main(["--model", "yolo11n.pt", "--imgsz", "64", "--out", str(tmp_path / "t.json")])
+    assert e.value.code == 2 and rig.opts == []
