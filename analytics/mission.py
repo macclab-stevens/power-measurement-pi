@@ -78,6 +78,7 @@ class PerImage:
     t_hi_ms: float
     flagged: bool = False
     novelty: float = 0.0
+    tier: str = "blind"   # `blind` (static features only) or `calibrated` (measured Pi latency x predicted power, R7)
 
 
 @dataclass(frozen=True)
@@ -272,13 +273,11 @@ def run_model_keys() -> dict:
 
 
 def short_model(run_model: str) -> str:
-    """Analytics base-model name of a run.py `--model` string: `yolo11n.pt` -> `yolo11n`, `torchvision:<name>` -> KEYS[name]."""
+    """Analytics base-model name of a run.py `--model` string: `yolo11n.pt` -> `yolo11n`, `torchvision:<name>` -> KEYS[name] (the name itself when KEYS lacks it)."""
     if run_model.startswith("torchvision:"):
         name = run_model.split(":", 1)[1]
         keys = run_model_keys()
-        if name not in keys:
-            raise ValueError(f"torchvision model {name!r} has no short name in {FLOP_COUNT.name} KEYS")
-        return keys[name]
+        return keys.get(name, name)   # a torchvision model missing from KEYS keeps its own name (as flop_count.py does)
     return run_model.removesuffix(".pt")
 
 

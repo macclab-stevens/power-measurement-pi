@@ -209,15 +209,17 @@ def predict_per_image(ctx: lockbox4.Ctx, keys, cpu_mhz, rig: str = "nov2026") ->
 
 def predict_mission(profile: dict, ctx: lockbox4.Ctx, load_model: mission.LoadModel, swap_model: mission.LoadModel,
                     idle_model: mission.IdleModel, idle: pd.DataFrame, offsets: dict | None = None,
-                    share: dict | None = None) -> dict:
+                    share: dict | None = None, per_image_override: dict | None = None) -> dict:
     """mission.compose of `profile` (analytics format; `repeat` items are expanded; kinds idle, cold_start / load, swap, infer)
     with per-image predictions from `ctx`, the cold-start and swap models, the idle-decay model and the frozen idle table. Adds
-    profile (the expanded one), per_image, board_J and harness_share to the result (as `lockbox4.predict_mission`)."""
+    profile (the expanded one), per_image, board_J and harness_share to the result (as `lockbox4.predict_mission`). `per_image_override` ({(model, imgsz): PerImage}, the R7
+    calibrated tier) replaces the blind per-image prediction of those keys."""
     prof = {**profile, "phases": mission.expand_repeats(profile["phases"])}
     mission.validate_profile(prof)
     lockbox4.check_offsets(prof, offsets)
     keys = sorted({(p["model"], int(p["imgsz"])) for p in prof["phases"] if p["kind"] in mission.MODEL_KINDS})
     pimg, feats = predict_per_image(ctx, keys, prof["cpu_mhz"], prof["rig"])
+    pimg = {**pimg, **{k: v for k, v in (per_image_override or {}).items() if k in pimg}}   # R7 calibrated entries replace blind ones
     params = {(r.base_model, int(r.imgsz)): float(r.params) for r in feats.itertuples()}
 
     def models(kinds, mdl):

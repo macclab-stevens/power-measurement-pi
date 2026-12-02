@@ -145,8 +145,7 @@ def test_short_model_names_and_unknown_model():
     assert mission.short_model("yolo11n.pt") == "yolo11n"
     assert mission.short_model("torchvision:mobilenet_v3_small") == "mbv3"
     assert mission.short_model("torchvision:vit_l_32") == "vitl32"
-    with pytest.raises(ValueError, match="no short name"):
-        mission.short_model("torchvision:nonesuch")
+    assert mission.short_model("torchvision:nonesuch") == "nonesuch"      # R7: an unlisted torchvision name maps to itself
     with pytest.raises(ValueError, match="before any load"):
         mission.expand_profile({"phases": [{"kind": "infer", "model": "yolo11n.pt", "n_images": 1}]}, 2400, "full", "nov2026")
 

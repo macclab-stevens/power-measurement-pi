@@ -292,8 +292,10 @@ def explain(res: dict, bat: dict | None = None) -> str:
     ph = pd.DataFrame([{**{k: p[k] for k in ("i", "kind", "model", "E_J", "lo_J", "hi_J", "duration_s")},
                         "share_%": p["share_pct"]} for p in res["phases"]]).round(3)
     pi = pd.DataFrame([{"model": m, "imgsz": s, "e_mJ": v.e_mJ, "e_lo": v.e_lo_mJ, "e_hi": v.e_hi_mJ, "t_ms": v.t_ms,
-                        "novelty": v.novelty, "flagged": v.flagged} for (m, s), v in sorted(res["per_image"].items())]).round(3)
-    L = ["phases (J, 90 % band):", ph.to_string(index=False), "", "per image:", pi.to_string(index=False), "",
+                        "novelty": v.novelty, "flagged": v.flagged, "tier": v.tier} for (m, s), v in sorted(res["per_image"].items())]).round(3)
+    note = ["calibrated: measured latency on this Pi 5 unit x predicted power (exploratory until lockbox 6)"] \
+        if (pi["tier"] == "calibrated").any() else []
+    L = ["phases (J, 90 % band):", ph.to_string(index=False), "", "per image:", *note, pi.to_string(index=False), "",
          f"total {res['E_J']:.2f} J ({res['Wh']:.4f} Wh), 90 % band {res['lo_J']:.2f} - {res['hi_J']:.2f} J, "
          f"duration {res['duration_s']:.1f} s" + ("" if res["complete"] else " (INCOMPLETE: unsupported phases left out)")]
     if res.get("board_J") is not None:

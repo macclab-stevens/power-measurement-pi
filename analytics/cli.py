@@ -300,9 +300,25 @@ def cmd_mission_predict(args) -> int:
                                             fan_mode=args.fan, rig=args.rig, load_kind=args.load_kind)
         if lockbox5.MANIFEST.is_file():          # the newest frozen bundle: R6 (swap and idle-decay models), else R5
             b = lockbox5.load_bundle()
+            over, cal_flags = {}, []
+            if args.timing:
+                import calibrated
+                warns: list = []
+                tim = calibrated.load_timing(args.timing, warns, prefer_mhz=None if str(prof["cpu_mhz"]) == "ondemand"
+                                             else int(float(prof["cpu_mhz"])))
+                for w in warns:
+                    print(f"warning: {w}", file=sys.stderr)
+                keys = sorted({(p["model"], int(p["imgsz"])) for p in mission.expand_repeats(prof["phases"])
+                               if p["kind"] in mission.MODEL_KINDS})
+                over, notes = calibrated.predict_per_image_calibrated(b["ctx"], keys, prof["cpu_mhz"], tim,
+                                                                      calibrated.load_power_model(b["man"]))
+                cal_flags = notes["flags"] if over else []
             res = lockbox5.predict_mission(prof, b["ctx"], b["load_model"], b["swap_model"], b["idle_model"], b["idle"],
-                                           b["offsets"], b["share"])
+                                           b["offsets"], b["share"], per_image_override=over)
+            res["flags"] = [*res["flags"], *cal_flags]
         else:
+            if args.timing:
+                raise ValueError("--timing needs the R6 bundle (python lockbox5.py freeze)")
             b = lockbox4.load_bundle()
             res = lockbox4.predict_mission(prof, b["ctx"], b["load_model"], b["idle"], b["offsets"], b["share"])
         bat = None
@@ -476,6 +492,9 @@ def add_mission_predict_args(p) -> None:
     p.add_argument("--rig", default="nov2026", help="rig of a run-time profile (default nov2026)")
     p.add_argument("--load-kind", choices=["swap", "cold_start"], default="swap",
                    help="what a run-time profile's load phases are: in-process swaps (default) or process cold starts")
+    p.add_argument("--timing", action="append", metavar="PATH",
+                   help="R7 calibrated tier: an r7-timing-1 file from src/timing.py, or a directory of them (repeatable); a model "
+                        "with a timing at its fp32 (model, imgsz) gets measured latency x predicted power, the others stay blind")
     p.add_argument("--battery-wh", type=float, help="battery capacity in Wh (or --mah and --volts)")
     p.add_argument("--mah", type=float, help="battery capacity in mAh (with --volts)")
     p.add_argument("--volts", type=float, help="battery nominal voltage (with --mah)")
