@@ -14,7 +14,7 @@ import tables
 import test_lockbox4 as t4
 from test_mode_a_models import make_frame
 
-FP16_FLAG = "fp16 is slower than fp32 on the Pi 5 CPU (eager PyTorch): expect more energy"
+FP16_FLAG = mission.FP16_FLAG
 
 
 # ------------------------------------------------------------------ weight bytes

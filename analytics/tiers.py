@@ -1,0 +1,157 @@
+"""R7 support tiers and split battery-readiness flags.
+
+A request (model, imgsz, precision, threads, batch) lands in one of four tiers, in this order of precedence:
+  refuse            a rule the models cannot answer: LLM without LM training data, threads != 4, batch != 1, or (blind only) a
+                    precision outside the training precisions. The reason names the rule.
+  calibrated        a valid timing record exists for (model, imgsz, quant): energy = measured latency x predicted power. A
+                    calibrated fp16 request is allowed even though fp16 is not a training precision (Ruling 28).
+  blind-supported   family in the training table (`family_of`), novelty flag false, MACs inside the training range, no op class
+                    without a training coefficient (Ruling 23: `unseen_classes` non-empty -> wide) and >= 99 % of static flops in
+                    op classes present in the Pi profile training set. The last criterion needs a NUC op graph; without one it is
+                    reported "unchecked" in `Tier.unchecked`, not failed.
+  wide              everything else (a quote with a wide band).
+
+Gates in the margin M (default 0.25) come from score frames passed in (lockbox 6, not yet measured):
+  energy   columns group, tier ("calibrated" | "blind"), ape (relative absolute energy error, 0.1 = 10 %)
+  missions columns group, covered (bool: measured inside the 90 % band), half_width_rel (half-width / predicted energy)
+  peaks    columns group, covered (bool: measured peak inside the peak envelope)
+`group` is core / vit / llm. G-cal: worst calibrated ape <= M/2; G-blind: worst blind ape <= M; G-band: mission coverage >= 80 % and
+median half-width <= M/3; G-peak: peak coverage >= 90 %. BATTERY_READY_CALIBRATED needs G-cal, G-band, G-peak over all groups;
+_CORE / _VIT / _LLM need G-blind, G-band, G-peak over that group's rows (a group with no rows is not ready).
+"""
+from __future__ import annotations
+
+import dataclasses
+from pathlib import Path
+
+import pandas as pd
+
+import mission
+from mode_a_models import family_of
+
+CALIBRATED, BLIND, WIDE, REFUSE = "calibrated", "blind-supported", "wide", "refuse"
+MACS_TRAIN_FLOPS_FRACTION = 0.99
+MARGIN = 0.25
+COVERAGE_BAND, COVERAGE_PEAK = 0.80, 0.90
+GROUPS = ("core", "vit", "llm")
+NOT_SCORED = "not scored yet (lockbox 6 not measured)"
+SCORE_FILES = {"energy": "lockbox6_energy.csv", "missions": "lockbox6_missions.csv", "peaks": "lockbox6_peaks.csv"}
+OUT = Path(__file__).resolve().parent / "reports" / "r7"
+
+
+@dataclasses.dataclass(frozen=True)
+class Request:
+    model: str                      # analytics short name
+    imgsz: int = 224
+    quant: str = "fp32"
+    threads: int = 4
+    batch: int = 1
+    macs: float = float("nan")
+    novel: bool = False             # the novelty flag of the power/latency model
+    llm: bool = False
+    op_graph: pd.DataFrame | None = None     # NUC op graph (opdata.load_op_graph): op_class, flops
+    unseen_classes: tuple = ()      # M6OpSum.unseen_classes(op graph), when known
+
+
+@dataclasses.dataclass(frozen=True)
+class Context:
+    timings: dict = dataclasses.field(default_factory=dict)   # calibrated.load_timing: (model, imgsz, quant) -> TimingRecord
+    train_models: frozenset = frozenset()
+    train_precisions: frozenset = frozenset({"fp32"})
+    macs_lo: float = 0.0
+    macs_hi: float = float("inf")
+    trained_classes: frozenset = frozenset()  # op classes in the Pi profile training set
+    lm_has_data: bool = False
+
+
+@dataclasses.dataclass(frozen=True)
+class Tier:
+    tier: str
+    reason: str
+    unchecked: tuple = ()
+
+
+def trained_flops_fraction(graph: pd.DataFrame, trained) -> float:
+    """Share of the graph's static flops in op classes of `trained`; 1.0 for a graph with no flops."""
+    tot = float(graph["flops"].sum())
+    return 1.0 if tot <= 0 else float(graph.loc[graph["op_class"].isin(set(trained)), "flops"].sum()) / tot
+
+
+def tier_of(req: Request, ctx: Context) -> Tier:
+    if req.llm and not ctx.lm_has_data:
+        return Tier(REFUSE, f"refuse rule llm-without-lm-data: {mission.NO_LM_DATA}")
+    if req.threads != 4:
+        return Tier(REFUSE, f"refuse rule threads: {req.threads} threads (trained at 4 only)")
+    if req.batch != 1:
+        return Tier(REFUSE, f"refuse rule batch: batch {req.batch} (trained at 1 only)")
+    if (req.model, int(req.imgsz), req.quant) in ctx.timings:
+        return Tier(CALIBRATED, "valid timing record")
+    if req.quant not in ctx.train_precisions:
+        return Tier(REFUSE, f"refuse rule precision: {req.quant} is not in the training precisions "
+                            f"({', '.join(sorted(ctx.train_precisions))}); time it for a calibrated quote")
+    fam = family_of(req.model)
+    if fam not in {family_of(m) for m in ctx.train_models}:
+        return Tier(WIDE, f"family {fam} is not in the training table")
+    if req.novel:
+        return Tier(WIDE, "novelty flag set")
+    if not (ctx.macs_lo <= req.macs <= ctx.macs_hi):
+        return Tier(WIDE, f"MACs {req.macs:.3g} outside the training range [{ctx.macs_lo:.3g}, {ctx.macs_hi:.3g}]")
+    if req.unseen_classes:
+        return Tier(WIDE, f"op class without a training coefficient: {', '.join(sorted(req.unseen_classes))}")
+    if req.op_graph is None:
+        return Tier(BLIND, "blind-supported (op-class coverage unchecked: no op graph)", ("op-class coverage",))
+    frac = trained_flops_fraction(req.op_graph, ctx.trained_classes)
+    if frac < MACS_TRAIN_FLOPS_FRACTION:
+        return Tier(WIDE, f"only {100 * frac:.1f} % of static flops in trained op classes (< 99 %)")
+    return Tier(BLIND, f"blind-supported ({100 * frac:.1f} % of flops in trained op classes)")
+
+
+# ------------------------------------------------------------------ gates
+
+def _rows(df, group=None, tier=None):
+    if df is None or not len(df):
+        return df
+    if group is not None:
+        df = df[df["group"] == group]
+    if tier is not None:
+        df = df[df["tier"] == tier]
+    return df
+
+
+def _worst(df, limit: float, name: str) -> dict:
+    if df is None or not len(df):
+        return {"gate": name, "passed": False, "value": "no rows"}
+    w = float(df["ape"].max())
+    return {"gate": name, "passed": w <= limit, "value": f"worst {100 * w:.1f} % vs <= {100 * limit:.2f} %"}
+
+
+def _band(df, m: float, name: str = "G-band") -> dict:
+    if df is None or not len(df):
+        return {"gate": name, "passed": False, "value": "no rows"}
+    cov, hw = float(df["covered"].astype(bool).mean()), float(df["half_width_rel"].median())
+    return {"gate": name, "passed": cov >= COVERAGE_BAND and hw <= m / 3,
+            "value": f"coverage {100 * cov:.0f} % (>= 80 %), median half-width {100 * hw:.1f} % (<= {100 * m / 3:.1f} %)"}
+
+
+def _peak(df, name: str = "G-peak") -> dict:
+    if df is None or not len(df):
+        return {"gate": name, "passed": False, "value": "no rows"}
+    cov = float(df["covered"].astype(bool).mean())
+    return {"gate": name, "passed": cov >= COVERAGE_PEAK, "value": f"coverage {100 * cov:.0f} % (>= 90 %)"}
+
+
+def split_flags(frames: dict, m: float = MARGIN) -> dict:
+    """{flag: {"ready": bool, "gates": [{gate, passed, value}]}} for BATTERY_READY_CALIBRATED / _CORE / _VIT / _LLM."""
+    en, ms, pk = (frames.get(k) for k in ("energy", "missions", "peaks"))
+    out = {"BATTERY_READY_CALIBRATED": [_worst(_rows(en, tier="calibrated"), m / 2, "G-cal"), _band(ms, m), _peak(pk)]}
+    for g in GROUPS:
+        out[f"BATTERY_READY_{g.upper()}"] = [_worst(_rows(en, g, "blind"), m, "G-blind"), _band(_rows(ms, g), m), _peak(_rows(pk, g))]
+    return {k: {"ready": all(x["passed"] for x in v), "gates": v} for k, v in out.items()}
+
+
+def read_score_frames(out_dir=None):
+    """The lockbox-6 score frames of `out_dir` (default reports/r7), or None when any file is missing."""
+    d = Path(out_dir or OUT)
+    if not all((d / n).is_file() for n in SCORE_FILES.values()):
+        return None
+    return {k: pd.read_csv(d / n) for k, n in SCORE_FILES.items()}

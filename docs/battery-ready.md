@@ -62,3 +62,48 @@ mission-holdout scores (`analytics/reports/r5/lockbox4.md`), never from cross-va
 Camera capture, radio (Wi-Fi is off during every measurement), training, language models, and missions longer than
 the 30-minute soak ramp, which are extrapolated and flagged. A torchvision load phase was measured as random weight
 initialisation, not a read from storage.
+
+## R7 support tiers and split flags (Task 15; `analytics/tiers.py`)
+
+`tiers.tier_of(request, ctx)` returns one of four tiers with a reason:
+
+- **refuse** (checked first; the reason names the rule): an LLM without LM training data (`lm.py` reports none today), threads
+  != 4, batch != 1, and, for a request with no timing record, a precision outside the training precisions (so a blind fp16
+  request is refused).
+- **calibrated:** a valid timing record for (model, imgsz, precision). A calibrated fp16 request is allowed.
+- **blind-supported:** the family is in the training table (`family_of`), the novelty flag is false, MACs are inside the training
+  range, `M6OpSum.unseen_classes` is empty and at least 99 % of static flops (NUC op graph, by op class) fall in op classes of the
+  Pi profile training set. Without an op graph the last criterion is reported "unchecked" and the request stays blind-supported.
+- **wide:** everything else.
+
+Controller rulings recorded here:
+
+- **Ruling 23.** An op class with no training coefficient (`M6OpSum.unseen_classes` non-empty) makes a request not
+  blind-supported: it falls to wide. The 99 % criterion compares the NUC op graph's flops by op class with the classes in the Pi
+  profile training set; with no op graph it is "unchecked".
+- **Ruling 28 (fp16).** fp16 speed on the Pi 5 CPU is model-dependent, so the old flag "fp16 is slower than fp32" was wrong. Measured
+  on the Pi (2026-12-02): resnet18 fp16 46.5 ms vs fp32 73.0 ms (1.6x faster); vit_b_16 fp16 about 99.5 s vs about 0.5 s fp32
+  (about 200x slower). `mission.FP16_FLAG` now reads "fp16 speed on the Pi 5 CPU is model-dependent (resnet18 ran 1.6x faster,
+  vit_b_16 about 200x slower than fp32): time it (calibrated tier)". A blind fp16 request is refused unless fp16 is a training
+  precision; a calibrated one is allowed.
+
+**Split flags.** `cli.py battery-ready --round r7 [--scores DIR] [--margin M]` reads the lockbox-6 score frames from
+`analytics/reports/r7/` (`lockbox6_energy.csv`: group, tier, ape; `lockbox6_missions.csv`: group, covered, half_width_rel;
+`lockbox6_peaks.csv`: group, covered; group is core / vit / llm; tier calibrated / blind). Gates in the margin M (default 0.25):
+G-cal worst calibrated error <= M/2; G-blind worst blind-supported error <= M; G-band mission coverage >= 80 % and median
+half-width <= M/3; G-peak peak-envelope coverage >= 90 %. `BATTERY_READY_CALIBRATED` needs G-cal, G-band and G-peak over all
+groups; `_CORE`, `_VIT` and `_LLM` need G-blind, G-band and G-peak over that group (no rows: not ready). Without the files it
+prints `not scored yet (lockbox 6 not measured)` and exits 0. R5 and R6 rounds are unchanged.
+
+**Pi timing smoke runs, 2026-12-02 (Pi only, no energy yet; 2400 MHz, fan full).**
+
+| Model | Precision | ms per image |
+|---|---|---|
+| resnet18 | fp32 / int8-static / fp16 | 73.0 / 58.0 / 46.5 |
+| mobilenet_v2 | int8-static | 17.5 |
+| yolov8n | fp32 / int8 | 243.1 / 207.6 |
+| yolo12n | fp32 / int8 | 335.4 / 316.3 |
+| vit_b_32 | int8-dynamic | 210 |
+
+Language models (Pi-only timing smoke runs, no energy yet): smollm2-135m decode at seq 128, fp32 307 / int8-dynamic 84 / bf16
+59 ms per token; prefill at seq 128 592 ms. gemma-3-270m decode fp32 571 / int8-dynamic 110 ms per token.

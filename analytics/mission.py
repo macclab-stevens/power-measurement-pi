@@ -86,7 +86,8 @@ GENERATE_QUANTS = ("fp32", "int8-dynamic", "bf16")   # the LM's own quant (lm.LM
 NO_LM_DATA = "no LM training data"
 LM_BAND_IN_SAMPLE = "LM band is in-sample (not validated)"
 LM_CALIBRATED_BAND = "calibrated generate: the band is the blind model's band, unchanged"
-FP16_FLAG = "fp16 is slower than fp32 on the Pi 5 CPU (eager PyTorch): expect more energy"
+FP16_FLAG = ("fp16 speed on the Pi 5 CPU is model-dependent (resnet18 ran 1.6x faster, vit_b_16 about 200x slower than fp32): "
+             "time it (calibrated tier)")
 
 
 def phase_key(ph: dict) -> tuple:
