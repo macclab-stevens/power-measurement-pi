@@ -572,6 +572,36 @@ def add_mode_l_args(p) -> None:
     p.add_argument("--smoke", action="store_true", help="first grid point of every rung only")
 
 
+def add_data_sufficiency_args(p) -> None:
+    p.add_argument("--profiles", required=True, help="directory of Pi op profiles (the r6ops_d1 timing runs)")
+    p.add_argument("--out-dir", help="where learning_curve.csv, row_support.csv and learning_curve.png go (default reports/r7)")
+    p.add_argument("--graphs", help="directory of NUC op graphs (default <data root>/r7/opgraph)")
+    p.add_argument("--table", help="R6 configuration table (default reports/r6/mode_a_configs_r6.csv)")
+    p.add_argument("--seeds", type=int, default=10, help="seeds per k < every-other-model (default 10)")
+    p.add_argument("--jobs", type=int, default=1, help="worker processes (default 1; leave a core free)")
+    p.add_argument("--reuse-curve", action="store_true", help="keep the learning_curve.csv already in --out-dir, recompute T2-T5 only")
+
+
+def cmd_data_sufficiency(args) -> int:
+    """R7 exploratory: is the LOMO error spread a data-quantity effect? Learning curves, in-sample, support, noise, bootstrap."""
+    import pandas as pd
+    import data_sufficiency
+    import lockbox5
+    import opdata
+    import settings
+    profiles = opdata.load_profiles(args.profiles)
+    table = pd.read_csv(args.table or REPORTS / "r6" / "mode_a_configs_r6.csv")
+    graphs = args.graphs or settings.data_root() / "r7" / "opgraph"
+    man = lockbox5.load_bundle()["man"]["mode_a"]
+    m4 = {t: man[f"{t}/M4Physics"]["params"] for t in ("latency_ms", "mean_P_W", "energy_mJ")}
+    out = Path(args.out_dir) if args.out_dir else REPORTS / "r7"
+    res = data_sufficiency.run_all(profiles, table, graphs, m4, out, seeds=tuple(range(args.seeds)), jobs=args.jobs,
+                                    reuse_curve=args.reuse_curve)
+    print(data_sufficiency.render(res))
+    print(f"exploratory: training data only, no holdout. -> {out}/learning_curve.csv, row_support.csv, learning_curve.png")
+    return 0
+
+
 # name -> (help, handler, optional function adding arguments to the subparser)
 def add_opsum_lomo_args(p) -> None:
     p.add_argument("--profiles", required=True, help="directory of Pi op profiles (r7-timing-1 JSON + _ops.csv, searched recursively)")
@@ -670,6 +700,8 @@ COMMANDS = {
     "battery-ready": ("evaluate gates G0-G6 (docs/battery-ready.md) from the lockbox-4 and mission scores in reports/r5/ (--round r6: "
                       "lockbox-5 and mission-2 scores in reports/r6/, AUTO_R6); prints BATTERY_READY: true|false",
                       cmd_battery_ready, add_round_arg),
+    "data-sufficiency": ("exploratory learning curves, in-sample vs LOMO, support, noise and bootstrap of the LOMO errors: is the "
+                         "median-to-tail spread a data-quantity effect? -> reports/r7 CSVs + PNG", cmd_data_sufficiency, add_data_sufficiency_args),
     "opsum-lomo": ("leave-one-model-out of the per-op latency model M6OpSum (Pi op profiles in --profiles, NUC op graphs) vs M4Physics on the "
                    "R6 configurations; MdAPE / MaxAPE, exploratory=false -> --out CSV", cmd_opsum_lomo, add_opsum_lomo_args),
     "windows": ("build derived/windows_r2.parquet (100 ms counter windows) and derived/pmic_windows_r2.parquet "
