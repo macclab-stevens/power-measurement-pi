@@ -68,7 +68,7 @@ def test_lm_cells_are_bounded():
     for r in m7.cells("r7lm") + m7.cells("r7lm-probe"):
         f = int(_arg(r["args"], "--frames"))
         assert 5 <= f <= m7.LM_MAX_FRAMES and r["est_s"] < 3600 and r["timeout_s"] >= m7.TIMEOUT_FLOOR_S
-        assert f == 5 or r["measured_window_s"] <= m7.LM_WINDOW_S
+        assert f == 5 or r["measured_window_s"] <= m7.LM_CELL_BUDGET_S      # M9: the window floor can exceed the 150 s target, never the budget
 
 
 def test_peripheral_cells():
@@ -162,3 +162,24 @@ def test_r7q_per_group_counts_are_pinned():
              "new_size" if r["cell_id"].startswith(("r7q_vitb16_288", "r7q_vitb16_384", "r7q_swint_288")) else "fp32_twin")
         by[k] = by.get(k, 0) + 1
     assert by == {"tv_int8": 36, "fp32_twin": 2 * len(m7.twins()), "yolo_int8": 12, "int8d": 16, "fp16": 8, "new_size": 12}
+
+
+def test_lm_windows_and_warmup_meet_the_floors():
+    """M9: warm-up >= 10 s and each mode's measured window >= 12 s, within the per-cell budget."""
+    for r in m7.cells("r7lm") + m7.cells("r7lm-probe"):
+        a = r["args"]
+        stem, quant, seq = _arg(a, "--model").split(":")[1], _arg(a, "--quant"), int(_arg(a, "--seq"))
+        p, d = m7.lm_times(stem, quant, seq, int(_arg(a, "--cpu-mhz")))
+        f, w = int(_arg(a, "--frames")), int(_arg(a, "--warmup"))
+        assert f * min(p, d) >= m7.LM_MODE_WINDOW_S - 1e-6 or f * (p + d) >= m7.LM_CELL_BUDGET_S - (p + d)   # floor, unless the budget binds
+        assert w * (p + d) >= m7.LM_WARMUP_S - 1e-6 and w >= 2
+        assert r["measured_window_s"] == pytest.approx(f * (p + d), abs=0.1) and r["measured_window_s"] <= m7.LM_CELL_BUDGET_S + (p + d)
+
+
+def test_lm_estimate_counts_decode_and_the_oracle():
+    p, d = m7.lm_times("tinyllama-1.1b", "fp32", 512, 2400)
+    r = _row("r7lm-probe", "r7lmprobe_tinyllama-1.1b_fp32_s512")
+    f, w = int(_arg(r["args"], "--frames")), int(_arg(r["args"], "--warmup"))
+    expect = (m7.TASK_OVERHEAD_S + (f + w) * (p + d) + (p + m7.LM_GEN * d) + m7.LM_LOAD_S + m7.LM_SERVE * (p + d + 0.2))
+    assert r["est_s"] == pytest.approx(expect, abs=0.1) and r["timeout_s"] == max(m7.TIMEOUT_FLOOR_S, __import__('math').ceil(1.5 * expect))
+    assert r["est_s"] > 600          # the oracle's uncropped generation (about 100 s) is in

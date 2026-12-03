@@ -46,8 +46,9 @@ Rulings applied (controller, 2026-12-02):
 Cell durations. Image cells: frames as matrix_v4 (ceil(12 s / latency) in [30, 300]; new sizes use estimated latencies).
 LM cells: a frame is one prefill AND one decode step (both modes are measured, `frames` each). Rule: frames =
 clip(floor(LM_WINDOW_S / (prefill_s + decode_s)), 5, 50) from the 2400 MHz Pi timings below scaled by seq/128, by clock and by
-quantization, so the measured window is <= 150 s (5 frames at least; TinyLlama fp32 seq 512 hits that floor). --warmup 2
-(not 10) because a warm-up iteration costs seconds. Rig time assumes TASK_OVERHEAD_S = 150 s per cell (pinning, fan wait,
+quantization, so the measured window is <= 150 s (5 frames at least; TinyLlama fp32 seq 512 hits that floor); M9 then raises it
+until the shorter mode (decode, usually) measures >= 12 s, bounded by LM_CELL_BUDGET_S, and --warmup is the pass count that covers
+>= 10 s (never below 2). est_s counts serve requests as prefill + decode and the oracle's uncropped generation (M11). Rig time assumes TASK_OVERHEAD_S = 150 s per cell (pinning, fan wait,
 baselines A/B, sync pulses, model load, cool-down; matrix_v6 budgets 90 s in-run on top of the phases).
 
 Usage: uv run python matrix_v7.py {r7q,r7lm,r7lm-probe,r7p,r7p-radio} --out ../runs/v7/<group>.jsonl [--write-profiles]
@@ -171,7 +172,10 @@ LM_TIMES = {"smollm2-135m": (0.6, 0.31), "gemma-3-270m": (1.06, 0.57), "smollm2-
 LM_QUANT = {"fp32": (1.0, 1.0), "int8-dynamic": (0.6, 0.27), "bf16": (1.0, 0.19)}
 QSHORT = {"fp32": "fp32", "int8-dynamic": "int8d", "bf16": "bf16"}
 LM_WINDOW_S = 150.0
-LM_MAX_FRAMES = 50
+LM_MODE_WINDOW_S = 12.0      # M9: every mode's measured window is at least this long (as the image cells' 12 s)
+LM_WARMUP_S = 10.0           # M9: warm-up of at least this long (run.py --warmup counts passes, so passes = ceil(10 s / (prefill + decode)))
+LM_CELL_BUDGET_S = 400.0     # M9: bound on the measured window (frames x (prefill + decode)) of one cell
+LM_MAX_FRAMES = 250
 LM_GEN = 32
 LM_LOAD_S = 30.0       # model build + first calls, s (rig-time estimate only)
 LM_SERVE = 10
@@ -189,11 +193,14 @@ def lm_times(stem: str, quant: str, seq: int, mhz: int) -> tuple[float, float]:
 
 def lm_row(stem: str, quant: str, seq: int, mhz: int, r: int, prefix: str = "r7lm", family: str = "r7lm") -> dict:
     p, d = lm_times(stem, quant, seq, mhz)
-    frames = max(5, min(LM_MAX_FRAMES, int(LM_WINDOW_S // (p + d))))
-    est = TASK_OVERHEAD_S + (frames + 2) * (p + d) + LM_GEN * d + LM_LOAD_S + LM_SERVE * (p + 0.2)
+    frames = max(5, int(LM_WINDOW_S // (p + d)), math.ceil(LM_MODE_WINDOW_S / min(p, d)))     # M9: the shorter mode's window >= 12 s
+    frames = max(5, min(LM_MAX_FRAMES, frames, int(LM_CELL_BUDGET_S // (p + d))))            # ... within the per-cell budget
+    warmup = max(2, math.ceil(LM_WARMUP_S / (p + d)))                                          # M9: >= 10 s of warm-up
+    # M11: serve requests are prefill + decode; the oracle runs a real uncropped generation (prompt prefill + --gen decode steps)
+    est = (TASK_OVERHEAD_S + (frames + warmup) * (p + d) + (p + LM_GEN * d) + LM_LOAD_S + LM_SERVE * (p + d + 0.2))
     a = ["--task", "lm", "--model", f"hf-config:{stem}", "--sampler", "monsoon", "--perf-counters", "on",
          "--holdout", "none", "--threads", "4", "--seq", str(seq), "--gen", str(LM_GEN), "--quant", quant,
-         "--cpu-mhz", str(mhz), "--fan", "full", "--frames", str(frames), "--warmup", "2", "--no-bench", *m3.SERVE,
+         "--cpu-mhz", str(mhz), "--fan", "full", "--frames", str(frames), "--warmup", str(warmup), "--no-bench", *m3.SERVE,
          "--layer-hooks", "off", "--sysfs-period-s", m3.SYSFS_PERIOD_S]
     return {**m5._row(f"{prefix}_{stem}_{QSHORT[quant]}_s{seq}_{mhz}_r{r:02d}", family, f"lm_{stem}", mhz, r, a),
             "est_s": round(est, 1), "measured_window_s": round(frames * (p + d), 1),
