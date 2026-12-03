@@ -32,7 +32,8 @@ FLOP_COUNT = REPO / "tools" / "flop_count.py"
 TABLE = REPO / "analytics" / "reports" / "r6" / "mode_a_configs_r6.csv"
 DEFAULT_REPO = "~/Desktop/power-measurement-pi"
 PI_OUT = "/tmp/r7timing"
-SPEC_COLS = ("model", "imgsz", "cpu_mhz", "threads", "quant", "batch", "frames", "warmup", "heat_soak_s", "fan", "op_profile")
+SPEC_COLS = ("model", "imgsz", "cpu_mhz", "threads", "quant", "batch", "frames", "warmup", "heat_soak_s", "fan", "op_profile",
+             "quant_weights")
 RETRY_WAIT_S = 30
 TAIL_CHARS = 600
 # `pytho[n]`: the pattern must not match the ssh command line that carries it
@@ -80,7 +81,7 @@ def specs_from_table(table: Path, keys: dict | None = None, frames: int = 50, wa
             continue
         out.append({"model": run_model(r["base_model"], inv), "imgsz": r["imgsz"], "cpu_mhz": r["cpu_mhz"], "threads": "4",
                     "quant": "fp32", "batch": "1", "frames": str(frames), "warmup": str(warmup), "heat_soak_s": "", "fan": "",
-                    "op_profile": str(op_profile) if op_profile else ""})
+                    "op_profile": str(op_profile) if op_profile else "", "quant_weights": ""})
     return out
 
 
@@ -119,6 +120,8 @@ def ssh_command(spec: dict, sid: str, repo: str) -> str:
     for flag, col in (("--cpu-mhz", "cpu_mhz"), ("--fan", "fan"), ("--heat-soak-s", "heat_soak_s")):
         if spec[col]:
             args += [flag, spec[col]]
+    if spec.get("quant_weights"):       # optional column (YOLO int8-static); older spec CSVs lack it
+        args += ["--quant-weights", spec["quant_weights"]]
     if spec.get("op_profile") and int(spec["op_profile"]) > 0:
         args += ["--op-profile", str(int(spec["op_profile"])), "--op-out", f"{PI_OUT}/{sid}_ops.csv"]
     args += ["--out", f"{PI_OUT}/{sid}.json"]

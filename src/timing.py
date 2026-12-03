@@ -77,12 +77,12 @@ def git_commit() -> str | None:
 
 
 def make_opts(task: str, imgsz: int, batch: int, quant: str, check_image: str | None = None,
-              seq: int = 64, gen: int = 32) -> SimpleNamespace:
+              seq: int = 64, gen: int = 32, quant_weights: str | None = None) -> SimpleNamespace:
     """The run.py arguments make_task reads, as tools/static_features.py _opts builds them, plus
-    batch, quant and check_image (run.py passes it the same way); seq and gen are the LM context length and oracle generation length (--task lm). Camera, check image and stream frames only affect the input tensor."""
+    batch, quant and check_image (run.py passes it the same way); seq and gen are the LM context length and oracle generation length (--task lm); quant_weights is the YOLO int8-static artifact (--quant-weights, run.py's meaning). Camera, check image and stream frames only affect the input tensor."""
     return SimpleNamespace(imgsz=imgsz, conf=0.25, check_image=check_image, live_camera=False, batch=batch,
                            input_image=None, frames_source="repeat", quant=quant, prune=None,
-                           quant_weights=None, seq=seq, gen=gen)
+                           quant_weights=quant_weights, seq=seq, gen=gen)
 
 
 def default_check_image(task: str, model: str) -> str | None:
@@ -235,6 +235,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--imgsz", type=int, required=True)
     ap.add_argument("--task", default="image")
     ap.add_argument("--quant", default="fp32")
+    ap.add_argument("--quant-weights", default=None, metavar="PATH",
+                    help="YOLO int8-static artifact (models/<stem>_int8s.pt); required for YOLO --quant int8-static, "
+                         "rejected otherwise (as run.py)")
     ap.add_argument("--seq", type=int, default=64, help="LM context length (--task lm); decode steps run at this KV length")
     ap.add_argument("--gen", type=int, default=32, help="LM oracle generation length (--task lm)")
     ap.add_argument("--mode", default=None,
@@ -266,6 +269,14 @@ def main(argv=None) -> int:
     if a.fan and a.cpu_mhz is None:
         ap.error("--fan needs --cpu-mhz")
 
+    is_tv = a.model.startswith(("torchvision:", "tv:"))   # torchvision int8-static calibrates itself
+    if a.quant == "int8-static" and not a.quant_weights and not is_tv and a.task == "image":
+        ap.error("--quant int8-static needs --quant-weights PATH")
+    if a.quant_weights and a.quant != "int8-static":
+        ap.error("--quant-weights is only used with --quant int8-static")
+    if a.quant_weights and (is_tv or a.task != "image"):
+        ap.error("--quant-weights is only used for YOLO models (torchvision int8-static needs none)")
+
     check_image = a.check_image or default_check_image(a.task, a.model)
     if check_image and not os.path.isfile(check_image):
         ap.error(f"check image {check_image} not found")
@@ -279,7 +290,7 @@ def main(argv=None) -> int:
     else:
         governor, fan = read_governor(), None
     task = make_task(a.task, a.model, make_opts(a.task, a.imgsz, a.batch, a.quant, check_image,
-                                                       seq=a.seq, gen=a.gen))
+                                                       seq=a.seq, gen=a.gen, quant_weights=a.quant_weights))
     mode = a.mode or task.modes()[0]
     if mode not in task.modes():
         ap.error(f"--mode {mode!r}: this task's modes are {task.modes()}")
@@ -330,6 +341,9 @@ def main(argv=None) -> int:
             write_op_csv(a.op_out, op_rows)      # inside the guard: an unwritable --op-out must not lose the timing JSON
         except OSError as e:
             op_err = f"{type(e).__name__}: {e}"
+    variant = getattr(task, "variant", None) or {}
+    if a.quant != "fp32":               # which int8 artifact was timed (sha256 of the file) and how much of it is quantized
+        out.update({k: variant[k] for k in ("quant_weights_sha256", "quantized_modules") if k in variant})
     if a.task == "lm":
         out.update({"mode": mode, "seq": a.seq, "gen": a.gen})
     if op_err:

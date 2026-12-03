@@ -262,8 +262,8 @@ def test_specs_from_table_op_profile(tmp_path):
 
 def test_old_format_spec_csv(tmp_path):
     old = tmp_path / "old.csv"
-    cols = [c for c in tr.SPEC_COLS if c != "op_profile"]
-    old.write_text(",".join(cols) + "\n" + ",".join(SPEC[c] for c in cols) + "\n")
+    cols = [c for c in tr.SPEC_COLS if c not in ("op_profile", "quant_weights")]
+    old.write_text(",".join(cols) + "\n" + ",".join(SPEC.get(c, "") for c in cols) + "\n")
     s = tr.read_specs(old)[0]
     assert s["op_profile"] == "" and "--op-profile" not in tr.ssh_command(s, "x", "/r")
 
@@ -274,3 +274,29 @@ def test_main_op_profile_flag(tmp_path, monkeypatch):
     out = tmp_path / "s.csv"
     assert tr.main(["specs-from-table", "--table", str(t), "--out", str(out), "--op-profile", "4"]) == 0
     assert tr.read_specs(out)[0]["op_profile"] == "4"
+
+
+# ---- Task 9b: optional quant_weights column ---------------------------------------------------------------------------
+
+def test_command_quant_weights():
+    spec = {**SPEC, "model": "yolo12n.pt", "quant": "int8-static", "quant_weights": "models/yolo12n_int8s.pt"}
+    toks = shlex.split(tr.ssh_command(spec, "a_b", "/r").split("&&", 2)[2])
+    assert toks[toks.index("--quant-weights") + 1] == "models/yolo12n_int8s.pt"
+    for sp in (SPEC, {**SPEC, "quant_weights": ""}):
+        assert "--quant-weights" not in tr.ssh_command(sp, "a_b", "/r")
+
+
+def test_quant_weights_column_roundtrip_and_old_csv(tmp_path):
+    out = tmp_path / "s.csv"
+    tr.write_specs([{**SPEC, "quant_weights": "w.pt"}], out)
+    assert tr.read_specs(out)[0]["quant_weights"] == "w.pt"
+    old = tmp_path / "old.csv"
+    cols = [c for c in tr.SPEC_COLS if c != "quant_weights"]
+    old.write_text(",".join(cols) + "\n" + ",".join(SPEC.get(c, "") for c in cols) + "\n")
+    s = tr.read_specs(old)[0]
+    assert s["quant_weights"] == "" and "--quant-weights" not in tr.ssh_command(s, "x", "/r")
+
+
+def test_specs_from_table_leaves_quant_weights_empty(tmp_path):
+    t = _table(tmp_path, ["resnet18,fp32,224,1,4,2400"])
+    assert tr.specs_from_table(t, KEYS)[0]["quant_weights"] == ""

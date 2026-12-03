@@ -308,3 +308,45 @@ def test_subtree_flops_sums_own_children_and_grandchildren():
     child = ns(flops=7, cpu_children=[grand])
     parent = ns(cpu_children=[child, ns(cpu_children=[])])            # parent has no flops attribute
     assert timing._subtree_flops(parent) == 12
+
+
+# ---- Task 9b: YOLO int8-static weights --------------------------------------------------------------------------------
+
+def _usage(tmp_path, *argv):
+    with pytest.raises(SystemExit) as e:
+        timing.main([*argv, "--imgsz", "64", "--out", str(tmp_path / "x.json")])
+    assert e.value.code == 2
+
+
+def test_quant_weights_passed_to_make_opts(rig, tmp_path):
+    (tmp_path / "bus.jpg").write_bytes(b"x")
+    _run(tmp_path, "--quant", "int8-static", "--quant-weights", "models/yolo12n_int8s.pt", "--check-image",
+         str(tmp_path / "bus.jpg"))
+    assert rig.opts[-1].quant_weights == "models/yolo12n_int8s.pt" and rig.opts[-1].quant == "int8-static"
+    assert timing.make_opts("image", 64, 1, "fp32").quant_weights is None
+
+
+def test_quant_weights_validation(rig, tmp_path):
+    (tmp_path / "bus.jpg").write_bytes(b"x")
+    ci = ("--check-image", str(tmp_path / "bus.jpg"))
+    _usage(tmp_path, "--model", "yolo12n.pt", "--quant", "int8-static", *ci)                       # required
+    _usage(tmp_path, "--model", "yolo12n.pt", "--quant", "fp32", "--quant-weights", "w.pt", *ci)   # wrong quant
+    _usage(tmp_path, "--model", "torchvision:resnet18", "--quant", "int8-static", "--quant-weights", "w.pt")  # tv
+    assert rig.opts == []                                   # refused before any model is built
+
+
+def test_torchvision_int8_static_needs_no_weights(rig, tmp_path):
+    code, _ = _run(tmp_path, "--model", "torchvision:resnet18", "--quant", "int8-static")
+    assert code == 0 and rig.opts[-1].quant_weights is None
+
+
+def test_variant_fields_in_json(rig, tmp_path):
+    rig.task.variant = {"quant": "int8-static", "quant_weights_sha256": "ab" * 32, "quantized_modules": 57}
+    _, j = _run(tmp_path, "--quant", "int8-static", "--model", "torchvision:resnet18")
+    assert j["quant_weights_sha256"] == "ab" * 32 and j["quantized_modules"] == 57
+    rig.task.variant = {"quant": "fp32", "quant_weights_sha256": None, "quantized_modules": None}
+    _, j = _run(tmp_path)
+    assert "quant_weights_sha256" not in j and "quantized_modules" not in j     # fp32: schema unchanged
+    del rig.task.variant
+    _, j = _run(tmp_path, "--quant", "int8-dynamic", "--model", "torchvision:resnet18")   # task without a variant
+    assert "quant_weights_sha256" not in j
