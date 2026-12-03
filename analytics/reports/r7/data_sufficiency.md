@@ -2,8 +2,8 @@
 
 Status: exploratory. Every number below is a leave-one-model-out (LOMO) score on the 96 R6 training configurations (35 models), the same
 rows as `opsum_variants.csv`. No lockbox (1-5) and no mission (P1-P3, Q1-Q3) is used; PICK stays V7d; no frozen artifact and no model default
-changed. The analysis is the one declared in `data-sufficiency-brief.md` before any result was seen (T1-T5); the two additions made
-afterwards are marked "post-hoc". Reproduce: `cd analytics && OMP_NUM_THREADS=1 .venv/bin/python cli.py data-sufficiency --profiles
+changed. The analysis is the one declared in `data-sufficiency-brief.md` before any result was seen (T1-T5); the additions made
+afterwards are marked "post-hoc" (the fix-round-1 changes of 2026-12-03 are listed at the end). Reproduce: `cd analytics && OMP_NUM_THREADS=1 .venv/bin/python cli.py data-sufficiency --profiles
 ~/pi-power-data/r7/timing/r6ops_d1 --jobs 3` (about 20 min; prints every table below). Code: `analytics/data_sufficiency.py`; outputs:
 `learning_curve.csv`, `row_support.csv`, `learning_curve.png` (all rows labelled exploratory).
 
@@ -15,11 +15,15 @@ hyperparameters are the frozen manifest ones (latency beta 0.5, power alpha 0.01
 
 ## Answer in brief
 
-**The spread is mostly not a shortage of training models.** The median-to-tail ratio does not narrow as models are added, the curves are
-flat from k = 17-26 on, most of the tail is already there when the models are fitted on the held-out rows themselves, and what remains is
-a handful of configurations of a kind the data does not cover (threads 1 / 2, unique architectures) or that the form cannot express.
-Measurement noise is far too small to matter. The worst-case (max) statistic is unstable with 35 models, so it should not be read as a
-sharp quantity.
+**The spread is mostly not a shortage of training models, but V7d's worst case was still improving with more models up to k = 34.**
+"Spread" has two meanings here and they behave differently. The p90 / median ratio is constant in k (V7d 2.9, 2.8, 3.3, 3.4; M4 latency 2.9,
+2.8, 2.7, 2.8 at k = 9, 17, 26, 34). The max / median ratio is not: for V7d, the median over seeds of each seed's max / median goes
+6.3, 5.9, 5.0 at k = 17, 26, 34 (top-5 / median 4.7, 4.7, 4.2) because V7d's max and top-5 still fall between k = 26 and 34 (in 9 of 10 seeds); for
+M4 latency it is flat (7.0, 6.6, 7.0). V7d's median and p90, and every M4 latency statistic from k = 26, are flat. Most of the tail is already
+present when the models are fitted on the held-out rows themselves, and what remains is a handful of configurations of a kind the data does
+not cover (threads 1 / 2, unique architectures such as maxvit and vitb16) or that the form cannot express (M4's ViT / YOLO rows; V7d's worst row
+at k = 34, yolo11s_640@2400/t1, is 28.3 % in-sample). Measurement noise is far too small to matter. The worst-case (max) statistic is
+unstable with 35 models, so it should not be read as a sharp quantity.
 
 ## T1 learning curves (H-data)
 
@@ -27,7 +31,7 @@ Mean +- sd over 10 seeds (k = 34 is the single deterministic run). "top-5" = mea
 
 | model | k | median | p90 | max | top-5 mean |
 |---|---|---|---|---|---|
-| V7d | 9 | 7.83 % +- 1.55 | 22.74 % +- 3.42 | 415.95 % +- 1037.89 (one seed blows up) | 249.37 % +- 597.97 |
+| V7d | 9 | 7.83 % +- 1.55 | 22.74 % +- 3.42 | 415.95 % +- 1037.89 (two seeds blow up: 3360 % and 321 %) | 249.37 % +- 597.97 |
 | V7d | 17 | 6.62 % +- 0.86 | 18.37 % +- 1.46 | 43.19 % +- 11.06 | 32.28 % +- 7.43 |
 | V7d | 26 | 5.46 % +- 0.33 | 18.19 % +- 1.18 | 39.31 % +- 13.46 | 26.90 % +- 3.72 |
 | V7d | 34 | 5.31 % | 17.84 % | 26.30 % | 22.09 % |
@@ -44,38 +48,53 @@ Mean +- sd over 10 seeds (k = 34 is the single deterministic run). "top-5" = mea
 | M4Physics energy | 26 | 10.38 % +- 0.31 | 27.34 % +- 2.75 | 66.53 % +- 8.14 | 49.28 % +- 3.20 |
 | M4Physics energy | 34 | 10.67 % | 28.04 % | 68.89 % | 48.88 % |
 
-Reading:
-- Evidence for H-data: every error falls from k = 9 to 17 (V7d median 7.83 -> 6.62 %, p90 22.7 -> 18.4 %; M4 latency p90 36.7 -> 33.8 %),
-  and the V7d max falls 43 -> 26 % between k = 17 and 34. Too few models does hurt at the bottom of the range, and a V7d seed at k = 9 loses
-  a whole task's scale (415 % max).
-- Evidence against: from k = 26 to 34 the changes are within one seed sd (V7d median -0.15 pt, p90 -0.35 pt, sd 1.2; M4 latency median -0.3 pt,
-  p90 +0.7 pt, max +3.2 pt; M4 power and energy p90 / max move by less than their sd). The p90 / median ratio, which is the spread, does not
-  shrink: V7d 2.9, 2.8, 3.3, 3.4 and M4 latency 2.9, 2.8, 2.7, 2.8 at k = 9, 17, 26, 34. Adding models lowers the level, not the spread.
-- V7d max: 26.3 % at k = 34 is one row (yolo11s_640@2400/t1) that is 28.3 % in-sample; the k = 26 mean of 39 % has sd 13 pt, so the apparent
-  improvement from k = 26 to 34 is within a seed sd.
+Reading (uncertainty yardstick: the standard error (SE) of the 10-seed mean, sd / sqrt(10), and the number of the 10 seeds at k = 26 that lie above
+the deterministic k = 34 value; "one sd" is the spread of single draws and is not the right scale for a mean):
+- Evidence for H-data: every error falls from k = 9 to 17 (V7d median 7.83 -> 6.62 %, p90 22.7 -> 18.4 %; M4 latency p90 36.7 -> 33.8 %), and
+  V7d's worst case keeps falling after that: max (seed median) 39.9, 33.3, 26.3 % and top-5 31.7, 27.4, 22.1 % at k = 17, 26, 34, with
+  9 of 10 seeds at k = 26 above the k = 34 value for both (max: seed mean 39.3 %, SE 4.3 pt, 3.1 SE above 26.3; top-5: 26.9 %, SE 1.2 pt, 4.1 SE above
+  22.1). Too few models does hurt at the bottom of the range, and V7d's worst case still gained from models up to k = 34, through the
+  generalization-gap rows (maxvit, vitb16; see T2).
+- Evidence against: V7d's median and p90 are flat from about k = 17-26 (median 6.62 -> 5.46 -> 5.31 %: k = 26 vs 34 is 1.5 SE, 6 of 10 seeds above;
+  p90 18.37 -> 18.19 -> 17.84 %: 0.9 SE, 6 of 10 above). M4 latency is flat from k = 26 in every statistic: seeds at k = 26 above the k = 34 value
+  7, 4, 3 and 4 of 10 for median, p90, max and top-5, and the k = 26 mean minus the k = 34 value is +2.5, -1.2, -0.8, -0.8 SE (median 11.43 -> 11.11 %,
+  p90 30.8 -> 31.5 %, max 74.7 -> 78.0 %, top-5 54.5 -> 56.0 %); M4 power and energy move by less than 1.5 SE from k = 26. Adding models lowers
+  the level (and, for V7d, the worst case) but not the p90 / median ratio.
+- V7d max: the k = 34 value (26.3 %) is one row, yolo11s_640@2400/t1, which is 28.3 % in-sample and a threads-1 row: that row is bound by form and
+  thread coverage, so further models alone are unlikely to take V7d's max much below it. The rows more models did help are the
+  generalization-gap ones (maxvit about 20 %, vitb16 22 % at k = 34, in-sample 0-8 %).
+- k = 9 blow-ups: two V7d seeds explode, seed 4 (max 3360 %: vitb32 predicted at 8824 ms against 255 ms, no ViT among its 9 training models) and
+  seed 6 (321 %: yolo12n predicted at 1426 ms against 339 ms, no yolo12 in training). The task scale is normal in both (1.06, 1.21); the cause is a
+  missing architecture, the coverage story (H-cov) showing up at small k. They inflate the k = 9 mean and sd (415.95 % +- 1037.89); use the median or
+  p90 at that k. (The first version of this report said one seed and a lost task scale; both were wrong.)
 
 Fits y(k) = a + b k^-c on the 4 seed means (3 parameters, 1 degree of freedom: read as a description, not as a forecast; the bootstrap interval
-covers seed noise only, not the choice of functional form):
+covers seed noise only, not the choice of functional form). A fit is ill-posed, and not extrapolated, when c sits at its bound or the plateau a
+is indistinguishable from 0 (fix round 1: the a = 0 case is now handled like the c case, which removes the two power / energy p90 rows). The
+plateau interval is over the refits that succeeded (last column):
 
-| model | stat | plateau a | c | k = 34 | k = 70 (5-95 %) | k = 140 (5-95 %) |
-|---|---|---|---|---|---|---|
-| V7d | p90 | ill-posed (c hit its bound 3.0); the curve is flat at 17.8-18.4 % from k = 17 | | 17.84 % | not extrapolated | not extrapolated |
-| V7d | max | ill-posed (c at its bound); a = 9.3 % is not trustworthy | | 26.30 % | not extrapolated | not extrapolated |
-| M4 latency | p90 | 27.7 % (seed CI 0.0-31.1 %) | 0.76 | 31.54 % | 29.6 % (27.8-31.1) | 28.8 % (25.2-31.1) |
-| M4 latency | max | 50.2 % (0.0-74.6 %) | 0.60 | 77.97 % | 66.4 % (60.0-75.8) | 60.9 % (48.3-74.7) |
-| M4 power | p90 | 0.0 % (0.0-6.4 %), poorly determined | 0.14 | 6.83 % | 6.1 % (5.9-6.5) | 5.5 % (5.3-6.4) |
-| M4 power | max | 13.3 % (0.0-14.2 %) | 1.63 | 14.83 % | 13.6 % (12.2-14.3) | 13.4 % (10.6-14.2) |
-| M4 energy | p90 | 0.0 % (0.0-26.1 %), poorly determined | 0.18 | 28.04 % | 24.1 % (23.4-26.6) | 21.4 % (20.4-26.2) |
-| M4 energy | max | 56.4 % (0.0-66.9 %) | 1.04 | 68.89 % | 61.3 % (53.6-67.3) | 58.8 % (44.0-66.9) |
+| model | stat | plateau a (5-95 %) | c | k = 34 | k = 70 (5-95 %) | k = 140 (5-95 %) | ok refits of 500 |
+|---|---|---|---|---|---|---|---|
+| V7d | p90 | ill-posed (c at its bound 3.0); the curve is flat at 17.8-18.4 % from k = 17 | | 17.84 % | not extrapolated | not extrapolated | |
+| V7d | max | ill-posed (c at its bound); a = 9.3 % is not trustworthy | | 26.30 % | not extrapolated | not extrapolated | |
+| M4 latency | p90 | 27.7 % (13.1-31.1 %) | 0.76 | 31.54 % | 29.6 % (28.4-31.2) | 28.8 % (26.4-31.1) | 364 |
+| M4 latency | max | 50.2 % (24.3-75.6 %) | 0.60 | 77.97 % | 66.4 % (60.3-75.9) | 60.9 % (52.1-75.7) | 229 |
+| M4 power | p90 | ill-posed (a at its lower bound 0) | | 6.83 % | not extrapolated | not extrapolated | |
+| M4 power | max | 13.3 % (7.9-14.2 %) | 1.63 | 14.83 % | 13.6 % (12.4-14.3) | 13.4 % (11.1-14.2) | 429 |
+| M4 energy | p90 | ill-posed (a at its lower bound 0) | | 28.04 % | not extrapolated | not extrapolated | |
+| M4 energy | max | 56.4 % (24.8-67.3 %) | 1.04 | 68.89 % | 61.3 % (55.5-67.5) | 58.8 % (48.7-67.4) | 255 |
 
-Even taken at face value, doubling the models (k = 70) would move M4 latency p90 by about 2 points (31.5 -> 29.6 %) and the max by about 11
-points (78 -> 66 %, an interval that still includes 76 %); power and energy plateaus are not identified (the lower bound sits at 0).
-Doubling again (k = 140) is an extrapolation four times beyond the data. The plateau of the M4 latency tail (p90 about 28 %, max about 50-60 %)
-is far above its median (11 %).
+Only 229-429 of 500 refits are ok for the fitted rows (403-499 in the first version of this table, before a = 0 fits were rejected), so the
+intervals describe the seed draws that gave a well-posed curve. Taken at face value, doubling the models (k = 70) would move M4 latency p90 by
+about 2 points (31.5 -> 29.6 %) and the max by about 11 points (78 -> 66 %, with an interval that still reaches 76 %); the plateau intervals are
+wide (M4 latency p90 13-31 %, max 24-76 %), so where the plateau sits relative to the median is not identified. Doubling again (k = 140) is an
+extrapolation four times beyond the data.
 
 ## T2 in-sample vs LOMO per row (H-form against generalization)
 
-Fitted on all 35 models and scored on the same 96 rows (rows are R6 training configurations, so in-sample means the row itself was fitted):
+Fitted on all 35 models and scored on the same 96 rows (rows are R6 training configurations). "In-sample" differs by model. M4Physics: the row's own table row is in the fit, and the frozen
+regularization is part of what the in-sample error contains (so H-form below means form plus regularization). V7d: the model's own Pi
+profiles are in the fit and beta was picked on these R6 rows, but the 8 threads-1 / 2 rows have no profile at all, so nothing but beta has seen them:
 
 | model | in-sample median | p90 | max | LOMO median | p90 | max | rows > 20 % in-sample |
 |---|---|---|---|---|---|---|---|
@@ -113,13 +132,17 @@ rarity, a negative one for same-family count):
 - Threads: every Pi profile is at threads 4, so beta (the thread exponent) is learned only from R6 rows at other counts. The 8 rows at
   threads 1 / 2 have V7d median 13.3 % (max 26.3 %) against 5.2 % (max 22.1 %) for the 88 threads-4 rows; M4 22.6 % / 40.1 % against 11.0 %. This
   is a coverage gap of a different kind: it is not helped by more threads-4 models, and in-sample is no better (14.8 % median), i.e. it is the
-  thread-scaling form plus the absence of profiles at those counts.
+  thread-scaling form plus the absence of profiles at those counts. Confound: only yolo11n and yolo11s have threads != 4 rows and beta is picked
+  on those rows only, so it falls back to 1.0 whenever neither is among the k training models (58 % of the folds at k = 9, 20 % at k = 17, 5 % at
+  k = 26); the k-dependence of those 8 rows (V7d's worst row among them) measures whether beta can be estimated at all, not model count.
 - maxvitt has an op class (the `matmul_opaque` einsum) that no other model has: 4.3 % of its calls, 0 flops. The rule (flag at 5 %, fixed before
-  the run) labels its rows "H-data"; the cause is a unique architecture (H-cov in substance), and the in-sample error of 0.1-4.1 % shows the
-  generalization gap is entirely that missing op class.
+  the run) labels its rows "H-data"; the cause is a unique architecture (H-cov in substance), and the in-sample error of 0.1-4.1 % shows a large
+  generalization gap, consistent with the missing op class as its cause; no ablation was run to show it is the only one.
 
 10 worst V7d rows (supports = the declared rule `explain_row`: H-form if in-sample >= half the LOMO APE and > 10 %; H-noise if cv >= a quarter
-of the APE; H-cov if a support flag fires; else H-data):
+of the APE; H-cov if a support flag fires; "no-gap" if LOMO is within 1 point of in-sample (added in fix round 1); else H-data). Post hoc:
+the rare-class flag reads max(rare_flops_share, rare_calls_share) >= 5 %; the calls share was added after the first run, which changed the
+rule's input, and it changed no label (the largest calls share is 4.3 %):
 
 | row | V7d LOMO | V7d in-sample | M4 LOMO | M4 in-sample | same-family models | nn dist | rare flops / calls | thr != 4 | imgsz out | lat cv | rule says |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -134,10 +157,13 @@ of the APE; H-cov if a support flag fires; else H-data):
 | yolo11m_960@2400/t4 | 18.21 % | 16.17 % | 23.04 % | 22.42 % | 12 | 0.98 | 0 / 0 | no | no | 0.11 % | H-form |
 | vitb16_224@2000/t4 | 17.94 % | 6.88 % | 61.36 % | 30.11 % | 12 | 0.73 | 0 / 0 | no | no | 0.07 % | H-cov (far from the table) |
 
-Counts of the rule's label: V7d, over all 96 rows H-data 55, H-cov 16, H-form 14, H-noise 11; over the 13 rows above 15 %: H-form 7, H-data 4
-(three are maxvit), H-cov 2. M4 latency over the 11 rows above 30 %: H-form 9, H-cov 1, H-data 1. The M4 latency rows are mostly
-H-form: ViTs (vitb16 / vitb32 / vitl32: 5 of the 10 worst), YOLO at threads 1 and convnext_tiny, in-sample 30-46 %. M4's ViT error is
-partly also generalization (vitb16 78 % out vs 43 % in), which V7d fixes through its per-op classes (vitb16 22 %, vitb32 1-2 %).
+Counts of the rule's label (fix round 1 split the residual bucket: 30 of the 55 V7d rows first labelled "H-data" had a LOMO error within 1 point of
+their in-sample error, so there was no gap to explain; the label was misleading): V7d, over all 96 rows no-gap 30, H-data 25, H-cov 16, H-form 14,
+H-noise 11; over the 13 rows above 15 %: H-form 7, H-data 4 (three are maxvit), H-cov 2, i.e. 6 of the 13 are generalization-gap rows (maxvitt x3,
+vitb16 x3) and 7 are form-bound. M4 latency over all 96: H-form 47, no-gap 25, H-cov 10, H-data 8, H-noise 6; over the 11 rows above 30 %: H-form 9,
+H-cov 1, H-data 1. The M4 latency rows are mostly H-form: ViTs (vitb16 x3, vitb32 x2, vitl32: 6 of the 10 worst), YOLO at threads 1 and
+convnext_tiny, in-sample 30-46 %. M4's ViT error is partly also generalization (vitb16 78 % out vs 43 % in), which V7d fixes through its per-op
+classes (vitb16 22 %, vitb32 1-2 %).
 
 ## T4 noise floor (H-noise)
 
@@ -159,32 +185,37 @@ Bootstrap over models (B = 200; all rows of a drawn model come along), 90 % inte
 | M4 power | 2.14 % (1.42-2.46) | 6.83 % (4.19-8.87) | 14.83 % (11.67-14.83) |
 | M4 energy | 10.67 % (7.87-12.13) | 28.04 % (19.28-38.23) | 68.89 % (34.60-68.89) |
 
-- For H-metric: the max is the sample maximum, so its interval is bounded above by the observed value and its lower end is far down (M4 latency
-  41.5-78 %): three of the four worst M4 rows are one model (vitb16 at three clocks: 78, 61, 49 %). The p90 interval is also wide (M4 latency 21-42 %). The median is stable
-  (+-1.5 pt V7d, +-1.8 pt M4). A "worst case of 26 % vs 78 %" gap between V7d and M4 is large enough to survive these intervals (V7d max <= 26.3,
-  M4 max >= 41.5), but the exact tail numbers cannot be quoted to the point.
+- For H-metric: the max is the sample maximum, so a bootstrap of it can never exceed the observed value (the upper ends equal the point) and its
+  lower end is far down (M4 latency 41.5-78 %): three of the four worst M4 rows are one model (vitb16 at three clocks: 78, 61, 49 %). The p90
+  interval is also wide (M4 latency 21-42 %). The median is stable (+-1.5 pt V7d, +-1.8 pt M4). The two models' intervals are marginal intervals
+  over the same models, not a paired comparison, and no paired bootstrap of (M4 max - V7d max) was run: the statement that V7d's worst case is
+  below M4's is read from the point values (26 vs 78 %) and the 90 % lower ends (20.5 vs 41.5 %), and the exact tail numbers cannot be quoted to the point.
 - Against: the statistic being noisy does not make the tail go away: the p90 of V7d (11.9-19.7 %) is still 2-4 times its median.
 
 ## Verdicts
 
 | explanation | verdict | main evidence |
 |---|---|---|
-| H-data (too few models) | minor contribution, not the main cause | curves flat from k = 17-26 (V7d p90 18.4 -> 18.2 -> 17.8 %; M4 median 11.4 -> 11.1 %); p90/median ratio constant (2.8-3.4); but k = 9 -> 17 does help, so very small sets do hurt |
-| H-cov (coverage gaps) | real but confined to specific rows | maxvitt x3 (unique op class, in-sample 0.1-4.1 % vs LOMO 20 %), vitb16 (22 % vs 8 %), 8 threads 1 / 2 rows (V7d median 13 % vs 5 %); no general relation to support measures (rho +0.10 for distance) |
-| H-form (form cannot represent) | main driver of M4's tail, and of most of V7d's p90 | in-sample p90 = 73 % (V7d) / 90 % (M4) of LOMO p90; V7d worst row 28.3 % in-sample; M4 18 rows > 20 % in-sample |
+| H-data (too few models) | contributes to V7d's worst case, not to the typical spread or to M4 | V7d max / top-5 fall 26 -> 34 in 9 of 10 seeds (max 3.1 SE, top-5 4.1 SE); V7d median / p90 flat from 17-26 (0.9-1.5 SE); M4 latency flat from 26 in all statistics; p90 / median ratio constant (2.7-3.4); max / median ratio shrinks for V7d only (6.3, 5.9, 5.0) |
+| H-cov (coverage gaps) | real, confined to specific rows; these are the rows more diverse models help | maxvitt x3 (unique op class, in-sample 0.1-4.1 % vs LOMO 20 %), vitb16 (22 % vs 8 %): 6 of V7d's 13 rows above 15 %; 8 threads 1 / 2 rows (V7d median 13 % vs 5 %); no general relation to support measures (rho +0.10 for distance) |
+| H-form (form cannot represent) | main driver of M4's tail and of V7d's worst row; about half of V7d's tail rows | in-sample p90 = 73 % (V7d) / 90 % (M4) of LOMO p90; 7 of V7d's 13 rows above 15 % are form-bound; V7d worst row 28.3 % in-sample; M4 18 rows > 20 % in-sample |
 | H-noise | rejected | cv 0.3 % median, 2.6 % max; ratio sd 1.3 % |
 | H-metric (statistic unstable) | part of how the tail looks, not of why it exists | max 90 % interval 20.5-26.3 % (V7d), 41.5-78 % (M4); median stable |
 
-**Verdict.** The gap between median and worst case is not mainly caused by too few training models: the tail is already present in-sample, does
-not shrink between 26 and 34 models, and is made of a small set of configurations whose kind is missing from training or that the model form
-misses; the max statistic additionally exaggerates it because it is a single row out of 96 (a handful of models) and has a very wide bootstrap interval.
+**Verdict.** The gap between median and worst case is not mainly caused by too few training models. The typical error (median, p90) is flat in k from
+about 17-26 and the p90 / median ratio does not change, the tail is already present in-sample, and M4's tail is form-bound. V7d's worst case is
+the exception: its max and top-5 were still falling between k = 26 and 34 (9 of 10 seeds), through generalization-gap rows (maxvit, vitb16) where
+a kind of model is missing, not through a general shortage; what is left at k = 34 is led by a form- and threads-bound row. The max statistic
+additionally exaggerates the tail because it is one row of 96 with a very wide bootstrap interval.
 
 ## What data would shrink the tail most (sized from T1 / T3)
 
-1. More models alone: little. Extrapolated from the M4 latency fit, k = 70 buys about 2 pt of p90 and about 11 pt of max, with a plateau well above the median;
-   from k = 26 to 34 V7d gained 0.35 pt of p90. Not the first thing to spend measurement time on.
-2. Targeted configurations, in this order: (a) profiles and R6 rows at threads 1, 2 and 3 for 4-6 models of different sizes: it directly covers the 8 weakest
-   structural rows (V7d median 13 % there, thread exponent beta being picked on 8 R6 rows with no profile at that count); (b) per-op profiles of more
+1. More models of the same kinds: little for the typical error and for M4 (k = 70 buys about 2 pt of p90 and about 11 pt of max on the M4 latency
+   fit, whose plateau is not identified; V7d p90 gained 0.35 pt from k = 26 to 34). More diverse models, new architectures next to the unusual
+   ones (ViT at other token counts, hybrid attention / conv, more YOLO generations), still help V7d's worst case (max and top-5 fell in 9 of 10
+   seeds up to k = 34).
+2. Targeted configurations, in this order: (a) profiles and R6 rows at threads 1, 2 and 3 for 4-6 models of different sizes: it directly addresses V7d's current worst row
+   (yolo11s_640@2400/t1) and the 8 weakest structural rows (V7d median 13 % there, thread exponent beta being picked on 8 R6 rows with no profile at that count); (b) per-op profiles of more
    unique-architecture models next to the ones that fail, ViT at several token counts and hybrid attention / conv models (maxvit, swin), so the held-out
    vitb16 (22 %) and maxvit (20 %) rows see a neighbour and the opaque-einsum class is not unique; (c) YOLO at 640 / 960 px on several sizes (yolo11m_960 is 18 %
    LOMO and 16 % in-sample, so this also needs a feature, not only data: the per-op out_term already helps but the form still misses it).
@@ -193,14 +224,29 @@ misses; the max statistic additionally exaggerates it because it is a single row
 
 ## Concerns
 
-- The k < 34 draws leave out different models per fold and use only 10 seeds; V7d at k = 9 has a seed with a 416 % max (a task whose scale
-  lost its stratum), which inflates its mean; use the medians or p90 at that k.
-- 4 points for a 3-parameter law: plateaus are descriptive and the V7d fits are ill-posed (c at its bound). Extrapolations to k = 70 / 140 carry
+- The k < 34 draws leave out different models per fold and use only 10 seeds; two V7d seeds at k = 9 explode (3360 % and 321 %) because an
+  architecture is missing from the 9 training models (no ViT; no yolo12), which inflates the k = 9 mean and sd; use the median or p90 at that k.
+- Threads confound: only yolo11n and yolo11s have threads != 4 rows and beta is picked on those rows, so beta defaults to 1.0 whenever neither is
+  in the k training models (58 % of folds at k = 9, 20 % at k = 17, 5 % at k = 26). That inflates the small-k error of those 8 rows and makes their
+  k-dependence a statement about beta estimability, not model count.
+- 4 points for a 3-parameter law: plateaus are descriptive, the V7d fits are ill-posed (c at its bound) and so are the power and energy p90 fits
+  (a at 0); the plateau intervals are over the ok refits only (229-429 of 500). Extrapolations to k = 70 / 140 carry
   seed noise only; the functional form is a further, unquantified uncertainty.
 - k = 34 is the whole data set (35 models); there is no unobserved large-k regime, and every claim about more models is an extrapolation.
 - V7d was selected on these same 96 rows over 11 variants (opsum_diagnosis.md section 6.3), so its LOMO numbers carry a selection effect;
   the learning-curve shape is less affected by that than the level.
-- The explanation rule `explain_row` and its thresholds (half, 10 %, quarter, 5 %, 75th percentile) were fixed in code before the first run; the
-  rare_calls_share column was added after the first run when rare_flops_share came out zero for every row (maxvit's unseen class carries no flops),
-  and T2-T5 were recomputed (`--reuse-curve`; the learning curve itself is unchanged). The maxvit rows land at 4.3 % calls, just under the 5 % flag.
+- The explanation rule `explain_row` and its thresholds (half, 10 %, quarter, 5 %, 75th percentile) were fixed in code before the first run (one commit, so
+  this cannot be checked from history); the rare_calls_share column was added after the first run when rare_flops_share came out zero for every
+  row (maxvit's unseen class carries no flops). That changed the rule's input post hoc (max of the two shares) but no label (the largest calls share
+  is 4.3 %, just under the 5 % flag). T2-T5 were recomputed with `--reuse-curve`; the learning curve itself is unchanged.
 - Rows at threads 1 / 2 are 8 of 96 (3 of them in the worst-10 of M4), confounding "threads" with the YOLO models they belong to.
+- `--reuse-curve` trusts that the learning_curve.csv in the folder came from the same code and inputs; only the k = 34 rows are recomputed and
+  checked against the committed numbers.
+
+## Fix round 1 (2026-12-03): what changed
+
+The T1 reading, answer in brief, verdict and data section were rewritten (V7d's worst case still falls to k = 34; SE and seed counts instead of seed
+sd; p90 / median versus max / median); the k = 9 blow-up explanation, the in-sample definition, the T5 argument and the "entirely" claim were
+corrected; the M4 ViT count is 6. Recomputed from the saved curve: the "no-gap" label (H-data counts), the power-law fit rule (a at 0 is ill-posed:
+M4 power p90 and energy p90 lose their extrapolation; plateau intervals and ok-refit counts changed), and the figure (bars = min-max over seeds).
+Unchanged: every learning-curve number, T2, the Spearman table, T4, T5.

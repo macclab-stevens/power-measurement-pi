@@ -10,8 +10,9 @@ T1 learning curves: for each held-out model m and each k, k training models are 
 (detection = base_model starting "yolo", else classification) in proportion, and V7d (profiles, beta pick and the per-task scales all
 restricted to the k models; `opsum_lomo.pick_beta` / `fold_scale` are the very functions `opsum_lomo.run` uses) and M4Physics
 (latency, mean_P_W and energy_mJ, refitted on the k models' R6 rows with the frozen manifest hyperparameters) predict m's rows.
-With k = every other model there is nothing to draw and the fold IS `opsum_lomo.run`'s (asserted by a test and by the CLI against
-the committed numbers). The held-out model never enters its own subset. Draws are seeded by (seed, k, held-out model), so a unit
+With k = every other model there is nothing to draw and the fold is `opsum_lomo.run`'s (V7d: asserted by a test; both: by `check_reproduces`
+against the committed numbers). One latent difference: M4Physics here trains on the PROFILED models of the subset, `opsum_lomo.run` on every
+other table model; the two sets are identical on the current data (35 = 35). The held-out model never enters its own subset. Draws are seeded by (seed, k, held-out model), so a unit
 (k, seed) is reproducible however the units are scheduled across processes.
 T2-T5 (in-sample vs LOMO, support attribution, noise floor, bootstrap of the metric) are functions below, one per section of the brief.
 """
@@ -208,6 +209,8 @@ def fit_power_law(ks, y, lo_c: float = 0.05, hi_c: float = 3.0) -> dict:
         return {**bad("no decay"), "a": float(y.mean())}
     if c <= lo_c * 1.001 or c >= hi_c * 0.999:
         return {**bad("c at its bound"), "a": a, "b": b, "c": c}
+    if a <= 1e-3:                                    # the plateau is indistinguishable from its lower bound 0 (< 0.1 point): not identified, same as c at a bound
+        return {**bad("a at its lower bound 0"), "a": a, "b": b, "c": c}
     return {"ok": True, "why": "", "a": a, "b": b, "c": c, "sse": best[1], "predict": lambda k, a=a, b=b, c=c: a + b * np.asarray(k, float) ** (-c)}
 
 
@@ -346,13 +349,19 @@ def explain_row(lomo_ape: float, is_ape: float, flags: dict, cv: float) -> str:
     H-noise if the measurement CV is at least a quarter of the LOMO APE;
     H-cov if the row has a support flag (thread count other than 4, imgsz outside its family, >= 5 % of flops or calls in rare classes,
     nearest-neighbour distance above the table's 75th percentile) -- first match wins in that order, since each rules out the next;
-    otherwise H-data (generalization gap: fits in-sample, misses held out, nothing in the support measures explains it)."""
+    "no-gap" if the LOMO APE is within 1 point of the in-sample APE (nothing for a data explanation to explain; added in fix round 1 because
+    the residual bucket H-data had absorbed such rows: 30 of the 55 V7d "H-data" rows had no gap);
+    otherwise H-data (a gap of 1 point or more between held-out and in-sample, and nothing in the support measures explains it).
+    The rare flag reads max(rare_flops_share, rare_calls_share) >= 0.05: the calls share was added after the first run (post hoc; it
+    changed no label, the largest calls share is 4.3 %)."""
     if is_ape >= 0.5 * lomo_ape and is_ape > 0.10:
         return "H-form"
     if cv >= 0.25 * lomo_ape:
         return "H-noise"
     if flags.get("threads_not4") or flags.get("imgsz_outside_family") or flags.get("rare") or flags.get("far"):
         return "H-cov"
+    if lomo_ape - is_ape < 0.01:
+        return "no-gap"
     return "H-data"
 
 
@@ -415,18 +424,20 @@ def plot_curves(curve: pd.DataFrame, path) -> None:
     for ax, stat in zip(axes, ("p90", "max")):
         for name in MODELS_NAMES:
             c = curve[curve["model"] == name]
-            mean, sd = c[c["seed"] == "mean"].set_index("k")[stat], c[c["seed"] == "sd"].set_index("k")[stat].fillna(0)
-            ax.errorbar(mean.index, 100 * mean, yerr=np.minimum(100 * sd, 100 * mean * 0.95), marker="o", color=col[name], label=name, capsize=3)
+            mean = c[c["seed"] == "mean"].set_index("k")[stat]
+            seeds_ = c[~c["seed"].isin(["mean", "sd"])].groupby("k")[stat]
+            lo, hi = seeds_.min().reindex(mean.index), seeds_.max().reindex(mean.index)       # the range over seeds, not mean +- sd
+            ax.errorbar(mean.index, 100 * mean, yerr=[100 * (mean - lo), 100 * (hi - mean)], marker="o", color=col[name], label=name, capsize=3)
             f = fit_power_law(list(mean.index), list(mean.values))
             if f["ok"]:
                 kk = np.linspace(9, 140, 100)
                 ax.plot(kk, 100 * f["predict"](kk), "--", color=col[name], alpha=0.5, lw=1)
         ax.set_xlabel("training models k")
         ax.set_ylabel(f"{stat} APE (%)")
-        ax.set_title(f"{stat} of the LOMO error vs k (exploratory)")
+        ax.set_title(f"{stat} of the LOMO error vs k (mean, bars = min-max over seeds; exploratory)", fontsize=9)
         ax.set_xscale("log")
         if stat == "max":
-            ax.set_yscale("log")          # one V7d seed at k = 9 reaches 1000 %: a linear axis flattens everything else
+            ax.set_yscale("log")          # two V7d seeds at k = 9 reach 321 % and 3360 % (a missing architecture): a linear axis flattens the rest
         ax.set_xticks([9, 17, 26, 34, 70, 140], [9, 17, 26, 34, 70, 140])
         ax.grid(alpha=0.3)
     axes[0].legend(fontsize=8)

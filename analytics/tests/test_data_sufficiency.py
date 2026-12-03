@@ -62,10 +62,12 @@ class SpyM4:
 
     def fit(self, train, target, params=None):
         self.target = target
-        SpyM4.fits.append((target, set(train["base_model"])))
+        self.models = set(train["base_model"])
+        SpyM4.fits.append((target, self.models))
         return self
 
     def predict(self, test):
+        assert set(test["base_model"]).isdisjoint(self.models), "M4Physics predicts a model it was fitted on"
         col = {"latency_ms": "latency_ms", "mean_P_W": "mean_P_W", "energy_mJ": "energy_mJ"}[self.target]
         return test[col].to_numpy(float) * 1.1
 
@@ -78,30 +80,69 @@ def _graphs(tmp_path, names):
         (tmp_path / f"{m}_224.csv").write_text(GRAPH)
 
 
-def test_leakage_spy_held_out_never_in_subset(tmp_path, monkeypatch):
-    SpyM4.fits = []
-    monkeypatch.setattr(mm, "M4Physics", SpyM4)
-    m6 = []
-    real_fit = mm.M6OpSum.fit
+def _spy_m6(monkeypatch):
+    """M6OpSum.fit records the models it was fitted on on the instance; predict (and so the beta pick, the scale and the final
+    prediction, all of which go through a fitted instance) refuses a row of any of them."""
+    seen = []
+    real_fit, real_predict = mm.M6OpSum.fit, mm.M6OpSum.predict
 
-    def spy(self, train, target, params=None):
-        m6.append(set(train["base_model"]))
+    def fit(self, train, target, params=None):
+        self._spy_models = set(train["base_model"])
+        seen.append(self._spy_models)
         return real_fit(self, train, target, params)
 
-    monkeypatch.setattr(mm.M6OpSum, "fit", spy)
+    def predict(self, test):
+        spied = getattr(self, "_spy_models", set())
+        if "base_model" in test and set(test["base_model"]) & spied:
+            held_in = set(test["base_model"]) & spied
+            if self._spy_held is not None and held_in == {self._spy_held}:
+                raise AssertionError(f"M6OpSum predicts {held_in}, which it was fitted on")
+        return real_predict(self, test)
+
+    monkeypatch.setattr(mm.M6OpSum, "fit", fit)
+    monkeypatch.setattr(mm.M6OpSum, "predict", predict)
+    mm.M6OpSum._spy_held = None
+    return seen
+
+
+def _run_spied(tmp_path, monkeypatch, fold=None):
+    SpyM4.fits = []
+    monkeypatch.setattr(mm, "M4Physics", SpyM4)
+    seen = _spy_m6(monkeypatch)
     names = ["m0", "m1", "m2", "m3", "yolo_a", "yolo_b"]
     _graphs(tmp_path, names)
     data = ds.make_data(synth_profiles(tuple(names)), _table(names), tmp_path, M4P)
-    rows = ds.learning_curve_unit(data, k=3, seed=2)
+    if fold is not None:
+        monkeypatch.setattr(ds, "fold_predict", fold(ds.fold_predict))
+    return names, seen, ds.learning_curve_unit(data, k=3, seed=2)
+
+
+def test_leakage_spy_held_out_never_in_subset(tmp_path, monkeypatch):
+    """Every fit is bound to the models it saw and every predict asserts its rows' model is not among them: M4 in the spy's own
+    predict, M6OpSum via a per-fold 'held' marker set by the wrapper below (M6OpSum predicts the beta-pick rows of TRAINING models too,
+    so only the fold's held-out model is forbidden)."""
+    def wrap(real):
+        def f(data, held, sub):
+            mm.M6OpSum._spy_held = held
+            return real(data, held, sub)
+        return f
+
+    names, m6, rows = _run_spied(tmp_path, monkeypatch, wrap)
     assert set(rows["base_model"]) == set(names) and (rows["k"] == 3).all() and (rows["seed"] == 2).all()
-    assert m6 and all(len(s) == 3 for s in m6)                                  # M6OpSum sees exactly k profiled models per fit
-    assert all(len(s) == 3 for _, s in SpyM4.fits)                              # and M4Physics exactly k table models
-    # each fold's fits exclude the held-out model: the 6 folds are the 6 distinct complements
-    for held in names:
-        assert any(held not in s for s in m6)
-    for t, s in SpyM4.fits:
-        assert len(set(names) - s) >= 3                                         # at least the held-out one and 2 more are out
+    assert m6 and all(len(s) == 3 for s in m6) and all(len(s) == 3 for _, s in SpyM4.fits)
     assert {t for t, _ in SpyM4.fits} == {"latency_ms", "mean_P_W", "energy_mJ"}
+
+
+def test_leakage_spy_catches_a_leaky_fold(tmp_path, monkeypatch):
+    """The mutant of the review: same size k, but the held-out model replaces one training model. The spy must fail it."""
+    def leaky(real):
+        def f(data, held, sub):
+            mm.M6OpSum._spy_held = held
+            return real(data, held, sub[:-1] + [held])
+        return f
+
+    with pytest.raises(AssertionError):
+        _run_spied(tmp_path, monkeypatch, leaky)
 
 
 def test_unit_seed_reproducible_and_seeds_differ(tmp_path, monkeypatch):
@@ -127,7 +168,9 @@ def test_all_others_matches_opsum_lomo_run(tmp_path, monkeypatch):
     key = ["base_model", "imgsz", "threads", "cpu_mhz"]
     ref, got = ref.sort_values(key).reset_index(drop=True), got.sort_values(key).reset_index(drop=True)
     np.testing.assert_allclose(got["v7d_pred"], ref["m6_pred_ms"])
-    np.testing.assert_allclose(got["m4lat_pred"], ref["m4_pred_ms"])
+    # No M4 half: the real M4Physics needs the full feature table and a spy would make 1.1 x y in both paths (vacuous). M4 parity is
+    # established on the real data by check_reproduces (k = 34 gives 11.11 % / 77.97 %). Latent difference: fold_predict trains M4 on
+    # PROFILED models only, opsum_lomo.run on every other table model; identical while every table model is profiled (35 = 35).
 
 
 def test_curve_stats():
@@ -180,3 +223,65 @@ def test_support_rare_class_shares_count_classes_seen_in_fewer_than_three_other_
     assert r0["rare_flops_share"] == pytest.approx(1e9 / (1e9 + g["flops"].sum()))
     assert r0["rare_calls_share"] == pytest.approx(10.0 / (10.0 + g["calls"].sum()))
     assert r1["rare_flops_share"] == 0.0 and r1["rare_calls_share"] == 0.0
+
+
+# ---- M5: the units behind the report's labels and guards --------------------------------------------------------------------
+NOFLAG = {"threads_not4": False, "imgsz_outside_family": False, "rare": False, "far": False}
+
+
+def test_explain_row_labels_order_and_boundaries():
+    e = ds.explain_row
+    assert e(0.20, 0.10001, NOFLAG, 0.0) == "H-form" and e(0.20, 0.0999, NOFLAG, 0.0) != "H-form"      # in-sample > 10 % and >= half
+    assert e(0.30, 0.15, NOFLAG, 0.0) == "H-form" and e(0.30, 0.1499, {**NOFLAG, "far": True}, 0.0) == "H-cov"   # half boundary
+    assert e(0.04, 0.0, NOFLAG, 0.01) == "H-noise" and e(0.04, 0.0, NOFLAG, 0.0099) != "H-noise"             # cv >= a quarter of the APE
+    for f in ("threads_not4", "imgsz_outside_family", "rare", "far"):
+        assert e(0.20, 0.0, {**NOFLAG, f: True}, 0.0) == "H-cov"
+    assert e(0.20, 0.19, {**NOFLAG, "far": True}, 0.0) == "H-form"          # first match wins: form before coverage
+    assert e(0.20, 0.0, NOFLAG, 0.0) == "H-data"                            # a real gap and nothing else
+    assert e(0.06, 0.055, NOFLAG, 0.0) == "no-gap"                          # LOMO within 1 point of in-sample: nothing to explain
+    assert e(0.06, 0.0499, NOFLAG, 0.0) == "H-data" and e(0.0599, 0.0501, NOFLAG, 0.0) == "no-gap"
+
+
+def test_check_reproduces_raises_on_a_drift_and_passes_on_the_committed():
+    ok = pd.DataFrame({"k": 34, "v7d_ape": [0.0531, 0.0531, 0.2630], "m4lat_ape": [0.1111, 0.1111, 0.7797]})
+    ds.check_reproduces(ok)
+    bad = ok.assign(v7d_ape=[0.0531, 0.0531, 0.30])
+    with pytest.raises(RuntimeError, match="v7d"):
+        ds.check_reproduces(bad)
+    with pytest.raises(RuntimeError, match="m4lat"):
+        ds.check_reproduces(ok.assign(m4lat_ape=[0.12, 0.12, 0.7797]))
+
+
+def test_fit_power_law_flags_a_at_zero_as_ill_posed():
+    ks = np.array([9.0, 17.0, 26.0, 34.0])
+    f = ds.fit_power_law(ks, 0.9 * ks ** -0.5)                                  # plateau exactly 0
+    assert not f["ok"] and "a at" in f["why"]
+
+
+def test_extrapolate_reports_ok_refits_and_targets():
+    recs = [{"model": "X", "k": k, "seed": str(s), "p90": 0.2 + 0.8 * k ** -0.7 + 0.002 * (s - 2)} for k in (9, 17, 26) for s in range(5)]
+    recs.append({"model": "X", "k": 34, "seed": "0", "p90": 0.2 + 0.8 * 34 ** -0.7})
+    e = ds.extrapolate(pd.DataFrame(recs), "X", "p90", B=60, seed=0)
+    assert e["fit"]["ok"] and e["fit"]["a"] == pytest.approx(0.2, abs=0.02) and 0 < e["n_ok"] <= 60
+    assert e["targets"][140][0] < e["targets"][70][0] < 0.2 + 0.8 * 34 ** -0.7
+
+
+def test_in_sample_scores_all_models_and_noise_floor_summarises(tmp_path, monkeypatch):
+    class InSampleM4(SpyM4):                                                    # in-sample: predicting the fitted rows is the point
+        def predict(self, test):
+            return test[{"latency_ms": "latency_ms", "mean_P_W": "mean_P_W", "energy_mJ": "energy_mJ"}[self.target]].to_numpy(float) * 1.1
+
+    monkeypatch.setattr(mm, "M4Physics", InSampleM4)
+    names = ["m0", "m1", "m2", "yolo_a", "yolo_b"]
+    _graphs(tmp_path, names)
+    prof, table = synth_profiles(tuple(names)).assign(started_utc="2026-01-01"), _table(names)
+    data = ds.make_data(prof, table, tmp_path, M4P)
+    ins = ds.in_sample(data)
+    assert len(ins) == 10 and set(ins["base_model"]) == set(names)             # every scored row, fitted on all models
+    np.testing.assert_allclose(ins["m4lat_is_ape"], 0.1)                        # the spy's 1.1 x y
+    assert (ins["v7d_is_ape"] >= 0).all() and np.isfinite(ins["v7d_is_ape"]).all()
+    full = ds.learning_curve_unit(data, k=4, seed=0)
+    rt = ds.row_table(data, full, tmp_path, prof)
+    assert len(rt) == 10 and rt["exploratory"].all() and set(rt["explains_v7d"]) <= {"H-form", "H-noise", "H-cov", "H-data", "no-gap"}
+    nf = ds.noise_floor(data, prof, tmp_path, rt)
+    assert nf["latency_cv"]["max"] == pytest.approx(0.01) and np.isfinite(nf["ratio_sd_log"])
