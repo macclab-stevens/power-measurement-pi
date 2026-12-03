@@ -182,6 +182,32 @@ def test_lm_estimate_counts_decode_and_the_oracle():
     p, d = m7.lm_times("tinyllama-1.1b", "fp32", 512, 2400)
     r = _row("r7lm-probe", "r7lmprobe_tinyllama-1.1b_fp32_s512")
     f, w = int(_arg(r["args"], "--frames")), int(_arg(r["args"], "--warmup"))
-    expect = (m7.TASK_OVERHEAD_S + (f + w) * (p + d) + (p + m7.LM_GEN * d) + m7.LM_LOAD_S + m7.LM_SERVE * (p + d + 0.2))
+    assert int(_arg(r["args"], "--serve")) == 1 and r["lm_serve"] == 1
+    expect = (m7.TASK_OVERHEAD_S + (f + w) * (p + d) + (p + m7.LM_GEN * d) + m7.LM_LOAD_S + 1 * (p + d + 0.2))
     assert r["est_s"] == pytest.approx(expect, abs=0.1) and r["timeout_s"] == max(m7.TIMEOUT_FLOOR_S, __import__('math').ceil(1.5 * expect))
-    assert r["est_s"] > 600          # the oracle's uncropped generation (about 100 s) is in
+    assert r["est_s"] > 450          # the oracle's uncropped generation (about 100 s) is in
+
+
+def _lm_cell(stem, short, seq, mhz):
+    return next(r for r in m7.cells("r7lm") if r["cell_id"].startswith(f"r7lm_{stem}_{short}_s{seq}_{mhz}_r"))
+
+
+def test_lm_serve_block_is_sized_by_time_ruling_42():
+    """Ruling 42: the serve block is at most LM_SERVE_BUDGET_S long (thermal tail), at least one request."""
+    long_ = _lm_cell("tinyllama-1.1b", m7.QSHORT["fp32"], 512, 2400)
+    short = _lm_cell("smollm2-135m", m7.QSHORT["int8-dynamic"], 32, 2400)
+    assert int(_arg(long_["args"], "--serve")) == 1 and long_["lm_serve"] == 1
+    assert int(_arg(short["args"], "--serve")) == 10 and short["lm_serve"] == 10
+    for r in m7.cells("r7lm") + m7.cells("r7lm-probe"):
+        a = r["args"]
+        p, d = m7.lm_times(_arg(a, "--model").split(":")[1], _arg(a, "--quant"), int(_arg(a, "--seq")), int(_arg(a, "--cpu-mhz")))
+        n = int(_arg(a, "--serve"))
+        assert n == r["lm_serve"] and _arg(a, "--serve-gap-ms") == "200"
+        assert n == 1 or n * (p + d) <= m7.LM_SERVE_BUDGET_S + 1e-6
+
+
+def test_image_cells_keep_the_standard_serve_block():
+    for r in m7.cells("r7q"):
+        a = r["args"]
+        i = a.index("--serve")
+        assert tuple(a[i:i + 4]) == tuple(m7.m3.SERVE) and "lm_serve" not in r
