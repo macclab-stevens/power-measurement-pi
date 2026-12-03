@@ -1,0 +1,114 @@
+"""v7 (R7) cell plan: group counts, unique ids, run.py arguments of one cell per kind, valid profiles, the radio target."""
+import json
+
+import pytest
+
+import matrix_v7 as m7
+
+
+@pytest.fixture(autouse=True)
+def radio_target(monkeypatch):
+    monkeypatch.setenv("R7_RADIO_TARGET", "192.168.0.50:5005")
+
+
+def _arg(a, flag):
+    return a[a.index(flag) + 1]
+
+
+def _row(group, prefix):
+    return next(r for r in m7.cells(group) if r["cell_id"].startswith(prefix))
+
+
+def test_group_counts_and_unique_ids():
+    assert len(m7.cells("r7lm")) == 104 and len(m7.cells("r7lm-probe")) == 2 and len(m7.cells("r7p")) == 26
+    q = m7.cells("r7q")
+    assert len(q) == 2 * (12 + len(m7.twins()) + 6 + 4 + 4 + 3)
+    ids = [r["cell_id"] for g in m7.GROUPS for r in m7.cells(g)]
+    assert len(ids) == len(set(ids))
+    assert {r["family"] for g in m7.GROUPS for r in m7.cells(g)} == set(m7.GROUPS)
+
+
+def test_twins_are_unmeasured_fp32_cells():
+    assert m7.twins() == m7.EXPECTED_TWINS
+    for model, mhz in m7.twins():
+        assert (model, 224, mhz) not in m7.measured_fp32()
+
+
+def test_fp16_group_has_no_vit():
+    fp16 = [r for r in m7.cells("r7q") if "--quant" in r["args"] and _arg(r["args"], "--quant") == "fp16"]
+    assert len(fp16) == 8 and not any("vit" in r["model_key"] for r in fp16)
+
+
+def test_torchvision_int8_static_args():
+    a = _row("r7q", "r7q_resnet18_int8s_224_t4_2000")["args"]
+    assert _arg(a, "--model") == "torchvision:resnet18" and _arg(a, "--quant") == "int8-static"
+    assert "--quant-weights" not in a and _arg(a, "--cpu-mhz") == "2000" and _arg(a, "--layer-hooks") == "off"
+
+
+def test_yolo_int8_static_and_sizes_and_dynamic():
+    a = _row("r7q", "r7q_yolov8s_int8s_640")["args"]
+    assert _arg(a, "--model") == "yolov8s.pt" and _arg(a, "--quant-weights") == "models/yolov8s_int8s.pt"
+    a = _row("r7q", "r7q_vitb16_288")["args"]
+    assert _arg(a, "--imgsz") == "288" and "--quant" not in a
+    a = _row("r7q", "r7q_swins_int8d_224")["args"]
+    assert _arg(a, "--quant") == "int8-dynamic" and _arg(a, "--cpu-mhz") == "2400"
+
+
+def test_lm_args_and_bf16_and_probe():
+    a = _row("r7lm", "r7lm_smollm2-135m_int8d_s128_1500")["args"]
+    assert a[:4] == ["--task", "lm", "--model", "hf-config:smollm2-135m"] and _arg(a, "--seq") == "128"
+    assert _arg(a, "--gen") == "32" and _arg(a, "--quant") == "int8-dynamic" and _arg(a, "--cpu-mhz") == "1500"
+    assert sum("bf16" in r["cell_id"] for r in m7.cells("r7lm")) == 4
+    probe = m7.cells("r7lm-probe")
+    assert [(_arg(r["args"], "--model"), _arg(r["args"], "--quant"), _arg(r["args"], "--seq")) for r in probe] == [
+        ("hf-config:tinyllama-1.1b", "fp32", "512"), ("hf-config:qwen2.5-0.5b", "int8-dynamic", "512")]
+
+
+def test_lm_cells_are_bounded():
+    for r in m7.cells("r7lm") + m7.cells("r7lm-probe"):
+        f = int(_arg(r["args"], "--frames"))
+        assert 5 <= f <= m7.LM_MAX_FRAMES and r["est_s"] < 3600 and r["timeout_s"] >= m7.TIMEOUT_FLOOR_S
+        assert f == 5 or r["measured_window_s"] <= m7.LM_WINDOW_S
+
+
+def test_peripheral_cells():
+    a = _row("r7p", "r7p_camera_fps15_1500_r00")["args"]
+    assert _arg(a, "--mission") == "host/missions/r7p_camera_fps15.json" and "--allow-wifi" not in a
+    assert "--serve" not in a and _arg(a, "--frames") == "1" and _arg(a, "--cpu-mhz") == "1500"
+    a = _row("r7p", "r7p_radio_tx5_2400_r01")["args"]
+    assert "--allow-wifi" in a and _arg(a, "--mission") == "host/missions/r7p_radio_tx5.json"
+    assert sum("--allow-wifi" in r["args"] for r in m7.cells("r7p")) == 8
+    duty = [r for r in m7.cells("r7p") if "duty" in r["cell_id"]]
+    assert len(duty) == 6 and not any("concurrent" in r["cell_id"] for r in duty)
+
+
+def test_profiles_validate():
+    profs = m7.profiles()
+    assert len(profs) == 3 + 6 + 4
+    for name, p in profs.items():
+        m7.m5.src_mission.validate(p)
+    kinds = set().union(*(m7.m5.src_mission.kinds_in(p["phases"]) for p in profs.values()))
+    assert {"camera", "radio", "infer", "load", "repeat"} <= kinds
+    txt = json.dumps(profs)
+    assert "192.168.0.11" not in txt and "192.168.0.50:5005" in txt
+
+
+def test_radio_target_required(monkeypatch):
+    monkeypatch.delenv("R7_RADIO_TARGET")
+    with pytest.raises(ValueError, match="R7_RADIO_TARGET"):
+        m7.cells("r7p")
+    monkeypatch.setenv("R7_RADIO_TARGET", "192.168.0.11:5005")
+    with pytest.raises(ValueError, match="recorder"):
+        m7.cells("r7p")
+    assert len(m7.cells("r7q")) and len(m7.cells("r7lm"))      # other groups need no target
+
+
+def test_committed_profiles_match():
+    for name, p in m7.profiles().items():
+        f = m7.m5.profile_path(name)
+        if not name.startswith("r7p_radio"):                   # radio profiles carry the operator's target: not committed
+            assert json.loads(f.read_text()) == p, name
+
+
+def test_deterministic_and_rounds():
+    assert m7.cells("r7q", 1) == m7.cells("r7q", 1) and m7.cells("r7q", 1) != m7.cells("r7q", 2)

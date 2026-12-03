@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+"""Pre-registered cell plan of the R7 collection (docs/review/ R7 plan of record): quantization, LLMs, peripherals.
+
+Purpose: TRAINING data for the R7 models (int8 / fp16 / bf16 variants, causal LMs, camera and Wi-Fi radio phase power).
+Everything here is fitted on; nothing here is a holdout. Lockbox 6 is NOT defined in this module (it is pre-registered
+separately, before any R7 model is frozen).
+
+Groups, each its own manifest (experiment.py run --manifest ...); rounds hold one repeat of every configuration, shuffled
+per round with a fixed seed:
+  r7q        torchvision int8-static (resnet18, resnet50, mobilenet_v2, mobilenet_v3_large, googlenet, shufflenet_v2_x1_0)
+             at 2000 and 2400 MHz; the fp32 twins of those (model, clock) pairs that no earlier matrix measured hooks-off at
+             224 px (computed in twins(), checked against EXPECTED_TWINS); YOLO int8-static (yolov8n, yolov8s, yolo12n) at
+             2000 / 2400; int8-dynamic for vit_b_16, vit_b_32, swin_t, swin_s; fp16 for resnet18, mobilenet_v2, yolo11n,
+             efficientnet_b0; new sizes vit_b_16 at 288 / 384 and swin_t at 288. 2 repeats, 2400 MHz unless stated.
+  r7lm       SmolLM2-135M, SmolLM2-360M, gemma-3-270m, Qwen2.5-0.5B, TinyLlama-1.1B (hf-config:<stem>, random weights):
+             fp32 and int8-dynamic at seq 32 / 128 / 512 at 2400 MHz and seq 128 at 1500 / 2000; 2 repeats; plus 4 bf16 probe
+             cells (SmolLM2-135M and Qwen2.5-0.5B, seq 128, 2400, 2 repeats).
+  r7lm-probe two cells to run FIRST (TinyLlama fp32 seq 512 and Qwen int8-dynamic seq 512 at 2400): they size the largest
+             cells before the full group is committed to the rig.
+  r7p        camera at 5 / 15 / 30 fps x 1500 / 2400 MHz x 2 repeats; 6 duty-cycle camera+infer missions; Wi-Fi radio idle and
+             tx at 1 / 5 / 20 Mbit/s at 2400 x 2 repeats (cells carry --allow-wifi). All are run.py --mission cells
+             (profiles from profiles(), phases of src/mission_profile.py).
+
+Rulings applied (controller, 2026-12-02):
+  * Ruling 28: vit_b_16 is NOT in the fp16 group (eager fp16 ViT-B/16 on the Pi 5 takes ~100 s per frame, 200x fp32); fp16
+    is kept for resnet18, mobilenet_v2, yolo11n and efficientnet_b0 (4 models x 2 repeats = 8 cells at 2400).
+  * Ruling 30: the runtime executes mission phases sequentially, so "capture while infer" is expressed as DUTY-CYCLE
+    profiles: repeat [camera burst, infer N images]. Truly concurrent camera + inference is not measured here (a known gap
+    of the pre-registration); the cells are named r7p_duty_*, never "concurrent".
+  * LM model ids are hf-config:<stem> with lowercase stems; torchvision int8-static needs no --quant-weights (YOLO only:
+    models/<model>_int8s.pt from tools/quantize_yolo.py, which must exist on the Pi for yolov8n, yolov8s and yolo12n).
+  * Radio tx target: never the EliteBook (192.168.0.11, the Monsoon recorder). The operator sets the environment variable
+    R7_RADIO_TARGET=host:port of a UDP sink on the lab LAN; generating r7p without it (or with the recorder address) raises.
+    The radio profiles embed that target, so they are written by `matrix_v7.py r7p --write-profiles` and committed/synced
+    like src/ only if the operator chooses (the committed profiles are the camera and duty ones).
+  * "Not in the R6 table" = not measured as fp32, hooks off, 224 px at that clock by matrix_v3 .. matrix_v6.
+
+Cell durations. Image cells: frames as matrix_v4 (ceil(12 s / latency) in [30, 300]; new sizes use estimated latencies).
+LM cells: a frame is one prefill AND one decode step (both modes are measured, `frames` each). Rule: frames =
+clip(floor(LM_WINDOW_S / (prefill_s + decode_s)), 5, 50) from the 2400 MHz Pi timings below scaled by seq/128, by clock and by
+quantization, so the measured window is <= 150 s (5 frames at least; TinyLlama fp32 seq 512 hits that floor). --warmup 2
+(not 10) because a warm-up iteration costs seconds. Rig time assumes TASK_OVERHEAD_S = 150 s per cell (pinning, fan wait,
+baselines A/B, sync pulses, model load, cool-down; matrix_v6 budgets 90 s in-run on top of the phases).
+
+Usage: uv run python matrix_v7.py {r7q,r7lm,r7lm-probe,r7p} --out ../runs/v7/<group>.jsonl [--write-profiles]
+"""
+import argparse
+import json
+import math
+import os
+import random
+from pathlib import Path
+
+import matrix_v3 as m3
+import matrix_v4 as m4
+import matrix_v5 as m5
+import matrix_v6 as m6
+
+SEED = 20261203
+REPEATS = 2
+GROUPS = ("r7q", "r7lm", "r7lm-probe", "r7p")
+TASK_OVERHEAD_S = 150.0
+TIMEOUT_FLOOR_S = 900
+Cfg = m4.Cfg
+MOUNT = "host/missions"
+RECORDER_HOST = "192.168.0.11"      # the EliteBook running the Monsoon recorder: never a radio target
+RADIO_TARGET_ENV = "R7_RADIO_TARGET"
+
+# ---- r7q -------------------------------------------------------------------------------------------------------------
+# estimated 2400 MHz latencies (ms) of the new ViT / Swin sizes, scaled from the probed 224 px values by token count
+# (attention grows faster than linear, hence the larger 384 factor); only the frame count depends on them
+m4.PROBED_MS.update({("vit_b_16", 288): 1100.0, ("vit_b_16", 384): 2300.0, ("swin_t", 288): 355.0})
+m4.SHORT.setdefault("vit_b_16", "vitb16")
+TV_INT8S = ("resnet18", "resnet50", "mobilenet_v2", "mobilenet_v3_large", "googlenet", "shufflenet_v2_x1_0")
+YOLO_INT8S = ("yolov8n", "yolov8s", "yolo12n")
+INT8D = ("vit_b_16", "vit_b_32", "swin_t", "swin_s")
+FP16_TV = ("resnet18", "mobilenet_v2", "efficientnet_b0")      # + yolo11n; vit_b_16 dropped (ruling 28)
+NEW_SIZES = (("vit_b_16", 288), ("vit_b_16", 384), ("swin_t", 288))
+Q_CLOCKS = (2000, 2400)
+# the fp32 224 px (model, mhz) cells still missing after v3..v6 (pinned by a test, so a change in the older matrices shows up)
+EXPECTED_TWINS = [("googlenet", 2400), ("mobilenet_v2", 2000), ("mobilenet_v3_large", 2000), ("resnet50", 2000),
+                  ("resnet50", 2400)]
+
+
+def measured_fp32() -> set:
+    """(torchvision name, imgsz, mhz) of every fp32 hooks-off torchvision configuration of matrix_v3 .. matrix_v6."""
+    out = set()
+    for c in m3.CALIBRATION + m3.ADDITIONS + m3.LOCKBOX2:
+        if m3.is_tv(c.model) and c.hooks == "off":
+            out.add((c.model[3:], c.imgsz, c.mhz))
+    for c in m4.DEPLOY + m4.LOCKBOX3 + m5.TRAIN + m5.LOCKBOX4 + m6.LOCKBOX5:
+        if m3.is_tv(c.model) and not c.variant:
+            out.add((c.model[3:], c.imgsz, c.mhz))
+    return out
+
+
+def twins() -> list[tuple[str, int]]:
+    have = measured_fp32()
+    return sorted(((m, mhz) for m in TV_INT8S for mhz in Q_CLOCKS if (m, 224, mhz) not in have), key=lambda t: (t[0], t[1]))
+
+
+def _tv_est_s(c: Cfg) -> float:
+    ms = m4.PROBED_MS[(c.model[3:], c.imgsz)] if m3.is_tv(c.model) else 150.0 * (2.0 if c.model.endswith("s") else 1.0)
+    n = m4.frames(c)
+    return TASK_OVERHEAD_S + (n + 10) * ms * 2400.0 / c.mhz / 1000.0 + 10 * 0.2 + 10 * ms / 1000.0
+
+
+def _q_row(c: Cfg, variant: str, r: int) -> dict:
+    """One r7q row. `variant` is the cell-id tag ("", "int8s", "int8d", "fp16"); the run.py arguments come from matrix_v4
+    (YOLO int8s and any fp16 through its own variants, torchvision int8 by an explicit --quant)."""
+    tv = m3.is_tv(c.model)
+    native = variant == "fp16" or (variant == "int8s" and not tv)
+    a = list(m4.args_for(Cfg(c.model, c.imgsz, c.mhz, variant=variant if native else "")))
+    if variant == "int8s" and tv:
+        a += ["--quant", "int8-static"]          # torchvision self-calibrates: no --quant-weights
+    elif variant == "int8d":
+        a += ["--quant", "int8-dynamic"]
+    return {**m5._row(m4.cell_id(Cfg(c.model, c.imgsz, c.mhz, variant=variant), r, "r7q"), "r7q", m4.model_key(c.model),
+                      c.mhz, r, a), "est_s": round(_tv_est_s(c), 1)}
+
+
+def _q_units() -> list:
+    u = []
+    for m in TV_INT8S:
+        for mhz in Q_CLOCKS:
+            u.append((Cfg(f"tv:{m}", 224, mhz), "int8s"))
+    u += [(Cfg(f"tv:{m}", 224, mhz), "") for m, mhz in twins()]
+    u += [(Cfg(m, 640, mhz), "int8s") for m in YOLO_INT8S for mhz in Q_CLOCKS]
+    u += [(Cfg(f"tv:{m}", 224), "int8d") for m in INT8D]
+    u += [(Cfg(f"tv:{m}", 224), "fp16") for m in FP16_TV] + [(Cfg("yolo11n", 640), "fp16")]
+    u += [(Cfg(f"tv:{m}", s), "") for m, s in NEW_SIZES]
+    return u
+
+
+# ---- r7lm ------------------------------------------------------------------------------------------------------------
+LM_STEMS = ("smollm2-135m", "smollm2-360m", "gemma-3-270m", "qwen2.5-0.5b", "tinyllama-1.1b")
+# Pi 5 timings at 2400 MHz, seq 128, fp32 (s): smollm2-135m and gemma-3-270m measured 2026-12-02; the others scaled by
+# parameter count from smollm2-135m (360 M, 494 M, 1100 M vs 135 M)
+LM_TIMES = {"smollm2-135m": (0.6, 0.31), "gemma-3-270m": (1.06, 0.57), "smollm2-360m": (1.6, 0.83),
+            "qwen2.5-0.5b": (2.2, 1.13), "tinyllama-1.1b": (4.9, 2.5)}
+# (prefill, decode) factors vs fp32: decode measured on smollm2-135m (0.084 / 0.31, 0.059 / 0.31); the prefill factor of
+# int8-dynamic is an assumption (0.6), bf16 prefill is taken as fp32 (conservative)
+LM_QUANT = {"fp32": (1.0, 1.0), "int8-dynamic": (0.6, 0.27), "bf16": (1.0, 0.19)}
+QSHORT = {"fp32": "fp32", "int8-dynamic": "int8d", "bf16": "bf16"}
+LM_WINDOW_S = 150.0
+LM_MAX_FRAMES = 50
+LM_GEN = 32
+LM_SERVE = 10
+LM_CLOCKS_SEQ = ((2400, 32), (2400, 128), (2400, 512), (1500, 128), (2000, 128))
+BF16_STEMS = ("smollm2-135m", "qwen2.5-0.5b")
+
+
+def lm_times(stem: str, quant: str, seq: int, mhz: int) -> tuple[float, float]:
+    """Estimated (prefill_s, decode_s per token) at this seq, quantization and clock."""
+    p, d = LM_TIMES[stem]
+    fp, fd = LM_QUANT[quant]
+    k = 2400.0 / mhz
+    return p * seq / 128.0 * fp * k, d * fd * k
+
+
+def lm_row(stem: str, quant: str, seq: int, mhz: int, r: int, prefix: str = "r7lm", family: str = "r7lm") -> dict:
+    p, d = lm_times(stem, quant, seq, mhz)
+    frames = max(5, min(LM_MAX_FRAMES, int(LM_WINDOW_S // (p + d))))
+    est = TASK_OVERHEAD_S + (frames + 2) * (p + d) + LM_GEN * d + LM_LOAD_S + LM_SERVE * (p + 0.2)
+    a = ["--task", "lm", "--model", f"hf-config:{stem}", "--sampler", "monsoon", "--perf-counters", "on",
+         "--holdout", "none", "--threads", "4", "--seq", str(seq), "--gen", str(LM_GEN), "--quant", quant,
+         "--cpu-mhz", str(mhz), "--fan", "full", "--frames", str(frames), "--warmup", "2", "--no-bench", *m3.SERVE,
+         "--layer-hooks", "off", "--sysfs-period-s", m3.SYSFS_PERIOD_S]
+    return {**m5._row(f"{prefix}_{stem}_{QSHORT[quant]}_s{seq}_{mhz}_r{r:02d}", family, f"lm_{stem}", mhz, r, a),
+            "est_s": round(est, 1), "measured_window_s": round(frames * (p + d), 1),
+            "timeout_s": max(TIMEOUT_FLOOR_S, math.ceil(1.5 * est))}
+
+
+LM_LOAD_S = 30.0
+
+
+def _lm_units() -> list:
+    u = [(s, q, seq, mhz, REPEATS) for s in LM_STEMS for q in ("fp32", "int8-dynamic") for mhz, seq in LM_CLOCKS_SEQ]
+    return u + [(s, "bf16", 128, 2400, REPEATS) for s in BF16_STEMS]
+
+
+# ---- r7p -------------------------------------------------------------------------------------------------------------
+CAMERA_FPS = (5, 15, 30)
+CAMERA_CLOCKS = (1500, 2400)
+CAMERA_S = 60
+RADIO_S = 60
+RADIO_MBPS = (1, 5, 20)
+DUTY_MODELS = ("mobilenet_v3_small", "resnet18")
+DUTY_BURST_S, DUTY_IMAGES, DUTY_TIMES = 10, 20, 6
+PRIMARY = Cfg("tv:mobilenet_v3_small", 224)      # the cell's own --model when a profile loads none (lifecycle only)
+
+
+def radio_target() -> str:
+    t = os.environ.get(RADIO_TARGET_ENV, "")
+    if not t:
+        raise ValueError(f"set {RADIO_TARGET_ENV}=host:port of a UDP sink on the lab LAN before generating radio cells "
+                         "(the generator will not guess a target)")
+    if t.rpartition(":")[0] == RECORDER_HOST:
+        raise ValueError(f"{RADIO_TARGET_ENV} is the Monsoon recorder host {RECORDER_HOST}: do not send traffic to it")
+    m5.src_mission._split_target(t, RADIO_TARGET_ENV)
+    return t
+
+
+def profiles(with_radio: bool = True) -> dict[str, dict]:
+    """name -> mission profile of every r7p cell kind (radio ones need R7_RADIO_TARGET)."""
+    out = {}
+    for f in CAMERA_FPS:
+        out[f"r7p_camera_fps{f}"] = {"name": f"r7p_camera_fps{f}", "phases": [{"kind": "camera", "duration_s": CAMERA_S, "fps": f}]}
+    for m in DUTY_MODELS:
+        for f in CAMERA_FPS:
+            n = f"r7p_duty_{m4.SHORT.get(m, m)}_fps{f}"
+            out[n] = {"name": n, "phases": [
+                {"kind": "idle", "duration_s": 10}, {"kind": "load", "model": f"torchvision:{m}", "imgsz": 224},
+                {"kind": "repeat", "times": DUTY_TIMES, "phases": [
+                    {"kind": "camera", "duration_s": DUTY_BURST_S, "fps": f},
+                    {"kind": "infer", "model": f"torchvision:{m}", "n_images": DUTY_IMAGES, "gap_s": 0.0}]}]}
+    if with_radio:
+        t = radio_target()
+        out["r7p_radio_idle"] = {"name": "r7p_radio_idle", "phases": [{"kind": "radio", "duration_s": RADIO_S, "mode": "idle"}]}
+        for r in RADIO_MBPS:
+            out[f"r7p_radio_tx{r}"] = {"name": f"r7p_radio_tx{r}", "phases": [
+                {"kind": "radio", "duration_s": RADIO_S, "mode": "tx", "target": t, "mbps": r}]}
+    return out
+
+
+def mission_est_s(items: list[dict], mhz: int) -> float:
+    """Phase time of an expanded profile: durations + gaps + inference (2400 MHz latency scaled) + 30 s per load."""
+    total, imgsz = 0.0, {}
+    for it in items:
+        if it["kind"] in ("idle", "camera", "radio"):
+            total += it["duration_s"]
+        elif it["kind"] == "load":
+            imgsz[it["model"]] = int(it["imgsz"])
+            total += 30.0
+        else:
+            name = it["model"].split(":", 1)[1]
+            total += it["n_images"] * (m4.PROBED_MS[(name, imgsz[it["model"]])] * 2400.0 / mhz / 1000.0 + it.get("gap_s", 0.0))
+    return total
+
+
+def mission_args(items: list[dict], name: str, mhz: int, radio: bool) -> list[str]:
+    """v4 arguments of the profile's first loaded model (else PRIMARY), one frame, no serve block, --mission (+ --allow-wifi)."""
+    load = next((it for it in items if it["kind"] == "load"), None)
+    cfg = Cfg(f"tv:{load['model'].split(':', 1)[1]}", int(load["imgsz"]), mhz) if load else Cfg(PRIMARY.model, 224, mhz)
+    a = list(m4.args_for(cfg))
+    for flag in ("--serve", "--serve-gap-ms"):
+        i = a.index(flag)
+        del a[i:i + 2]
+    a[a.index("--frames") + 1] = "1"
+    return a + ["--mission", f"{MOUNT}/{name}.json"] + (["--allow-wifi"] if radio else [])
+
+
+def _p_row(name: str, kind: str, mhz: int, r: int, profs: dict) -> dict:
+    items = m5.src_mission.expand(profs[name])
+    est = TASK_OVERHEAD_S + mission_est_s(items, mhz)
+    radio = kind == "radio"
+    cid = f"{name}_{mhz}_r{r:02d}"
+    return {**m5._row(cid, "r7p", name, mhz, r, mission_args(items, name, mhz, radio)), "est_s": round(est, 1),
+            "timeout_s": max(TIMEOUT_FLOOR_S, math.ceil(1.5 * est))}
+
+
+# ---- assembly --------------------------------------------------------------------------------------------------------
+def cells(group: str, seed: int = SEED) -> list[dict]:
+    """Manifest rows of one group: rounds of one repeat each, shuffled per round with `seed` (r7lm-probe: fixed order)."""
+    if group == "r7lm-probe":
+        return [lm_row("tinyllama-1.1b", "fp32", 512, 2400, 0, "r7lmprobe", "r7lm-probe"),
+                lm_row("qwen2.5-0.5b", "int8-dynamic", 512, 2400, 0, "r7lmprobe", "r7lm-probe")]
+    if group == "r7q":
+        units = [(lambda r, c=c, v=v: _q_row(c, v, r), REPEATS) for c, v in _q_units()]
+    elif group == "r7lm":
+        units = [(lambda r, u=u: lm_row(*u[:4], r), u[4]) for u in _lm_units()]
+    elif group == "r7p":
+        profs = profiles()
+        units = [(lambda r, f=f, m=m: _p_row(f"r7p_camera_fps{f}", "camera", m, r, profs), REPEATS)
+                 for f in CAMERA_FPS for m in CAMERA_CLOCKS]
+        units += [(lambda r, n=n: _p_row(n, "duty", 2400, r, profs), 1)
+                  for n in profs if n.startswith("r7p_duty_")]
+        units += [(lambda r, n=n: _p_row(n, "radio", 2400, r, profs), REPEATS)
+                  for n in profs if n.startswith("r7p_radio_")]
+    else:
+        raise ValueError(f"unknown group {group!r}; valid: {list(GROUPS)}")
+    rng = random.Random(f"{seed}:{group}")
+    rows = []
+    for r in range(REPEATS):
+        order = [u for u in units if u[1] > r]
+        rng.shuffle(order)
+        rows += [fn(r) for fn, _ in order]
+    return rows
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("group", choices=GROUPS)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--seed", type=int, default=SEED)
+    ap.add_argument("--write-profiles", action="store_true", help="r7p: write the mission profiles to host/missions/ first")
+    a = ap.parse_args(argv)
+    if a.write_profiles:
+        for n, p in profiles().items():
+            m5.profile_path(n).write_text(json.dumps(p, indent=1) + "\n")
+    rows = cells(a.group, a.seed)
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(a.out).write_text("".join(json.dumps(r) + "\n" for r in rows))
+    print(f"{len(rows)} cells, est {sum(r['est_s'] for r in rows) / 3600:.1f} h -> {a.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

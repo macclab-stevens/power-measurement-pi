@@ -1,0 +1,31 @@
+{
+ "name": "r7p_duty_mbv3_fps30",
+ "phases": [
+  {
+   "kind": "idle",
+   "duration_s": 10
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:mobilenet_v3_small",
+   "imgsz": 224
+  },
+  {
+   "kind": "repeat",
+   "times": 6,
+   "phases": [
+    {
+     "kind": "camera",
+     "duration_s": 10,
+     "fps": 30
+    },
+    {
+     "kind": "infer",
+     "model": "torchvision:mobilenet_v3_small",
+     "n_images": 20,
+     "gap_s": 0.0
+    }
+   ]
+  }
+ ]
+}

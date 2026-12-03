@@ -1,0 +1,31 @@
+{
+ "name": "r7p_duty_resnet18_fps5",
+ "phases": [
+  {
+   "kind": "idle",
+   "duration_s": 10
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:resnet18",
+   "imgsz": 224
+  },
+  {
+   "kind": "repeat",
+   "times": 6,
+   "phases": [
+    {
+     "kind": "camera",
+     "duration_s": 10,
+     "fps": 5
+    },
+    {
+     "kind": "infer",
+     "model": "torchvision:resnet18",
+     "n_images": 20,
+     "gap_s": 0.0
+    }
+   ]
+  }
+ ]
+}
