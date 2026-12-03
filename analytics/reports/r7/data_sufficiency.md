@@ -63,7 +63,7 @@ the deterministic k = 34 value; "one sd" is the spread of single draws and is no
 
   | k | seeds with such a fold | max (their seeds) | seeds without | max (their seeds) | top-5 with / without | p90 with / without |
   |---|---|---|---|---|---|---|
-  | 9 | 8 of 10 (1, 2, 3, 5-9) | 94 % (321 % in seed 6) | 2 (0, 4) | 1703 % (seed 4: 3360 %, a missing ViT; seed 0: 45.5 %) | 64 / 993 % | 23.3 / 20.4 % |
+  | 9 | 8 of 10 (1, 2, 3, 5-9) | 94 % (321 % in seed 6: yolo12n, no yolo12 in training) | 2 (0, 4) | 1703 % (seed 4: 3360 %, vitb32 with no ViT in training; seed 0: 45.5 %) | 64 / 993 % | 23.3 / 20.4 % |
   | 17 | 8 of 10 (0, 1, 2, 4, 6-9) | 46.1 % | 2 (3, 5) | 31.6 % | 34.3 / 24.1 % | 18.5 / 17.9 % |
   | 26 | 5 of 10 (5-9) | 49.5 % (33.6, 60.2, 40.6, 57.9, 55.0) | 5 (0-4) | 29.1 % (26.6, 32.9, 32.4, 29.2, 24.6) | 30.0 / 23.8 % | 18.6 / 17.8 % |
   | 34 | none (all other models present) | | | 26.3 % | | 17.8 % |
@@ -71,7 +71,9 @@ the deterministic k = 34 value; "one sd" is the spread of single draws and is no
   Without the confound the V7d max is nearly flat from k = 26 (29.1 % against 26.3 %). A re-run of six seeds' folds in the review put the worst
   row in four of them at a threads-1 YOLO row of 40-60 %; vitb16 contributes partly (22-33 % at k = 26 against 22 % at k = 34); maxvit does not move
   (19-22 % against 20 %). So of V7d's worst-case fall, the large part is whether beta can be estimated, a thread-coverage effect, not a model-count
-  effect; the same holds for k = 9 and 17, where most seeds carry the confound.
+  effect. The confound is shown at k = 26. At k = 17 it rests on only 2 unconfounded seeds (3 and 5; max 31.6 % against 46.1 % for the 8
+  confounded ones). At k = 9 the table does not separate it: the blow-ups there are missing-architecture cases (seed 4, vitb32 with no ViT, is in the
+  unconfounded group; seed 6's 321 % is yolo12n), so k = 9 is left out of the claim.
 - Evidence against H-data: V7d's median is flat from k = 26 (5.46 -> 5.31 %: 1.5 SE, 6 of 10 seeds above) and its p90 from k = 17 (18.37 -> 18.19 ->
   17.84 %: 0.9 SE from k = 26, 6 of 10 above). M4 latency is flat from k = 26 in every statistic: seeds at k = 26 above the k = 34 value 7, 4, 3 and 4 of
   10 for median, p90, max and top-5, and the k = 26 mean minus the k = 34 value is +2.5, -1.2, -0.8, -0.8 SE (median 11.43 -> 11.11 %, p90 30.8 -> 31.5 %,
@@ -101,9 +103,9 @@ plateau interval is over the refits that succeeded (last column):
 | M4 energy | p90 | ill-posed (a at its lower bound 0) | | 28.04 % | not extrapolated | not extrapolated | |
 | M4 energy | max | 56.4 % (24.8-67.3 %) | 1.04 | 68.89 % | 61.3 % (55.5-67.5) | 58.8 % (48.7-67.4) | 255 |
 
-Only 229-429 of 500 refits are ok for the fitted rows; the refits dropped for a plateau at 0 would have put the plateau at 0, so the lower ends
-of the plateau intervals above (13.1, 24.3, 7.9, 24.8 %) are optimistic, truncated from below (the first version, which kept them, showed 0.0 for all) (403-499 in the first version of this table, before a = 0 fits were rejected), so the
-intervals describe the seed draws that gave a well-posed curve. Taken at face value, doubling the models (k = 70) would move M4 latency p90 by
+Only 229-429 of 500 refits are ok for the fitted rows (403-499 in the first version of this table, before fits with a plateau at 0 were rejected), so
+the intervals describe the seed draws that gave a well-posed curve; the dropped refits put the plateau at 0, so the lower ends of the plateau
+intervals above (13.1, 24.3, 7.9, 24.8 %) are optimistic (the first version showed 0.0 for all). Taken at face value, doubling the models (k = 70) would move M4 latency p90 by
 about 2 points (31.5 -> 29.6 %) and the max by about 11 points (78 -> 66 %, with an interval that still reaches 76 %); the plateau intervals are
 wide (M4 latency p90 13-31 %, max 24-76 %), so where the plateau sits relative to the median is not identified. Doubling again (k = 140) is an
 extrapolation four times beyond the data.
@@ -215,7 +217,7 @@ Bootstrap over models (B = 200; all rows of a drawn model come along), 90 % inte
 | explanation | verdict | main evidence |
 |---|---|---|
 | H-data (too few models) | not the cause of the typical spread or of M4's tail; V7d's worst-case fall is mostly the threads / beta confound | V7d max / top-5 fall 26 -> 34 in 9 of 10 seeds (max 3.1 SE, top-5 4.1 SE), but mostly through the threads / beta confound (seeds at k = 26 without it: max 29.1 % vs 26.3 %); V7d median flat from 26, p90 from 17 (0.9-1.5 SE); M4 latency flat from 26 in all statistics; p90 / median ratio constant (2.7-3.4); max / median ratio shrinks for V7d only (6.3, 5.9, 5.0) |
-| H-cov (coverage gaps) | real, confined to specific rows: threads 1 / 2 (the main source of the small-k tail) and maxvit / vitb16 | maxvitt x3 (unique op class, in-sample 0.1-4.1 % vs LOMO 20 %), vitb16 (22 % vs 8 %): 6 of V7d's 13 rows above 15 %; 8 threads 1 / 2 rows (V7d median 13 % vs 5 %); no general relation to support measures (rho +0.10 for distance) |
+| H-cov (coverage gaps) | real, confined to specific rows: threads 1 / 2 (shown at k = 26 to be the source of most of V7d's worst-case excess) and maxvit / vitb16 | maxvitt x3 (unique op class, in-sample 0.1-4.1 % vs LOMO 20 %), vitb16 (22 % vs 8 %): 6 of V7d's 13 rows above 15 %; 8 threads 1 / 2 rows (V7d median 13 % vs 5 %); no general relation to support measures (rho +0.10 for distance) |
 | H-form (form cannot represent) | main driver of M4's tail and of V7d's worst row; about half of V7d's tail rows | in-sample p90 = 73 % (V7d) / 90 % (M4) of LOMO p90; 7 of V7d's 13 rows above 15 % are form-bound; V7d worst row 28.3 % in-sample; M4 18 rows > 20 % in-sample |
 | H-noise | rejected | cv 0.3 % median, 2.6 % max; ratio sd 1.3 % |
 | H-metric (statistic unstable) | part of how the tail looks, not of why it exists | max 90 % interval 20.5-26.3 % (V7d), 41.5-78 % (M4); median stable |
@@ -230,14 +232,14 @@ bootstrap interval.
 ## What data would shrink the tail most (sized from T1 / T3)
 
 1. Threads 1, 2 and 3 data first: profiles and R6 rows at those counts for 4-6 models of different sizes (YOLO and classification). It is both the
-   cause of V7d's current worst row (yolo11s_640@2400/t1, 26 %, form- and thread-bound) and the main source of the k < 34 tail (the beta
+   cause of V7d's current worst row (yolo11s_640@2400/t1, 26 %, form- and thread-bound) and, at k = 26, the source of most of V7d's worst-case excess over k = 34 (the beta
    fallback), and the 8 threads != 4 rows are the weakest structural rows (V7d median 13 % there against 5 %).
 2. More models of the same kinds: little for the typical error and for M4 (k = 70 buys about 2 pt of p90 and about 11 pt of max on the M4 latency fit,
    whose plateau is not identified; V7d p90 gained 0.35 pt from k = 26 to 34). More diverse models, new architectures next to the unusual ones (ViT at
    other token counts so vitb16 22 % and maxvit 20 % see a neighbour and the opaque-einsum class is not unique, hybrid attention / conv models such as
    swin, more YOLO generations), help the specific generalization-gap rows (6 of V7d's 13 rows above 15 %), a smaller effect on the max than the
-   threads data. (c) YOLO at 640 / 960 px on several sizes: yolo11m_960 is 18 % LOMO and 16 % in-sample, so this also needs a feature, not only data
-   (the per-op out_term already helps but the form still misses it).
+   threads data. Separately, YOLO at 640 / 960 px: yolo11m_960 is 18 % LOMO and 16 % in-sample, so that tail needs a feature, not only data (the
+   per-op out_term already helps but the form still misses it).
 3. More configurations per model (median 2 today): not tested here; the within-model clock axis is already well fitted (V7d in-sample median 4.6 %),
    so configurations at new thread counts and image sizes carry the information, not repeats at other clocks.
 
@@ -246,7 +248,8 @@ bootstrap interval.
 - The k < 34 draws leave out different models per fold and use only 10 seeds; two V7d seeds at k = 9 explode (3360 % and 321 %) because an
   architecture is missing from the 9 training models (no ViT; no yolo12), which inflates the k = 9 mean and sd; use the median or p90 at that k.
 - Threads confound: only yolo11n and yolo11s have threads != 4 rows and beta is picked on those rows, so beta defaults to 1.0 whenever a held-out
-  one of them has not drawn the other (58 % of folds at k = 9, 20 % at k = 17, 5 % at k = 26). That inflates the small-k error of those 8 rows and
+  one of them has not drawn the other: 13, 11 and 5 of the 20 yolo11n / yolo11s folds at k = 9, 17, 26 (65, 55, 25 %); counted over all 350 folds
+  with no thread-varied model in training at all (T3's measure), 58, 20 and 5 %. That inflates the small-k error of those 8 rows and
   makes their k-dependence a statement about beta estimability, not model count. It accounts for most of V7d's worst-case fall from k = 26 to 34
   (seeds with the confound at k = 26: max 49.5 %; without: 29.1 %; k = 34: 26.3 %), so the answer-in-brief, T1 and the verdict say so.
 - 4 points for a 3-parameter law: plateaus are descriptive, the V7d fits are ill-posed (c at its bound) and so are the power and energy p90 fits

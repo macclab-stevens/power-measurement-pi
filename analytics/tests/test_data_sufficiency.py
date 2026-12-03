@@ -14,7 +14,7 @@ from test_opsum_lomo import GRAPH
 def _yolo_names(monkeypatch):
     """synth_profiles derives a model's op graph from its index (m<i>); give the detection test models indices too."""
     import test_mode_a_models as t
-    idx = {"yolo_a": 10, "yolo_b": 11, "yolo_c": 12}
+    idx = {f"yolo_{c}": 10 + i for i, c in enumerate("abcdef")}
     monkeypatch.setattr(t, "opdata_index", lambda m: idx[m] if m in idx else int(m.lstrip("m")))
 
 
@@ -291,12 +291,32 @@ def test_in_sample_scores_all_models_and_noise_floor_summarises(tmp_path, monkey
     assert nf["latency_cv"]["max"] == pytest.approx(0.01) and np.isfinite(nf["ratio_sd_log"])
 
 
-def test_beta_confounded_seeds_flags_a_fold_that_loses_the_only_other_thread_varied_model():
-    models = [f"m{i}" for i in range(6)] + [f"yolo_{c}" for c in "abcdef"]       # 5 other detection models: the draw can miss the other varied one
+def test_beta_confounded_seeds_matches_fold_predicts_real_beta_fallback(tmp_path, monkeypatch):
+    """Not a copy of the function's expression: run the real `fold_predict` for the thread-varied models and record whether `pick_beta`
+    could score anything (its `scored` flag). A seed is flagged exactly when some such fold could not, i.e. beta fell back to 1.0."""
+    monkeypatch.setattr(mm, "M4Physics", SpyM4)
+    names = [f"m{i}" for i in range(6)] + [f"yolo_{c}" for c in "abcdef"]       # 5 other detection models: the draw can miss the other varied one
     varied = ("yolo_a", "yolo_b")
-    flags = ds.beta_confounded_seeds(models, 3, range(30), varied)
-    for seed, flag in zip(range(30), flags):                       # the definition, spelled out independently
-        want = any(not (set(ds.stratified_subset(h, models, 3, seed)) & (set(varied) - {h})) for h in varied)
-        assert flag == want
-    assert any(flags) and not all(flags)                           # both kinds of seed occur at k = 3
-    assert not any(ds.beta_confounded_seeds(models, 11, range(5), varied))    # k = all others keeps the other varied model
+    _graphs(tmp_path, names)
+    table = _table(names)
+    table = pd.concat([table, table[table["base_model"].isin(varied)].assign(threads=1)], ignore_index=True)   # only they have threads != 4
+    data = ds.make_data(synth_profiles(tuple(names)), table, tmp_path, M4P)
+    scored = []
+    real = opsum_lomo.pick_beta
+
+    def spy(*a, **k):
+        r = real(*a, **k)
+        scored.append(r[1])
+        return r
+
+    monkeypatch.setattr(opsum_lomo, "pick_beta", spy)
+    flags = ds.beta_confounded_seeds(names, 3, range(12), varied)
+    for seed, flag in zip(range(12), flags):
+        fell_back = False
+        for h in varied:
+            scored.clear()
+            ds.fold_predict(data, h, ds.stratified_subset(h, names, 3, seed))
+            fell_back |= not scored[0]                              # the first pick_beta call of the fold is the fold's
+        assert flag == fell_back
+    assert any(flags) and not all(flags)                            # both kinds of seed occur at k = 3
+    assert not any(ds.beta_confounded_seeds(names, 11, range(5), varied))     # k = all others keeps the other varied model
