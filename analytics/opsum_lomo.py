@@ -175,6 +175,16 @@ def run(profiles: pd.DataFrame, table: pd.DataFrame, graph_dir, m4_params: dict,
     return rows, s
 
 
+def subset_summary(rows: pd.DataFrame, threads: int = 4) -> dict:
+    """MdAPE / MaxAPE of M6OpSum and M4Physics over the rows of `run` at one thread count (M7: threads 4 is the only count the Pi
+    profiles and every quote use; the other rows score M6OpSum with beta = 1, a thread extrapolation). NaN for an empty subset."""
+    r = rows[rows["threads"] == threads]
+    nan = float("nan")
+    return {"threads": threads, "n_rows": len(r),
+            **{f"{k}_{f}": (float(getattr(r[f"{k}_ape"], g)()) if len(r) else nan) for k in ("m6", "m4")
+               for f, g in (("mdape", "median"), ("maxape", "max"))}}
+
+
 def pick_variant(summary: pd.DataFrame) -> str:
     """The declared rule: lowest LOMO MdAPE; every variant within 0.1 percentage point of that minimum ties, and the tie goes
     to the lowest MaxAPE (then the first listed)."""

@@ -353,8 +353,13 @@ above 20 %), for the first time also at the median.
   the model's beta term; vitb16, maxvit, shufv2x05). A scale cannot remove them.
 - Caveats. s_fold,task for YOLO is the median over only 8 to 9 models' profiles (about 38 profiles), and it is a fitted
   quantity with no held-out check beyond this LOMO (the 96 rows are R6 training configurations, exploratory=false, not a
-  holdout). The task split is an extra degree of freedom that was declared, not discovered, but V7d is the best of a
-  four-variant round on the same rows, so its 5.31 % carries a selection effect that a fresh holdout would show.
+  holdout). V7d was selected over two declared rounds (11 variants) on these same 96 rows; V7d's task split was declared after a
+  bias decomposition on these rows. Its 5.31 % therefore carries a selection effect that a fresh holdout would show.
+- Threads-4 subset (88 of the 96 rows; the other 8 are threads 1 and 2, scored with beta = 1.0, a thread extrapolation, and every Pi
+  profile and quote is at threads 4), computed by `opsum_lomo.subset_summary` from the same LOMO runs (`cli.py opsum-lomo
+  --variant V6 | V7d`, no re-pick; PICK stays V7d): V6 MdAPE 12.83 % / MaxAPE 30.88 %; V7d 5.23 % / 22.10 %; M4Physics 10.95 % /
+  77.97 %. V7d's worst row on the full set (yolo11s_640@2400/t1, 26.3 %) is a threads-1 row; on threads 4 the worst is
+  vitb16_224@1500 (22.1 %), still above the 20 % limit, so the exit is not met on the subset either.
 
 ## 7. What changed in the code
 

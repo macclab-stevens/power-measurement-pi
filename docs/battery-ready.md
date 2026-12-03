@@ -52,6 +52,8 @@ mission-holdout scores (`analytics/reports/r5/lockbox4.md`), never from cross-va
   a median of 1.6 %, p90 2.45 % and a maximum of 2.6 %. The committed calibration
   (`analytics/reports/r7/timing_calibration.json`: scale 1.0125, offset 0.93 ms) therefore uses rel = 2.45 %, the
   larger of that spread and the 1.6 % residual. These were all same-day runs; a cross-day repeat is still to do.
+- **Phase 1 exit: median met (0.56 % <= 1 %), worst not met (4.8 % LOMO > 3 %), clock transfer median met (2.0 % <= 3 %),
+  cross-day repeat pending.**
 - **Thermal limit.** With fan auto, vit_b_16 under continuous inference reached 83.7 °C and hit the Pi 5's soft
   temperature limit (get_throttled 0xe0008). The timing tool refused that run. A mission that runs a large ViT
   back-to-back with the stock fan curve will throttle: use the fan at full or gaps between requests, and time the model
@@ -68,9 +70,8 @@ initialisation, not a read from storage.
 `tiers.tier_of(request, ctx)` returns one of four tiers with a reason:
 
 - **refuse** (checked first; the reason names the rule): an LLM without LM training data (`lm.py` reports none today), threads
-  != 4, batch != 1, and, for a request with no timing record, a precision outside the training precisions (so a blind fp16
-  request is refused).
-- **calibrated:** a valid timing record for (model, imgsz, precision). A calibrated fp16 request is allowed.
+  != 4, batch != 1, and a precision outside the training precisions, timed or not (Ruling 34 below).
+- **calibrated:** a valid timing record for (model, imgsz, precision) at a training precision.
 - **blind-supported:** the family is in the training table (`family_of`), the novelty flag is false, MACs are inside the training
   range, `M6OpSum.unseen_classes` is empty and at least 99 % of static flops (NUC op graph, by op class) fall in op classes of the
   Pi profile training set. Without an op graph the last criterion is reported "unchecked" and the request stays blind-supported.
@@ -84,8 +85,18 @@ Controller rulings recorded here:
 - **Ruling 28 (fp16).** fp16 speed on the Pi 5 CPU is model-dependent, so the old flag "fp16 is slower than fp32" was wrong. Measured
   on the Pi (2026-12-02): resnet18 fp16 46.5 ms vs fp32 73.0 ms (1.6x faster); vit_b_16 fp16 about 99.5 s vs about 0.5 s fp32
   (about 200x slower). `mission.FP16_FLAG` now reads "fp16 speed on the Pi 5 CPU is model-dependent (resnet18 ran 1.6x faster,
-  vit_b_16 about 200x slower than fp32): time it (calibrated tier)". A blind fp16 request is refused unless fp16 is a training
-  precision; a calibrated one is allowed.
+  vit_b_16 about 200x slower than fp32); fp16 is not quoted until fp16 power data exists (Phase 3)" (reworded under Ruling 34).
+- **Ruling 34 (no quote for an untrained precision; amends Ruling 28).** A model phase whose precision is not a training
+  precision of the frozen bundle (R6: fp32 only) is refused with the reason "precision <q> is not a training precision of the frozen
+  bundle (refuse; tiers.tier_of)", timed or not: the power of that precision is untrained and the calibrated quote path is
+  fp32-only. `tiers.precision_refusal` is the one rule, used by `tier_of` and by `mission-predict` (`lockbox4/5.predict_mission`
+  mark the phase refused, `complete` is False). `calibrated.load_timing*` drop non-fp32 records (after the warning) so the label
+  and the quote agree, and skip LM timing files (`task != image`): LM timings get their own loader with the Phase 4 wiring.
+  `mission-predict` applies only the precision rule; `tier_of`'s threads rule is not applied there (the R6 bundle trained
+  threads 1/2/4), and printing the full tier per quote stays a follow-up.
+- **Ruling 36 (never size a battery from an incomplete mission).** When a phase is unsupported or refused, the total line says
+  "LOWER BOUND (incomplete)", the battery block prints "required capacity: NOT SIZED" with the phases and reasons (no capacity,
+  sensitivity rows or missions per charge), and the peak block lists the phases the peak could not cover ("peak excludes phases ...").
 
 **Split flags.** `cli.py battery-ready --round r7 [--scores DIR] [--margin M]` reads the lockbox-6 score frames from
 `analytics/reports/r7/` (`lockbox6_energy.csv`: group, tier, ape; `lockbox6_missions.csv`: group, covered, half_width_rel;

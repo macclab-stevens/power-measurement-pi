@@ -619,6 +619,9 @@ def cmd_opsum_lomo(args) -> int:
     print(f"rows without an unseen op class ({s['n_rows_clean']}): M6OpSum MdAPE {100 * s['m6_mdape_clean']:.2f} %  "
           f"MaxAPE {100 * s['m6_maxape_clean']:.2f} %; M4Physics MdAPE {100 * s['m4_mdape_clean']:.2f} %  "
           f"MaxAPE {100 * s['m4_maxape_clean']:.2f} %")
+    t4 = opsum_lomo.subset_summary(rows, threads=4)
+    print(f"threads-4 subset ({t4['n_rows']} rows): M6OpSum MdAPE {100 * t4['m6_mdape']:.2f} %  MaxAPE {100 * t4['m6_maxape']:.2f} %; "
+          f"M4Physics MdAPE {100 * t4['m4_mdape']:.2f} %  MaxAPE {100 * t4['m4_maxape']:.2f} %")
     print(f"{s['n_unseen_rows']} rows of {len(s['unseen_models'])} models have an op class absent from the training profiles "
           f"(costed 0): {', '.join(s['unseen_models']) or 'none'}")
     print(f"training models per fold (median): M6OpSum {s['train_models_m6_median']:.0f} (profiled only), "

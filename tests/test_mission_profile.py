@@ -614,3 +614,10 @@ def test_radio_probes_tolerate_missing_tools(net):
     net.ssid, net.route = None, None
     recs, *_ = _run_periph(mission.expand({"phases": [RADIO_TX]}))
     assert recs[0]["ssid"] is None and recs[0]["egress_dev"] is None and recs[0]["bound_dev"] == "wlan0"
+
+
+def test_load_phase_rejects_a_per_phase_quant():
+    """M1: the Pi runtime loads every model at the cell's --quant; a per-phase quant would silently run fp32."""
+    with pytest.raises(ValueError, match=r"per-phase quant is not supported by the Pi runtime; use the cell's --quant"):
+        mission.validate({"phases": [{"kind": "load", "model": "torchvision:resnet18", "imgsz": 224, "quant": "int8"}]})
+    mission.validate({"phases": [{"kind": "load", "model": "torchvision:resnet18", "imgsz": 224}]})

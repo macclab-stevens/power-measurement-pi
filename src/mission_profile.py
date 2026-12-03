@@ -96,6 +96,8 @@ def _check(phases, where: str, loaded: set) -> None:
             if not isinstance(ph.get("model"), str) or not ph["model"]:
                 raise ValueError(f"{here}: load needs a model")
             _number(ph, "imgsz", here, minimum=1, integer=True)
+            if "quant" in ph:     # analytics honours it, the runtime does not (it loads at the cell's --quant): refuse, not mis-score
+                raise ValueError(f"{here}: per-phase quant is not supported by the Pi runtime; use the cell's --quant")
             loaded.add(ph["model"])
         elif kind == "infer":
             if ph.get("model") not in loaded:

@@ -540,3 +540,11 @@ def test_explain_prints_required_capacity_sensitivity_and_peaks():
     assert "peaks:" not in lockbox4.explain(res, bat)                                   # opt-in: old callers unchanged
     nb = lockbox4.explain({**res, "board_J": None, "harness_share": None}, mission.battery(res["E_J"], battery_Wh=5.0, hi_board_J=res["hi_J"]))
     assert "no harness share" in nb and "Monsoon upper band" in nb
+
+
+def test_explain_always_says_for_this_pi_5_unit():
+    """M5: every quote carries the label, with or without a battery block or a calibrated entry."""
+    res = lockbox4.predict_mission({"name": "T", "rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full",
+                                    "phases": [{"kind": "idle", "duration_s": 10}]}, _ctx(), _load_model(), IDLE)
+    out = lockbox4.explain(res)
+    assert out.count("for this Pi 5 unit") == 1 and "battery:" not in out

@@ -329,13 +329,14 @@ def explain(res: dict, bat: dict | None = None, pk: dict | None = None, show_pea
     pi = pd.DataFrame([{"model": k[0], "imgsz": k[1], "precision": k[2] if len(k) > 2 else "fp32", "e_mJ": v.e_mJ, "e_lo": v.e_lo_mJ, "e_hi": v.e_hi_mJ, "t_ms": v.t_ms,
                         "novelty": v.novelty, "flagged": v.flagged, "tier": v.tier} for k, v in sorted(res["per_image"].items())]).round(3)
     note = ["calibrated: measured latency on this Pi 5 unit x predicted power (exploratory until lockbox 6)"] \
-        if (pi["tier"] == "calibrated").any() else []
+        if len(pi) and (pi["tier"] == "calibrated").any() else []      # an idle-only mission has no per-image rows
     L = ["phases (J, 90 % band):", ph.to_string(index=False), "", "per image:", *note, pi.to_string(index=False), "",
          f"total {res['E_J']:.2f} J ({res['Wh']:.4f} Wh), 90 % band {res['lo_J']:.2f} - {res['hi_J']:.2f} J, "
          f"duration {res['duration_s']:.1f} s" + ("" if res["complete"] else " LOWER BOUND (incomplete): unpriced phases are left out")]
     if res.get("board_J") is not None:
         L.append(f"board energy {res['board_J']:.2f} J = Monsoon x (1 - {res['harness_share']:.3f}); "
                  f"{mission.HARNESS_ASSUMPTION}")
+    L.append("for this Pi 5 unit: a quote for one board, not a model-wide guarantee")      # M5: every quote carries the label
     L += [f"flag: {f}" for f in res["flags"]]
     unpriced = [p for p in res["phases"] if p.get("E_J") is None]
     if bat and unpriced:      # Ruling 36: never size a battery from an incomplete mission

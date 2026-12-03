@@ -233,3 +233,14 @@ def test_more_tier_rules():
 def test_fp16_flag_full_text():
     assert mission.FP16_FLAG == ("fp16 speed on the Pi 5 CPU is model-dependent (resnet18 ran 1.6x faster, vit_b_16 about 200x "
                                  "slower than fp32); fp16 is not quoted until fp16 power data exists (Phase 3)")
+
+
+def test_energy_gates_need_the_tier_column():
+    """M3: an energy frame without `tier` must not pool blind and calibrated rows."""
+    fr = frames()
+    no_tier = {**fr, "energy": fr["energy"].drop(columns=["tier"])}
+    flags = tiers.split_flags(no_tier)
+    g = flags["BATTERY_READY_CALIBRATED"]["gates"][0]
+    assert g["gate"] == "G-cal" and not g["passed"] and "tier" in g["value"]
+    assert not flags["BATTERY_READY_CORE"]["gates"][0]["passed"] and "tier" in flags["BATTERY_READY_CORE"]["gates"][0]["value"]
+    assert tiers.split_flags(fr)["BATTERY_READY_CALIBRATED"]["gates"][0]["passed"]

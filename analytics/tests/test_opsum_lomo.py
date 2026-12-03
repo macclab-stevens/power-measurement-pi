@@ -304,3 +304,13 @@ def test_v7d_uses_the_task_split_yolo_against_classification(tmp_path, monkeypat
         np.testing.assert_allclose(rows.loc[rows["base_model"] == m, "m6_pred_ms"], want)
     with pytest.raises(ValueError, match="fold_scale"):
         opsum_lomo.run(prof, table, tmp_path, {"beta": 0.5}, {"fold_scale": "bogus"})
+
+
+def test_threads_subset_summary_scores_the_same_rows_by_thread_count():
+    """M7: the threads-4 subset (the only thread count the Pi profiles and every quote use) beside the full set."""
+    import pandas as pd
+    rows = pd.DataFrame({"threads": [4, 4, 4, 1], "m6_ape": [0.02, 0.04, 0.10, 0.26], "m4_ape": [0.05, 0.07, 0.30, 0.50]})
+    s = opsum_lomo.subset_summary(rows, threads=4)
+    assert s["n_rows"] == 3 and s["m6_mdape"] == pytest.approx(0.04) and s["m6_maxape"] == pytest.approx(0.10)
+    assert s["m4_mdape"] == pytest.approx(0.07) and s["m4_maxape"] == pytest.approx(0.30)
+    assert opsum_lomo.subset_summary(rows, threads=2)["n_rows"] == 0

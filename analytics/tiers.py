@@ -181,7 +181,7 @@ def _nan(df, cols, name):
 def _worst(df, limit: float, name: str) -> dict:
     if df is None or not len(df):
         return _empty(name)
-    if (r := _nan(df, ["ape"], name)):
+    if (r := _nan(df, ["ape", "tier"], name)):      # M3: without the tier column blind and calibrated rows would pool
         return r
     w = float(df["ape"].max())
     return {"gate": name, "passed": w <= limit, "value": f"worst {100 * w:.1f} % vs <= {100 * limit:.2f} %"}

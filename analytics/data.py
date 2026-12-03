@@ -65,6 +65,8 @@ def precision_of(quant, executed_dtype) -> str:
         return "int8"
     if quant == "fp16" or executed_dtype == "float16":
         return "fp16"
+    if quant == "bf16" or executed_dtype == "bfloat16":
+        return "bf16"
     return "fp32"
 
 
