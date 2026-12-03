@@ -22,7 +22,7 @@ def _row(group, prefix):
 def test_group_counts_and_unique_ids():
     assert len(m7.cells("r7lm")) == 104 and len(m7.cells("r7lm-probe")) == 2 and len(m7.cells("r7p")) == 18 and len(m7.cells("r7p-radio")) == 8
     q = m7.cells("r7q")
-    assert len(q) == 2 * (12 + len(m7.twins()) + 6 + 4 + 4 + 3)
+    assert len(q) == 2 * (18 + len(m7.twins()) + 6 + 8 + 4 + 6)         # Ruling 37: 1500 MHz restored for the int8 and new-size units
     ids = [r["cell_id"] for g in m7.GROUPS for r in m7.cells(g)]
     assert len(ids) == len(set(ids))
     assert {r["family"] for g in m7.GROUPS for r in m7.cells(g)} == set(m7.GROUPS)
@@ -136,3 +136,29 @@ def test_committed_profiles_match():
 
 def test_deterministic_and_rounds():
     assert m7.cells("r7q", 1) == m7.cells("r7q", 1) and m7.cells("r7q", 1) != m7.cells("r7q", 2)
+
+
+def test_r7q_has_1500_mhz_for_the_int8_and_new_size_units():
+    """Ruling 37: a single clock leaves the int8 x clock power interaction unidentifiable."""
+    q = m7.cells("r7q")
+
+    def clocks(pred):
+        return sorted({int(_arg(r["args"], "--cpu-mhz")) for r in q if pred(r)})
+    tv_int8 = lambda r: "--quant" in r["args"] and _arg(r["args"], "--quant") == "int8-static" and _arg(r["args"], "--model").startswith("torchvision")
+    assert clocks(tv_int8) == [1500, 2000, 2400]
+    assert clocks(lambda r: "int8d" in r["cell_id"]) == [1500, 2400]
+    assert clocks(lambda r: r["cell_id"].startswith(("r7q_vitb16_288", "r7q_vitb16_384", "r7q_swint_288"))) == [1500, 2400]
+    assert clocks(lambda r: "yolo" in r["cell_id"] and "int8s" in r["cell_id"]) == [2000, 2400]     # YOLO unchanged
+    assert clocks(lambda r: _arg(r["args"], "--quant") == "fp16" if "--quant" in r["args"] else "fp16" in r["cell_id"]) == [2400]
+    assert any(mhz == 1500 for _, mhz in m7.twins())                                                  # fp32 twins at 1500 are added
+
+
+def test_r7q_per_group_counts_are_pinned():
+    q = m7.cells("r7q")
+    by = {}
+    for r in q:
+        k = ("yolo_int8" if "yolo" in r["cell_id"] and "int8s" in r["cell_id"] else "int8d" if "int8d" in r["cell_id"] else
+             "fp16" if "fp16" in r["cell_id"] else "tv_int8" if "int8s" in r["cell_id"] else
+             "new_size" if r["cell_id"].startswith(("r7q_vitb16_288", "r7q_vitb16_384", "r7q_swint_288")) else "fp32_twin")
+        by[k] = by.get(k, 0) + 1
+    assert by == {"tv_int8": 36, "fp32_twin": 2 * len(m7.twins()), "yolo_int8": 12, "int8d": 16, "fp16": 8, "new_size": 12}

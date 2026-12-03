@@ -8,10 +8,12 @@ separately, before any R7 model is frozen).
 Groups, each its own manifest (experiment.py run --manifest ...); rounds hold one repeat of every configuration, shuffled
 per round with a fixed seed:
   r7q        torchvision int8-static (resnet18, resnet50, mobilenet_v2, mobilenet_v3_large, googlenet, shufflenet_v2_x1_0)
-             at 2000 and 2400 MHz; the fp32 twins of those (model, clock) pairs that no earlier matrix measured hooks-off at
-             224 px (computed in twins(), checked against EXPECTED_TWINS); YOLO int8-static (yolov8n, yolov8s, yolo12n) at
-             2000 / 2400; int8-dynamic for vit_b_16, vit_b_32, swin_t, swin_s; fp16 for resnet18, mobilenet_v2, yolo11n,
-             efficientnet_b0; new sizes vit_b_16 at 288 / 384 and swin_t at 288. 2 repeats, 2400 MHz unless stated.
+             at 1500 / 2000 / 2400 MHz (Ruling 37: the 1500 MHz units restore the spec's Phase 3 counts; one clock leaves the
+             int8 x clock power interaction unidentifiable); the fp32 twins of those (model, clock) pairs that no earlier matrix
+             measured hooks-off at 224 px (computed in twins(), checked against EXPECTED_TWINS); YOLO int8-static (yolov8n,
+             yolov8s, yolo12n) at 2000 / 2400; int8-dynamic for vit_b_16, vit_b_32, swin_t, swin_s at 1500 / 2400; fp16 for
+             resnet18, mobilenet_v2, yolo11n, efficientnet_b0 (2400); new sizes vit_b_16 at 288 / 384 and swin_t at 288 at
+             1500 / 2400. 2 repeats.
   r7lm       SmolLM2-135M, SmolLM2-360M, gemma-3-270m, Qwen2.5-0.5B, TinyLlama-1.1B (hf-config:<stem>, random weights):
              fp32 and int8-dynamic at seq 32 / 128 / 512 at 2400 MHz and seq 128 at 1500 / 2000; 2 repeats; plus 4 bf16 probe
              cells (SmolLM2-135M and Qwen2.5-0.5B, seq 128, 2400, 2 repeats).
@@ -82,10 +84,12 @@ YOLO_INT8S = ("yolov8n", "yolov8s", "yolo12n")
 INT8D = ("vit_b_16", "vit_b_32", "swin_t", "swin_s")
 FP16_TV = ("resnet18", "mobilenet_v2", "efficientnet_b0")      # + yolo11n; vit_b_16 dropped (ruling 28)
 NEW_SIZES = (("vit_b_16", 288), ("vit_b_16", 384), ("swin_t", 288))
-Q_CLOCKS = (2000, 2400)
+Q_CLOCKS = (2000, 2400)           # YOLO int8-static
+TV_Q_CLOCKS = (1500, 2000, 2400)  # torchvision int8-static and their fp32 twins (Ruling 37: one clock cannot identify int8 x clock)
+VIT_Q_CLOCKS = (1500, 2400)       # int8-dynamic ViT / Swin and the new ViT sizes
 # the fp32 224 px (model, mhz) cells still missing after v3..v6 (pinned by a test, so a change in the older matrices shows up)
-EXPECTED_TWINS = [("googlenet", 2400), ("mobilenet_v2", 2000), ("mobilenet_v3_large", 2000), ("resnet50", 2000),
-                  ("resnet50", 2400)]
+EXPECTED_TWINS = [("googlenet", 1500), ("googlenet", 2400), ("mobilenet_v2", 1500), ("mobilenet_v2", 2000),
+                  ("mobilenet_v3_large", 1500), ("mobilenet_v3_large", 2000), ("resnet50", 2000), ("resnet50", 2400)]
 
 
 def measured_fp32() -> set:
@@ -102,7 +106,7 @@ def measured_fp32() -> set:
 
 def twins() -> list[tuple[str, int]]:
     have = measured_fp32()
-    return sorted(((m, mhz) for m in TV_INT8S for mhz in Q_CLOCKS if (m, 224, mhz) not in have), key=lambda t: (t[0], t[1]))
+    return sorted(((m, mhz) for m in TV_INT8S for mhz in TV_Q_CLOCKS if (m, 224, mhz) not in have), key=lambda t: (t[0], t[1]))
 
 
 def _frames(c: Cfg) -> int:
@@ -146,13 +150,13 @@ def _q_row(c: Cfg, variant: str, r: int) -> dict:
 def _q_units() -> list:
     u = []
     for m in TV_INT8S:
-        for mhz in Q_CLOCKS:
+        for mhz in TV_Q_CLOCKS:
             u.append((Cfg(f"tv:{m}", 224, mhz), "int8s"))
     u += [(Cfg(f"tv:{m}", 224, mhz), "") for m, mhz in twins()]
     u += [(Cfg(m, 640, mhz), "int8s") for m in YOLO_INT8S for mhz in Q_CLOCKS]
-    u += [(Cfg(f"tv:{m}", 224), "int8d") for m in INT8D]
+    u += [(Cfg(f"tv:{m}", 224, mhz), "int8d") for m in INT8D for mhz in VIT_Q_CLOCKS]
     u += [(Cfg(f"tv:{m}", 224), "fp16") for m in FP16_TV] + [(Cfg("yolo11n", 640), "fp16")]
-    u += [(Cfg(f"tv:{m}", s), "") for m, s in NEW_SIZES]
+    u += [(Cfg(f"tv:{m}", s, mhz), "") for m, s in NEW_SIZES for mhz in VIT_Q_CLOCKS]
     return u
 
 

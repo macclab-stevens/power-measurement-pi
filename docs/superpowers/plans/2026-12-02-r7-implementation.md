@@ -647,12 +647,13 @@ and `analytics/data.py` only if the catalogue needs LM fields.
 **Requirements.** Cell groups, each selectable by name:
 - **`r7q` (quantization):**
   - torchvision int8-static (resnet18, resnet50, mobilenet_v2, mobilenet_v3_large, googlenet, shufflenet_v2_x1_0) at
-    2000 and 2400 MHz × 2 repeats;
-  - fp32 twins of any of those not in the R6 table;
+    1500, 2000 and 2400 MHz × 2 repeats (Ruling 37: 1500 MHz restored; the earlier cut to 68 cells left the int8 × clock power
+    interaction unidentifiable, and the spec's Phase 3 table counts about 98);
+  - fp32 twins of any of those not in the R6 table (8 twin units after the 1500 MHz addition; r7q is now 100 cells);
   - YOLO int8-static (yolov8n, yolov8s, yolo12n) at 2000 and 2400 × 2;
-  - int8-dynamic for vit_b_16, vit_b_32, swin_t and swin_s at 2400 × 2;
+  - int8-dynamic for vit_b_16, vit_b_32, swin_t and swin_s at 1500 and 2400 × 2 (Ruling 37);
   - fp16 for resnet18, mobilenet_v2, vit_b_16, yolo11n and efficientnet_b0 at 2400 × 2;
-  - ViT/Swin at new sizes: vit_b_16 at 288 and 384, swin_t at 288 (2400 × 2).
+  - ViT/Swin at new sizes: vit_b_16 at 288 and 384, swin_t at 288 (1500 and 2400 × 2, Ruling 37).
 - **`r7lm` (LLMs):**
   - SmolLM2-135M, SmolLM2-360M, gemma-3-270m, Qwen2.5-0.5B and TinyLlama-1.1B;
   - fp32 and int8-dynamic, seq 32/128/512 at 2400, and seq 128 at 1500 and 2000;
