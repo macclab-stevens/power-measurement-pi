@@ -118,9 +118,10 @@ def run(profiles: pd.DataFrame, table: pd.DataFrame, graph_dir, m4_params: dict,
 
 
 def pick_variant(summary: pd.DataFrame) -> str:
-    """The declared rule: lowest LOMO MdAPE, MdAPEs equal to 0.1 percentage point being a tie, broken by the lower MaxAPE."""
-    t = summary.assign(_md=(100 * summary["m6_mdape"]).round(1))
-    return str(t.sort_values(["_md", "m6_maxape"], kind="stable").iloc[0]["variant"])
+    """The declared rule: lowest LOMO MdAPE; every variant within 0.1 percentage point of that minimum ties, and the tie goes
+    to the lowest MaxAPE (then the first listed)."""
+    tied = summary[summary["m6_mdape"] <= summary["m6_mdape"].min() + 0.001]
+    return str(tied.sort_values("m6_maxape", kind="stable").iloc[0]["variant"])
 
 
 def run_variants(profiles: pd.DataFrame, table: pd.DataFrame, graph_dir, m4_params: dict,
@@ -145,3 +146,30 @@ def run_variants(profiles: pd.DataFrame, table: pd.DataFrame, graph_dir, m4_para
     t = pd.DataFrame(out)
     t["picked"] = t["variant"] == pick_variant(t) if len(t) else []
     return t
+
+
+def bias_decomposition(profiles: pd.DataFrame, table: pd.DataFrame, graph_dir, m6_params: dict | None = None) -> pd.DataFrame:
+    """Sources of M6OpSum's level bias, in-sample (fit on ALL profiles with `m6_params`, beta by `pick_beta` on all models; so
+    no fold effect): one row per profile with its unprofiled latency `prof_ms` (the training target), the matching R6 table
+    `r6_ms` (same base_model, imgsz, threads, clock; what LOMO is scored against; NaN without a row) and `ratio` = prof / r6,
+    and the prediction of its configuration from the NUC graph (`pred_nuc`, NaN without one) and from its own Pi graph
+    (`pred_pi`, pre/post-processing ops included). pred_pi vs prof_ms is the fit alone; pred_nuc vs prof_ms adds the graph
+    difference; pred_nuc vs r6_ms adds the target offset."""
+    m6_params = dict(VARIANTS[PICK] if m6_params is None else m6_params)
+    nuc = opdata.OpGraphStore(graph_dir=graph_dir)
+    scope = table[eval_rows(table)]
+    beta, _ = pick_beta(profiles, scope, nuc, m6_params)
+    heads = profiles.groupby("profile_id", sort=True).first().reset_index()
+    cfg = pd.DataFrame({"base_model": heads["base_model"], "imgsz": heads["imgsz"].astype(int), "threads": heads["threads"],
+                        "cpu_ghz": heads["clock_mhz"] / 1000.0, "quant": heads["quant"]})
+    m = mm.M6OpSum(nuc).fit(profiles, "latency_ms", {**m6_params, "beta": beta})
+    pred_nuc = m.predict(cfg)
+    m.store = opdata.OpGraphStore(profiles=profiles)
+    pred_pi = m.predict(cfg)
+    r6 = scope.groupby(["base_model", "imgsz", "threads", "cpu_mhz"])["latency_ms"].mean()
+    key = list(zip(heads["base_model"], heads["imgsz"].astype(int), heads["threads"], heads["clock_mhz"]))
+    r6_ms = np.array([r6.get(k, np.nan) for k in key], float)
+    return pd.DataFrame({"profile_id": heads["profile_id"], "base_model": heads["base_model"], "imgsz": cfg["imgsz"],
+                         "threads": heads["threads"], "clock_mhz": heads["clock_mhz"], "prof_ms": heads["latency_ms"].astype(float),
+                         "r6_ms": r6_ms, "ratio": heads["latency_ms"].to_numpy(float) / r6_ms, "pred_nuc": pred_nuc,
+                         "pred_pi": pred_pi, "beta": beta, "exploratory": False})

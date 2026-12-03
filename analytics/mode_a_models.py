@@ -666,8 +666,10 @@ class M6OpSum:
     def unseen_classes(self, graph) -> list[str]:
         """Op classes of an op graph (after the fitted options' class refinement) with non-zero flops, bytes or calls that have no
         fitted coefficient (they cost 0 in `predict`)."""
-        g = self._prepare(graph)
-        used = g[(g["flops"] != 0) | (g["bytes"] != 0) | (g["calls"] != 0)]
+        return self._unseen(self._prepare(graph))
+
+    def _unseen(self, prepared: pd.DataFrame) -> list[str]:
+        used = prepared[(prepared["flops"] != 0) | (prepared["bytes"] != 0) | (prepared["calls"] != 0)]
         return sorted(set(used["op_class"]) - set(self.coef_))
 
     def predict(self, test):
@@ -684,8 +686,8 @@ class M6OpSum:
                                                  test["cpu_ghz"].to_numpy(float))):
             k = (m, int(s), q)
             if k not in cache:
-                graph = self.store.get(*k) if self.store.has(*k) else None
-                cache[k] = None if graph is None else (self._prepare(graph), self.unseen_classes(graph))
+                prepared = self._prepare(self.store.get(*k)) if self.store.has(*k) else None    # once per graph
+                cache[k] = None if prepared is None else (prepared, self._unseen(prepared))
             if cache[k] is None:
                 continue
             ops, self.unseen_classes_[i] = cache[k][0], list(cache[k][1])

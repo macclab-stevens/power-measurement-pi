@@ -179,3 +179,46 @@ def test_cli_refuses_an_undeclared_variant_before_loading_anything(tmp_path, cap
                               variant="V9", variants_out=None)
     assert cli.cmd_opsum_lomo(args) == 2
     assert "unknown --variant 'V9'" in capsys.readouterr().out and not (tmp_path / "o.csv").exists()
+
+
+# ---- Task 8c fix round 1 ------------------------------------------------------------------------------------------------------
+def test_pick_variant_tie_is_within_a_tenth_of_a_point_of_the_minimum():
+    t = pd.DataFrame({"variant": ["x", "y", "z"], "m6_mdape": [0.0904, 0.0906, 0.0915], "m6_maxape": [0.5, 0.3, 0.1]})
+    assert opsum_lomo.pick_variant(t) == "y"        # 9.06 is within 0.1 of 9.04 (rounding would split them 9.0 / 9.1); 9.15 is not
+
+
+def test_pick_is_the_rule_applied_to_the_committed_variants_table():
+    from pathlib import Path
+    t = pd.read_csv(Path(opsum_lomo.__file__).parent / "reports" / "r7" / "opsum_variants.csv")
+    assert list(t["variant"]) == list(opsum_lomo.VARIANTS)
+    assert [json.loads(p) for p in t["params"]] == list(opsum_lomo.VARIANTS.values())
+    assert opsum_lomo.pick_variant(t) == opsum_lomo.PICK
+    assert t.loc[t["picked"], "variant"].tolist() == [opsum_lomo.PICK]
+
+
+def test_bias_decomposition_separates_target_offset_graph_and_fit(tmp_path):
+    """One row per profile: its own latency (training target), the matching R6 latency (scored target), their ratio, and the
+    in-sample prediction of its configuration from the NUC graph and from its own Pi graph."""
+    import opdata
+    for m in ("m0", "m1"):
+        (tmp_path / f"{m}_224.csv").write_text(GRAPH)
+    prof = synth_profiles(("m0", "m1", "m2")).assign(started_utc="2026-12-02T10:00:00+00:00")   # as load_profiles has it
+    heads = prof.groupby("profile_id").first().reset_index()
+    table = pd.DataFrame({"base_model": heads["base_model"], "imgsz": 224, "threads": 4, "cpu_mhz": heads["clock_mhz"],
+                          "cpu_ghz": heads["clock_mhz"] / 1000, "quant": "fp32", "batch": 1, "layer_hooks": "off",
+                          "latency_ms": heads["latency_ms"] * 1.02})
+    table = table[~((table["base_model"] == "m2") & (table["cpu_mhz"] == 1500))]        # one profile without an R6 row
+    out = opsum_lomo.bias_decomposition(prof, table, tmp_path, {"weight": "model"})
+    assert len(out) == 6 and set(out["base_model"]) == {"m0", "m1", "m2"}
+    full = out.dropna(subset=["r6_ms"])
+    assert len(full) == 5 and np.allclose(full["ratio"], 1 / 1.02)
+    assert np.isnan(out.loc[(out["base_model"] == "m2") & (out["clock_mhz"] == 1500), "ratio"]).all()
+    assert out.loc[out["base_model"] == "m2", "pred_nuc"].isna().all()                   # m2 has no NUC graph: NaN, not a guess
+    beta = out["beta"].iloc[0]
+    m = mm.M6OpSum(opdata.OpGraphStore(profiles=prof)).fit(prof, "latency_ms", {"weight": "model", "beta": beta})
+    cfg = pd.DataFrame({"base_model": out["base_model"], "imgsz": out["imgsz"], "threads": out["threads"],
+                        "cpu_ghz": out["clock_mhz"] / 1000})
+    np.testing.assert_allclose(out["pred_pi"], m.predict(cfg), rtol=1e-12)
+    m.store = opdata.OpGraphStore(graph_dir=tmp_path)
+    np.testing.assert_allclose(out["pred_nuc"], m.predict(cfg), rtol=1e-12)
+    np.testing.assert_allclose(out["prof_ms"], heads.set_index("profile_id").loc[out["profile_id"], "latency_ms"])

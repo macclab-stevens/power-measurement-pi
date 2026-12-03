@@ -298,3 +298,42 @@ def test_gemm_k_from_the_shapes():
     s = "[[1, 64, 56, 56], [128, 64, 3, 3], [128], [], [], [], []]"
     f, _, _ = opdata.op_features("aten::conv2d", s, F32, "[null, null, null, [2, 2], [1, 1], [1, 1], 1]", 1.0)
     assert f / (2 * opdata.gemm_k("aten::conv2d", s)) == 128 * 28 * 28
+
+
+PARITY_OPS = [   # name, input_shapes, input_dtypes, concrete_inputs, calls
+    ("aten::conv2d", DW, F32, "[null, null, null, [1, 1], [3, 3], [1, 1], 192]", 3.0),
+    ("aten::conv2d", "[[1, 16, 20, 20], [32, 16, 3, 3], [32], [], [], [], []]", F32, "[null, null, null, [1, 1], [1, 1], [1, 1], 1]", 2.0),
+    ("aten::silu_", "[[1, 32, 20, 20]]", '["float"]', "[null]", 4.0),
+    ("aten::cat", "[[], []]", '["TensorList", "Scalar"]', "[null, 1]", 2.0),
+    ("aten::view", "[[1, 32, 20, 20], []]", '["float", "ScalarList"]', "[null, [1, 32, 400]]", 1.0),
+    ("aten::max_pool2d", "[[1, 32, 20, 20], [], [], [], [], []]", '["float","ScalarList","ScalarList","ScalarList","ScalarList","Scalar"]',
+     "[null, [5, 5], [1, 1], [2, 2], [1, 1], false]", 3.0),
+    ("aten::adaptive_avg_pool2d", "[[1, 32, 20, 20], []]", '["float", "ScalarList"]', "[null, [1, 1]]", 1.0),
+    ("aten::linear", "[[1, 1280], [1000, 1280], [1000]]", '["float", "float", "float"]', "[null, null, null]", 1.0),
+    ("aten::einsum", "[[], [], []]", '["Scalar", "TensorList", "Scalar"]', "[null, null, null]", 2.0),
+]
+
+
+def test_pi_and_nuc_frames_of_the_same_ops_prepare_identically(tmp_path):
+    """Ruling 21 parity through M6OpSum._prepare: a Pi profile (load_profiles frame) and a NUC graph (store.get) of identical ops
+    give identical refined classes, AI bins, bytes (cat imputation included) and output elements."""
+    import mode_a_models as mm
+    from test_mode_a_models import synth_profiles
+    q = lambda s: '"' + s.replace('"', '""') + '"'                                   # noqa: E731
+    rows = [f"{n},{q(s)},{q(d)},{q(c)},{k},1.0,1.0" for n, s, d, c, k in PARITY_OPS]
+    head = "name,input_shapes,input_dtypes,concrete_inputs,calls_per_frame,cpu_time_ms_per_frame,self_cpu_time_ms_per_frame"
+    write_pair(tmp_path / "pi", "p")
+    (tmp_path / "pi" / "p_ops.csv").write_text("\n".join([head] + rows) + "\n")
+    (tmp_path / "nuc").mkdir()
+    (tmp_path / "nuc" / "resnet18_224.csv").write_text(
+        "\n".join([head + ",flops_per_frame,bytes_in_per_frame,bytes_out_per_frame"] + [r + ",0.0,0.0," for r in rows]) + "\n")
+    prof = opdata.load_profiles(tmp_path / "pi")
+    pi = prof[prof["op_class"] != "dispatch"]                                       # what M6OpSum.fit prepares, per profile
+    nuc = opdata.OpGraphStore(graph_dir=tmp_path / "nuc").get("resnet18", 224)
+    m = mm.M6OpSum().fit(synth_profiles(), "latency_ms", {"refine": True, "ai_split": 32.0, "out_term": True})
+    cols = ["name", "input_shapes", "op_class", "calls", "flops", "bytes", "out"]
+    a = m._prepare(pi)[cols].sort_values(["name", "input_shapes"]).reset_index(drop=True)
+    b = m._prepare(nuc)[cols].sort_values(["name", "input_shapes"]).reset_index(drop=True)
+    pd.testing.assert_frame_equal(a, b)
+    assert {"memory_cat", "memory_view", "pool_window", "pool_global", "matmul_opaque", "act"} <= set(a["op_class"])
+    assert (a.loc[a["name"] == "aten::cat", "bytes"] > 0).all() and (a.loc[a["name"] == "aten::conv2d", "out"] > 0).all()

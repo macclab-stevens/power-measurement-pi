@@ -960,3 +960,15 @@ def test_m6_a_failed_refit_leaves_the_model_unfitted():
         m.fit(synth_profiles().iloc[0:0], "latency_ms", {"refine": True})
     with pytest.raises(ValueError):
         m.predict(_cfg("m7", 2.0))                                              # not new options over the old coefficients
+
+
+def test_m6_predict_prepares_each_graph_once(monkeypatch):
+    """Fix round 1: predict prepares a graph once per (model, imgsz, quant) and unseen_classes reuses that prepared frame."""
+    tr = _frames({f"m{i}": _refine_graph(i) for i in range(3)}, (1500, 2400), _refined_time)
+    m = mm.M6OpSum(FakeStore({("m7", 224, "fp32"): _refine_graph(7)})).fit(tr, "latency_ms", {"refine": True, "out_term": True})
+    calls = []
+    real = mm.M6OpSum._prepare
+    monkeypatch.setattr(mm.M6OpSum, "_prepare", lambda self, ops: calls.append(len(ops)) or real(self, ops))
+    p = m.predict(pd.concat([_cfg("m7", g) for g in (1.5, 2.0, 2.4)], ignore_index=True))
+    assert calls == [len(_refine_graph(7))] and np.isfinite(p).all()
+    assert m.unseen_classes_ == [[], [], []]

@@ -193,7 +193,9 @@ variant. M4Physics is scored on the same rows and does not depend on the variant
 | V6 | 12.67 % | 22.81 % | 30.88 % | yolo11m_960@2400/t4 | 11.11 % | 77.97 % | yes |
 
 **Pick: V6** (weight model + clock-free twins + refined classes + output-elements term) by the declared rule: lowest
-MdAPE, 12.67 %, no tie (next: V3 19.45 %). It is `opsum_lomo.PICK` and the default of `opsum-lomo`.
+MdAPE, 12.67 %, no tie (next: V3 19.45 %). It is `opsum_lomo.PICK` and the default of `opsum-lomo`. (Fix round 1: the tie
+in `pick_variant` is "within 0.1 point of the minimum MdAPE", not equality after rounding; the pick does not change, V6 leads
+by 6.78 points.)
 
 **Exit criterion NOT met.** V6: median 12.67 % (> 7.9 %), worst 30.88 % (> 20 %). Against M4Physics on the same rows:
 the median is still worse (12.67 vs 11.11 %), the tail much better (P90 22.8 vs 31.5 %, MaxAPE 30.9 vs 78.0 %); 33 of the
@@ -232,19 +234,44 @@ In-sample (fit on all 88 profiles, beta by `pick_beta` on all models, each R6 ro
 
 What keeps V6 above the exit:
 
-1. **A uniform negative level bias of the relative fit.** In-sample, V6 is -11 % in the median at every clock (all
-   `weight: model` variants share it). On the training profiles themselves every class comes out slightly low (median over
-   profiles of (predicted - measured) / latency: conv_1x1 -2.4 %, dispatch -1.6 %, act -1.4 %, conv_kxk, norm, pool_window
-   a few tenths each), and the profile totals are -7.4 % in the median: least squares on individual ops, with a misspecified
-   per-op form, does not constrain the class sums the prediction adds up. LOMO, V6's median signed error is -12.1 / -13.5 /
-   -12.0 % at 1500 / 2000 / 2400 MHz and all ten worst rows are under-predictions. This alone keeps the median above 7.9 %.
-   The natural next step (not taken here: one round) is to fit on per-(profile, class) sums or to add one multiplicative
-   calibration of the totals fitted on the training profiles of each fold.
+1. **A negative level bias, mostly on YOLO.** In-sample, V6 is -11 % in the median at every clock (all `weight: model`
+   variants have a negative bias); LOMO, -12.1 / -13.5 / -12.0 % at 1500 / 2000 / 2400 MHz, and all ten worst rows are
+   under-predictions. This alone keeps the median above 7.9 %. Fix round 1 separated its sources (section 5.1): the fit
+   itself accounts for most of it, and almost all of that on the YOLO profiles; the NUC graph difference, the training vs
+   scoring target offset and fold effects add 1.4-2.2 points each. Hypothesis (not tested here): with every model weighted
+   equally, the shared per-class coefficients are set mostly by the 26 classification models and under-fit the 9 YOLO
+   models' ops, and least squares on individual ops does not tie the class sums to the profile totals. Next step, in a
+   separately declared task: fit on per-(profile, class) sums, or one calibration of the totals per fold.
 2. **Large YOLO at 640/960 px.** yolo11m_960 -31 %, yolo11s_960 -28 %, yolo11m_640 -24 to -26 %, yolo11n_960 -26 %: the
    largest activation maps are slower per flop than anything the features describe, on top of the missing pre/post-processing
    (section 2.3, -1 to -9 %; its fix belongs in tools/op_graph.py).
 3. **Too few models of a kind.** maxvit (-23 %, its einsum unseen when it is held out, flagged), vitb16 (-18 to -25 %, the
    only ViT at 197 tokens), vitl32 (-15 %).
+
+### 5.1 Where V6's level bias comes from (fix round 1)
+
+`opsum_lomo.bias_decomposition` (V6 params, in-sample: fit on all 88 profiles, beta 0.75 from `pick_beta`, so no fold
+effect): per profile its own unprofiled latency `prof_ms` (the training target), the matching R6 table latency `r6_ms` (what
+LOMO is scored against; all 88 profiles have one), and the prediction of its configuration from its own Pi graph (`pred_pi`,
+pre/post-processing ops included) and from the NUC graph (`pred_nuc`).
+
+Training vs scoring target, prof_ms / r6_ms over the 88 profiles: median 0.985, p10 0.962, p90 0.992 (min 0.934, max
+0.995). The timing runs are about 1.5 % faster than the R6 table, as Phase 1 measured (reports/r7/timing_calibration.json:
+t_table = 1.0125 x t_timing + 0.93 ms).
+
+Median signed error, step by step:
+
+| | all (88) | classification (50) | YOLO (38) |
+|---|---|---|---|
+| fit alone: pred_pi vs prof_ms | -7.4 % | -1.6 % | -12.7 % |
+| + NUC graph (no pre/post-processing): pred_nuc vs prof_ms | -9.6 % | -3.0 % | -15.7 % |
+| + target offset: pred_nuc vs r6_ms (in-sample) | -11.3 % | -6.3 % | -16.6 % |
+| (for reference) prof_ms / r6_ms - 1 | -1.5 % | -2.3 % | -1.0 % |
+| + fold effect: LOMO V6 vs r6_ms, same 88 rows | -12.7 % | | |
+
+LOMO V6 against the profiles' own latency on those rows: -11.6 %. Medians do not add exactly, but the order is clear:
+the fit is the largest part (-7.4 points), and it is concentrated on the YOLO profiles (-12.7 % vs -1.6 %); the NUC graph
+difference (about -2 points), the target offset (about -1.5) and fold effects (about -1.4) are each small.
 
 ## 6. What changed in the code
 
@@ -255,4 +282,5 @@ What keeps V6 above the exit:
   options are attributes set at fit time and read with getattr(..., off) in predict / unseen_classes, so a Task 8b pickle
   predicts as before; an unknown option is a ValueError. GRIDS (beta only) and the AUTO lists are unchanged.
 - `opsum_lomo.py`: `VARIANTS` (as declared), `PICK = "V6"` (default of `run`), `pick_beta` and `run` take the variant
-  params, `pick_variant`, `run_variants`. `cli.py opsum-lomo`: `--variant`, `--variants-out`.
+  params, `pick_variant` (tie: within 0.1 point of the minimum MdAPE), `run_variants`, `bias_decomposition` (section 5.1).
+  M6OpSum.predict prepares each graph once (fix round 1). `cli.py opsum-lomo`: `--variant`, `--variants-out`.
