@@ -249,6 +249,7 @@ class ImageTask(TaskAdapter):
             else:
                 m = getattr(tvm, m_name)(weights=None, **kw).eval()
             if quant == "int8-dynamic":
+                self.variant["dynamic_skipped"] = yv.dynamic_skipped_names(m)
                 m, n = yv.quantize_dynamic_counted(m)
                 if not n:
                     raise ValueError(f"--quant int8-dynamic quantized 0 modules in torchvision {m_name}: "
@@ -303,6 +304,7 @@ class ImageTask(TaskAdapter):
                 raise ValueError(f"{qweights}: artifact declares {declared} quantized compute modules "
                                  f"but {self.variant['quantized_modules']} were loaded")
         elif quant == "int8-dynamic":
+            self.variant["dynamic_skipped"] = yv.dynamic_skipped_names(self._module)
             self._module, self.variant["quantized_modules"] = yv.quantize_dynamic_counted(self._module)
             self._module.eval()
         elif quant == "fp16":
@@ -604,6 +606,7 @@ class TokenLMTask(TaskAdapter):
         self.variant["quant"] = quant
         if quant == "int8-dynamic":
             import yolo_variants as yv
+            self.variant["dynamic_skipped"] = yv.dynamic_skipped_names(self._module)
             self._module, n = yv.quantize_dynamic_counted(self._module)
             self.variant["quantized_modules"] = n
             if not n:

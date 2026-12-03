@@ -56,7 +56,7 @@ def test_quantize_dynamic_replaces_linear_and_leaves_original_alone():
     q, n = yv.quantize_dynamic_counted(m)
     assert n == 1
     assert ".quantized" in type(q[0]).__module__
-    assert isinstance(m[0], nn.Linear)                 # the FP32 module is not modified
+    assert q is m and ".quantized" in type(m[0]).__module__   # in place: no fp32 copy kept (TinyLlama OOM)
     assert q(torch.randn(2, 8)).shape == (2, 4)        # and the replacement really runs
     assert torch.backends.quantized.engine == "qnnpack"
 
@@ -419,3 +419,42 @@ def test_variant_flag_conflicts(capsys):
     assert "--task image" in _err(capsys, "--task", "lm", "--model", "minigpt", "--quant", "fp16")
     assert "--quant" in _err(capsys, "--quant", "int4")
     assert _parse("--prune", "p.pt").prune == "p.pt"
+
+
+# ---- Task 9c: in-place quantization, Swin functional-weight Linears left in float --------------
+def _swin_t():
+    tvm = pytest.importorskip("torchvision.models")
+    return tvm.swin_t(weights=None).eval()
+
+
+def test_swin_t_int8_dynamic_skips_functional_qkv_proj_and_runs():
+    m = _swin_t()
+    skipped = yv.dynamic_skipped_names(m)
+    assert skipped and all(n.endswith(("attn.qkv", "attn.proj")) for n in skipped)
+    q, n = yv.quantize_dynamic_counted(m)
+    assert q is m and n > 0
+    mods = dict(q.named_modules())
+    for name in skipped:
+        assert type(mods[name]) is nn.Linear
+    assert ".quantized" in type(mods["features.1.0.mlp.0"]).__module__
+    assert n == sum(1 for v in mods.values() if type(v).__name__ == "Linear" and ".quantized.dynamic" in type(v).__module__)
+    with torch.no_grad():
+        assert q(torch.randn(1, 3, 224, 224)).shape == (1, 1000)
+
+
+def test_swin_t_skipped_names_reach_variant_metadata():
+    t = _task(_swin_t(), quant="int8-dynamic")
+    assert t.variant["dynamic_skipped"] == yv.dynamic_skipped_names(_swin_t())
+    assert len(t.variant["dynamic_skipped"]) == 24      # 12 blocks x (qkv, proj)
+
+
+def test_vit_b_32_and_tiny_stack_quantize_every_linear_as_before():
+    tvm = pytest.importorskip("torchvision.models")
+    v = tvm.vit_b_32(weights=None).eval()
+    assert yv.dynamic_skipped_names(v) == []
+    n_lin = sum(1 for x in v.modules() if type(x) is nn.Linear)
+    _, n = yv.quantize_dynamic_counted(v)
+    assert n == n_lin
+    lm = nn.Sequential(nn.Embedding(10, 8), nn.Linear(8, 8), nn.Linear(8, 10))
+    assert yv.dynamic_skipped_names(lm) == []
+    assert yv.quantize_dynamic_counted(lm)[1] == 2
