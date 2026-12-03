@@ -32,8 +32,11 @@ Rulings applied (controller, 2026-12-02):
     of the pre-registration); the cells are named r7p_duty_*, never "concurrent".
   * LM model ids are hf-config:<stem> with lowercase stems; torchvision int8-static needs no --quant-weights (YOLO only:
     models/<model>_int8s.pt from tools/quantize_yolo.py, which must exist on the Pi for yolov8n, yolov8s and yolo12n).
-  * Radio tx target: never the EliteBook (192.168.0.11, the Monsoon recorder). The operator sets the environment variable
-    R7_RADIO_TARGET=host:port of a UDP sink on the lab LAN; generating r7p without it (or with the recorder address) raises.
+  * Radio tx target (Ruling 35): never the EliteBook (192.168.0.11, the Monsoon recorder), and never anything on the Ethernet
+    lab LAN: a sink there is routed over eth0 whether or not Wi-Fi is associated, and the cell would record Ethernet transmit.
+    The sink must be reachable ONLY through the access point (for example a host on the AP's own subnet). The operator sets
+    R7_RADIO_TARGET=host:port of it; src/mission_profile.py binds the socket to wlan0 and records wlan0 state, SSID, egress
+    device and the per-interface tx byte deltas (run_meta radio_links / radio_link_fault); generating r7p without it (or with the recorder address) raises.
     The radio profiles embed that target, so they are written by `matrix_v7.py r7p --write-profiles` and committed/synced
     like src/ only if the operator chooses (the committed profiles are the camera and duty ones).
   * "Not in the R6 table" = not measured as fp32, hooks off, 224 px at that clock by matrix_v3 .. matrix_v6.
@@ -45,7 +48,7 @@ quantization, so the measured window is <= 150 s (5 frames at least; TinyLlama f
 (not 10) because a warm-up iteration costs seconds. Rig time assumes TASK_OVERHEAD_S = 150 s per cell (pinning, fan wait,
 baselines A/B, sync pulses, model load, cool-down; matrix_v6 budgets 90 s in-run on top of the phases).
 
-Usage: uv run python matrix_v7.py {r7q,r7lm,r7lm-probe,r7p} --out ../runs/v7/<group>.jsonl [--write-profiles]
+Usage: uv run python matrix_v7.py {r7q,r7lm,r7lm-probe,r7p,r7p-radio} --out ../runs/v7/<group>.jsonl [--write-profiles]
 """
 import argparse
 import json

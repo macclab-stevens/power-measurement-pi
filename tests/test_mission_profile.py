@@ -336,14 +336,56 @@ class FakeCamera:
         self.events.append("stop")
 
 
+class FakeNet:
+    """sysfs / ip / iw as the radio phase sees them: wlan0 state, SSID, the device the route uses and the tx byte counters."""
+    def __init__(self):
+        self.state, self.ssid, self.route, self.bound, self.bind_ok = "up", "labap", "wlan0", None, True
+        self.tx = {"wlan0": 1000, "eth0": 5000}
+
+    def sysfs(self, path):
+        if path.endswith("/operstate"):
+            return self.state
+        for d in self.tx:
+            if path == f"/sys/class/net/{d}/statistics/tx_bytes":
+                return str(self.tx[d])
+        return None
+
+    def cmd(self, argv):
+        if argv[0] == "iw":
+            return None if self.ssid is None else f"Connected to aa:bb\n\tSSID: {self.ssid}\n"
+        if argv[:3] == ["ip", "route", "get"]:
+            return None if self.route is None else f"{argv[3]} dev {self.route} src 10.0.0.2 uid 1000\n"
+        return None
+
+
+@pytest.fixture(autouse=True)
+def net(monkeypatch):
+    n = FakeNet()
+    global NET
+    NET = n
+    monkeypatch.setattr(mission, "_sysfs", n.sysfs)
+    monkeypatch.setattr(mission, "_cmd", n.cmd)
+    return n
+
+
+NET = None
+
+
 class FakeSocket:
     def __init__(self, clock, fail_after=None):
-        self.sent, self.clock, self.fail_after, self.closed = [], clock, fail_after, False
+        self.sent, self.clock, self.fail_after, self.closed, self.opts = [], clock, fail_after, False, []
+
+    def setsockopt(self, level, opt, value):
+        if not NET.bind_ok:
+            raise PermissionError("Operation not permitted")
+        self.opts.append(value)
+        NET.bound = value.decode()
 
     def sendto(self, data, addr):
         if self.fail_after is not None and len(self.sent) >= self.fail_after:
             raise OSError("Network is unreachable")
         self.sent.append((len(data), addr))
+        NET.tx[NET.bound or NET.route or "eth0"] += len(data) + 28        # the interface the packet really leaves over
         return len(data)
 
     def close(self):
@@ -435,7 +477,8 @@ def test_radio_tx_slow_sends_are_recorded_as_a_rate_shortfall():
     assert r["pacing_err_pct"] == pytest.approx((r["achieved_mbps"] - 1.0) / 1.0 * 100.0, abs=0.5)
     ok, *_ = _run_periph(mission.expand({"phases": [RADIO_TX]}))
     assert ok[0]["rate_ok"] is True and abs(ok[0]["pacing_err_pct"]) <= 5
-    assert mission.shortfalls(recs + ok[0:1]) == {"radio_rate_shortfall": ["mission:0:radio"], "camera_fps_shortfall": []}
+    sf = mission.shortfalls(recs + ok[0:1])
+    assert sf["radio_rate_shortfall"] == ["mission:0:radio"] and sf["camera_fps_shortfall"] == []
 
 
 def test_camera_fps_shortfall_is_recorded():
@@ -507,3 +550,67 @@ def test_radio_needs_allow_wifi_and_is_flagged(capsys, tmp_path):
     a = run.parse_args(["--sampler", "monsoon", "--layer-hooks", "off", "--mission", str(g)])   # camera needs no wifi
     assert not a.allow_wifi and run.parse_args([]).allow_wifi is False
     assert mission.kinds_in([{"kind": "repeat", "times": 2, "phases": [RADIO_TX]}]) == {"repeat", "radio"}
+
+
+def test_camera_phase_records_the_camera_capture_metadata():
+    clock = Clock()
+    cam = FakeCamera(clock)
+    meta = {"frame_duration_ms": 200.0, "exposure_ms": 66.7, "analogue_gain": 16.0}
+    cam.start = lambda: (cam.events.append("start"), meta)[1]
+    recs, *_ = _run_periph(mission.expand({"phases": [CAM]}), cam=cam)
+    r = recs[0]
+    assert (r["frame_duration_ms"], r["exposure_ms"], r["analogue_gain"]) == (200.0, 66.7, 16.0)
+
+
+# ---- Ruling 35: the radio traffic must leave over wlan0, and the run proves it
+def test_radio_tx_binds_to_wlan0_and_records_the_link(net):
+    recs, *_ , sock = _run_periph(mission.expand({"phases": [RADIO_TX]}))
+    r = recs[0]
+    assert sock.opts == [b"wlan0"] and r["bound_dev"] == "wlan0" and r["egress_dev"] == "wlan0"
+    assert (r["wlan0_state"], r["ssid"]) == ("up", "labap")
+    assert r["wlan0_tx_bytes"] >= r["bytes_sent"] > 0 and r["eth0_tx_bytes"] == 0 and r["rate_ok"] is True
+    sf = mission.shortfalls(recs)
+    assert sf["radio_link_fault"] == [] and sf["radio_links"][0]["ssid"] == "labap" and sf["radio_links"][0]["wlan0_tx_bytes"] > 0
+
+
+def test_radio_tx_fails_when_it_cannot_bind_and_the_route_is_ethernet(net):
+    net.bind_ok, net.route = False, "eth0"
+    with pytest.raises(RuntimeError, match=r"cannot bind.*wlan0.*eth0"):
+        _run_periph(mission.expand({"phases": [RADIO_TX]}))
+
+
+def test_radio_tx_without_bind_is_allowed_when_the_route_is_wlan0(net):
+    net.bind_ok = False
+    recs, *_ = _run_periph(mission.expand({"phases": [RADIO_TX]}))
+    assert recs[0]["bound_dev"] is None and recs[0]["egress_dev"] == "wlan0" and recs[0]["rate_ok"] is True
+
+
+def test_radio_tx_with_wlan0_down_is_not_rate_ok_and_is_a_link_fault(net):
+    net.state = "down"
+    recs, *_ = _run_periph(mission.expand({"phases": [RADIO_TX]}))
+    r = recs[0]
+    assert r["rate_ok"] is False and "operstate" in r["reason"]
+    sf = mission.shortfalls(recs)
+    assert sf["radio_link_fault"] == ["mission:0:radio"] and sf["radio_rate_shortfall"] == ["mission:0:radio"]
+
+
+def test_radio_tx_whose_bytes_did_not_move_the_wlan0_counter_is_not_rate_ok(net, monkeypatch):
+    monkeypatch.setattr(net, "sysfs", lambda p: net.state if p.endswith("operstate") else "1000" if "wlan0" in p else "5000")
+    monkeypatch.setattr(mission, "_sysfs", net.sysfs)
+    recs, *_ = _run_periph(mission.expand({"phases": [RADIO_TX]}))
+    assert recs[0]["rate_ok"] is False and "tx counter" in recs[0]["reason"]
+
+
+def test_radio_idle_needs_wlan0_up_and_records_ssid(net):
+    ok, *_ = _run_periph(mission.expand({"phases": [RADIO_IDLE]}))
+    assert ok[0]["rate_ok"] is True and ok[0]["ssid"] == "labap" and ok[0]["wlan0_state"] == "up"
+    net.state = "down"
+    bad, *_ = _run_periph(mission.expand({"phases": [RADIO_IDLE]}))
+    assert bad[0]["rate_ok"] is False and "not associated" in bad[0]["reason"]
+    assert mission.shortfalls(bad)["radio_link_fault"] == ["mission:0:radio"]
+
+
+def test_radio_probes_tolerate_missing_tools(net):
+    net.ssid, net.route = None, None
+    recs, *_ = _run_periph(mission.expand({"phases": [RADIO_TX]}))
+    assert recs[0]["ssid"] is None and recs[0]["egress_dev"] is None and recs[0]["bound_dev"] == "wlan0"

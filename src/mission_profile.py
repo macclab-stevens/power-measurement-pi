@@ -21,16 +21,23 @@ R7 peripheral phases (the analytics composer prices them from a measured phase-p
   radio{duration_s, mode: idle|tx, target: "host:port", mbps}: `idle` sleeps with Wi-Fi associated; `tx` sends UDP
       datagrams of UDP_PAYLOAD (1200) bytes at `mbps` Mbit/s (paced by a fixed schedule) and records bytes_sent,
       achieved_mbps, pacing_err_pct and rate_ok (|error| <= 5 %; a miss is recorded, not fatal). The code never touches the Wi-Fi state: the operator enables it for radio cells (README 4.8 wants
-      it off otherwise), and run.py refuses a radio phase without --allow-wifi.
+      it off otherwise), and run.py refuses a radio phase without --allow-wifi. Ruling 35: the traffic must leave over wlan0. The
+      tx socket is bound to wlan0 (SO_BINDTODEVICE; if that fails the phase fails unless the route to the target already leaves
+      over wlan0), and the record carries wlan0_state, ssid, egress_dev, bound_dev and the wlan0 / eth0 tx_bytes deltas; rate_ok
+      also needs wlan0 up and a wlan0 delta >= bytes_sent (an idle phase needs wlan0 up). shortfalls() lists the faults.
 
 No torch import at module level: host/ tests and the matrix validate profiles with this file.
 """
 from __future__ import annotations
 
 import copy
+import functools
 import gc
 import json
 import math
+import re
+import socket
+import subprocess
 import time
 
 KINDS = ("idle", "load", "infer", "repeat", "camera", "radio")
@@ -145,18 +152,55 @@ def expand(profile: dict) -> list[dict]:
     return items
 
 
-def _default_camera():
-    """src/cam.py Camera at 640x480; picamera2 is imported lazily (the NUC and non-camera runs do not have it)."""
+def _default_camera(fps=None):
+    """src/cam.py Camera at 640x480 (video configuration at `fps` when given: Ruling 38); picamera2 is imported lazily (the NUC and non-camera runs do not have it)."""
     try:
         from cam import Camera
     except ImportError as e:
         raise RuntimeError(f"camera phase: Picamera2 cannot be imported ({e})") from e
-    return Camera(size=(640, 480))
+    return Camera(size=(640, 480), fps=fps)
 
 
 def _default_socket():
-    import socket
     return socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+
+# ---- radio link probes (Ruling 35). Each is a module-level seam the tests monkeypatch; every one tolerates the tool or file missing.
+RADIO_DEV, OTHER_DEV = "wlan0", "eth0"
+
+
+def _sysfs(path: str):
+    """Stripped text of a sysfs file, or None."""
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def _cmd(argv: list):
+    """stdout of a short helper command, or None when it is missing, fails or hangs."""
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def _tx_bytes(dev: str):
+    v = _sysfs(f"/sys/class/net/{dev}/statistics/tx_bytes")
+    return int(v) if v is not None and v.isdigit() else None
+
+
+def _ssid():
+    m = re.search(r"SSID:\s*(.+)", _cmd(["iw", "dev", RADIO_DEV, "link"]) or "")
+    return m.group(1).strip() if m else None
+
+
+def _egress_dev(host: str):
+    """The device `ip route get <host>` sends to, or None (tool missing, unroutable)."""
+    m = re.search(r"\bdev\s+(\S+)", _cmd(["ip", "route", "get", host]) or "")
+    return m.group(1) if m else None
 
 
 def _camera_phase(factory, it, rec, check_thermal, sleep, clock, t0) -> None:
@@ -169,10 +213,11 @@ def _camera_phase(factory, it, rec, check_thermal, sleep, clock, t0) -> None:
         try:
             cam = factory()
             rec["open_s"] = round(clock() - t0, 4)
-            cam.start()
+            meta = cam.start() or {}
         except Exception as e:  # noqa: BLE001 - any open failure names the phase
             raise RuntimeError(f"{label}: cannot open the camera ({e})") from e
         rec["warm_s"] = round(clock() - t0, 4)
+        rec.update({k: meta.get(k) for k in ("frame_duration_ms", "exposure_ms", "analogue_gain") if k in meta})
         if rec["warm_s"] > dur:
             raise RuntimeError(f"{label}: camera warm-up took {rec['warm_s']:.2f} s, longer than the phase "
                                f"(duration_s {it['duration_s']:g}): raise duration_s")
@@ -204,9 +249,22 @@ def _radio_phase(sock_factory, it, rec, check_thermal, sleep, clock) -> None:
     t0, end, mode = clock(), clock() + float(it["duration_s"]), it["mode"]
     sock, last_check = None, t0
     sent = n = 0
+    state = _sysfs(f"/sys/class/net/{RADIO_DEV}/operstate")      # the link state before the window's traffic
+    ssid, egress, bound = _ssid(), None, None
+    tx0 = {d: _tx_bytes(d) for d in (RADIO_DEV, OTHER_DEV)}
     if mode == "tx":
         host, port = _split_target(it["target"], it["label"])
+        egress = _egress_dev(host)
         sock = sock_factory()
+        try:       # Ruling 35: the traffic must leave over the radio, not the lab Ethernet
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, RADIO_DEV.encode())
+            bound = RADIO_DEV
+        except (OSError, AttributeError) as e:
+            if egress != RADIO_DEV:
+                sock.close()
+                raise RuntimeError(f"{it['label']}: cannot bind the UDP socket to {RADIO_DEV} ({e}) and the route to "
+                                   f"{host} leaves over {egress or 'an unknown device'}: the sink must be reachable only "
+                                   f"through the access point") from e
         gap, data = UDP_PAYLOAD * 8.0 / (float(it["mbps"]) * 1e6), bytes(UDP_PAYLOAD)
         try:
             while (t := clock()) < end:
@@ -229,17 +287,36 @@ def _radio_phase(sock_factory, it, rec, check_thermal, sleep, clock) -> None:
             sleep(min(CHUNK_S, left))
             check_thermal()
     wall = max(clock() - t0, 1e-9)
+    tx1 = {d: _tx_bytes(d) for d in (RADIO_DEV, OTHER_DEV)}
+    delta = {d: (None if tx0[d] is None or tx1[d] is None else tx1[d] - tx0[d]) for d in tx0}
     rec.update(mode=mode, target=it.get("target"), mbps=it.get("mbps"), bytes_sent=sent, datagrams=n,
-               achieved_mbps=round(sent * 8 / wall / 1e6, 4))
+               achieved_mbps=round(sent * 8 / wall / 1e6, 4), wlan0_state=state, ssid=ssid, egress_dev=egress, bound_dev=bound,
+               wlan0_tx_bytes=delta[RADIO_DEV], eth0_tx_bytes=delta[OTHER_DEV])
+    up = state == "up"
     if mode == "tx":
         err = (sent * 8 / wall / 1e6 - float(it["mbps"])) / float(it["mbps"]) * 100.0
-        rec.update(pacing_err_pct=round(err, 2), rate_ok=abs(err) <= RATE_TOL_PCT)
+        on_air = delta[RADIO_DEV] is not None and delta[RADIO_DEV] >= sent       # the counter proves the bytes left over wlan0
+        rec.update(pacing_err_pct=round(err, 2), rate_ok=abs(err) <= RATE_TOL_PCT and up and on_air)
+        if not up:
+            rec["reason"] = f"{RADIO_DEV} operstate is {state!r}, not up"
+        elif not on_air:
+            rec["reason"] = f"{RADIO_DEV} tx counter moved {delta[RADIO_DEV]} bytes for {sent} sent (egress {egress})"
+    else:
+        rec["rate_ok"] = up
+        if not up:
+            rec["reason"] = f"{RADIO_DEV} operstate is {state!r}, not up (Wi-Fi is not associated)"
 
 
 def shortfalls(records: list[dict]) -> dict:
     """run_meta lists: labels of tx phases off their rate (radio_rate_shortfall) and camera phases off their fps."""
+    radio = [r for r in records if r.get("kind") == "radio"]
+    keys = ("label", "wlan0_state", "ssid", "egress_dev", "bound_dev", "wlan0_tx_bytes", "eth0_tx_bytes")
     return {"radio_rate_shortfall": [r["label"] for r in records if r.get("rate_ok") is False],
-            "camera_fps_shortfall": [r["label"] for r in records if r.get("fps_ok") is False]}
+            "camera_fps_shortfall": [r["label"] for r in records if r.get("fps_ok") is False],
+            # Ruling 35: a radio phase whose wlan0 was not up, or whose egress device is known and is not wlan0 (QC flags these)
+            "radio_link_fault": [r["label"] for r in radio if r.get("wlan0_state") != "up"
+                                 or (r.get("egress_dev") not in (None, RADIO_DEV) and r.get("bound_dev") != RADIO_DEV)],
+            "radio_links": [{k: r.get(k) for k in keys} for r in radio]}
 
 
 def run_mission(items, args, sampler, task_factory, held, check_thermal, phase, logger, prof=None,
@@ -276,7 +353,7 @@ def run_mission(items, args, sampler, task_factory, held, check_thermal, phase, 
                 sleep(min(CHUNK_S, left))
                 check_thermal()
         elif kind == "camera":
-            _camera_phase(camera_factory or _default_camera, it, rec, check_thermal, sleep, clock, t0)
+            _camera_phase(camera_factory or functools.partial(_default_camera, float(it["fps"])), it, rec, check_thermal, sleep, clock, t0)
         elif kind == "radio":
             _radio_phase(socket_factory or _default_socket, it, rec, check_thermal, sleep, clock)
         elif kind == "load":
