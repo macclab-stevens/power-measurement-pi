@@ -461,6 +461,38 @@ per-variant LOMO table to `analytics/reports/r7/opsum_variants.csv`.
 **Tests:** each new feature or weighting is unit-tested on synthetic data, and the LOMO fold isolation tests stay
 green.
 
+### Task 8d: declared calibration variants for M6OpSum (second round)
+
+**Goal.** Test whether M6OpSum's level bias can be removed honestly. The bias was diagnosed in Task 8c: in-sample, −1.6 %
+on classification models and −12.7 % on YOLO, and −12.7 % LOMO.
+
+**Files.** `analytics/opsum_lomo.py`, `analytics/mode_a_models.py` (M6OpSum only), their tests,
+`analytics/reports/r7/opsum_diagnosis.md` (a new section 6) and `analytics/reports/r7/opsum_variants.csv` (append the
+rows).
+
+**Variants.** They were declared in the ledger (Ruling 32, amended) before any was run, all on the same 96 LOMO rows:
+- **V7a:** V6, with the Phase 1 map from timing to table applied to the prediction, t_table = scale × t + offset_ms. The
+  constants come from `analytics/reports/r7/timing_calibration.json` and are fixed, not refitted.
+- **V7b:** V6 × s_fold, where s_fold is the median over the fold's training profiles of (profile unprofiled latency ÷
+  V6's in-sample prediction of that profile).
+- **V7c:** V7a and V7b combined. s_fold is computed against the table-mapped latencies.
+- **V7d:** V6 × s_fold,task, with s computed separately over the fold's training detection (YOLO) profiles and its
+  classification profiles. The task is known from the request.
+
+**Requirements.**
+- No held-out data enters any s.
+- Pick by LOMO MdAPE, with MaxAPE as the tie-break (within 0.1 point). Compare against V6 and against M4Physics on the
+  same rows.
+- If a V7 variant beats V6, set PICK to it and make it the opsum-lomo default.
+- State whether the exit (median ≤ 7.9 %, worst ≤ 20 %) is met.
+- M6OpSum stays out of AUTO either way.
+
+**Tests:**
+- each scale computed from training rows only (fold isolation with a spy);
+- V7a applies the file's constants;
+- V7d uses the task split;
+- the PICK guard still holds.
+
 ### Task 9: image tasks: ViT/MaxViT input size, torchvision int8, fp16 classifiers (Phase 3 Pi side)
 
 **Files.** Modify `src/tasks.py` (ImageTask.load, around lines 160–200), `src/run.py` (guard at about line 414) and
