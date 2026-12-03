@@ -59,10 +59,16 @@ past the 80 C firmware soft limit (get_throttled 0xe0008) and to the 85 C abort 
 --frames-by-mode: n = max(2, min(floor(30 s / t), max(5, ceil(12 s / t)))) for t = prefill_s or decode_s, i.e. the M9 12 s floor with at
 least 5 frames, capped at LM_HOT_MODE_S = 30 s, never under 2 frames. Warm-up and the serve block are unchanged. For these 15 units the r7lmh
 cells are the measurement of record; r7lm cells of the same units are exploratory whether they passed or not (the class was chosen before
-seeing their outcome). Other quantizations and clocks (int8-dynamic at 2400 stayed <= 72 C, fp32 at 2000 peaked at 63 C) keep r7lm sizing. est_s counts serve requests as prefill + decode and the oracle's uncropped generation (M11). Rig time assumes TASK_OVERHEAD_S = 150 s per cell (pinning, fan wait,
+seeing their outcome). Other quantizations and clocks (int8-dynamic at 2400 stayed <= 72 C, fp32 at 2000 peaked at 63 C) keep r7lm sizing. Serve-less hot cells (Ruling 48; group r7lm-hot-noserve, ids r7lmhn_*, family r7lm, --units stem:seq,... required, fp32 at 2400 MHz, 2 repeats
+each): r7lmh_qwen2.5-0.5b_fp32_s512_2400_r00 failed acceptance twice in its Ruling 42 serve block (one arm clock reading at 2366 MHz; throttle bits
+0xf0008) after clean prefill and decode windows, and acceptance checks every context row. The serve block adds thermal risk to the hottest units and
+no data, so these cells run --serve 0 (no serve gap, lm_serve 0, est_s without the serve term) with every other argument equal to the hot row. For
+the listed units the r7lmhn cells are the measurement of record. Serve-less LM cells carry no serve phase, and nothing in the analytics uses it
+(analytics/lm.py fits prefill and decode from the mode windows). est_s counts serve requests as prefill + decode and the oracle's uncropped generation (M11). Rig time assumes TASK_OVERHEAD_S = 150 s per cell (pinning, fan wait,
 baselines A/B, sync pulses, model load, cool-down; matrix_v6 budgets 90 s in-run on top of the phases).
 
 Usage: uv run python matrix_v7.py {r7q,r7lm,r7lm-probe,r7lm-hot,r7p,r7p-radio} --out ../runs/v7/<group>.jsonl [--write-profiles]
+       uv run python matrix_v7.py r7lm-hot-noserve --units qwen2.5-0.5b:512[,stem:seq...] --out ../runs/v7/<file>.jsonl
 """
 import argparse
 import json
@@ -79,6 +85,7 @@ import matrix_v6 as m6
 SEED = 20261203
 REPEATS = 2
 GROUPS = ("r7q", "r7lm", "r7lm-probe", "r7lm-hot", "r7p", "r7p-radio")
+NOSERVE_GROUP = "r7lm-hot-noserve"    # Ruling 48: CLI-only (needs --units), so it is not in GROUPS / cells()
 TASK_OVERHEAD_S = 150.0
 TIMEOUT_FLOOR_S = 900
 Cfg = m4.Cfg
@@ -213,13 +220,15 @@ def lm_hot_frames(t: float) -> int:
 
 
 def lm_row(stem: str, quant: str, seq: int, mhz: int, r: int, prefix: str = "r7lm", family: str = "r7lm",
-           hot: bool = False) -> dict:
+           hot: bool = False, serve: bool = True) -> dict:
+    if not serve and not hot:                                                                  # Ruling 48: only the hot class drops it
+        raise ValueError("serve=False is defined for hot cells only (hot=True)")
     p, d = lm_times(stem, quant, seq, mhz)
     frames = max(5, int(LM_WINDOW_S // (p + d)), math.ceil(LM_MODE_WINDOW_S / min(p, d)))     # M9: the shorter mode's window >= 12 s
     frames = max(5, min(LM_MAX_FRAMES, frames, int(LM_CELL_BUDGET_S // (p + d))))            # ... within the per-cell budget
     warmup = max(2, math.ceil(LM_WARMUP_S / (p + d)))                                          # M9: >= 10 s of warm-up
     # M11: serve requests are prefill + decode; the oracle runs a real uncropped generation (prompt prefill + --gen decode steps)
-    n_serve = max(1, min(LM_SERVE, int(LM_SERVE_BUDGET_S // (p + d))))                        # Ruling 42: sized by time, not count
+    n_serve = max(1, min(LM_SERVE, int(LM_SERVE_BUDGET_S // (p + d)))) if serve else 0        # Ruling 42: sized by time; 48: none
     est = (TASK_OVERHEAD_S + (frames + warmup) * (p + d) + (p + LM_GEN * d) + LM_LOAD_S + n_serve * (p + d + 0.2))
     window, extra, by_mode = frames * (p + d), {}, []
     if hot:                                                                                    # Ruling 43: per-mode counts
@@ -230,10 +239,37 @@ def lm_row(stem: str, quant: str, seq: int, mhz: int, r: int, prefix: str = "r7l
     a = ["--task", "lm", "--model", f"hf-config:{stem}", "--sampler", "monsoon", "--perf-counters", "on",
          "--holdout", "none", "--threads", "4", "--seq", str(seq), "--gen", str(LM_GEN), "--quant", quant,
          "--cpu-mhz", str(mhz), "--fan", "full", "--frames", str(frames), *by_mode, "--warmup", str(warmup), "--no-bench",
-         "--serve", str(n_serve), "--serve-gap-ms", "200", "--layer-hooks", "off", "--sysfs-period-s", m3.SYSFS_PERIOD_S]
+         "--serve", str(n_serve), *(["--serve-gap-ms", "200"] if serve else []), "--layer-hooks", "off", "--sysfs-period-s", m3.SYSFS_PERIOD_S]
     return {**m5._row(f"{prefix}_{stem}_{QSHORT[quant]}_s{seq}_{mhz}_r{r:02d}", family, f"lm_{stem}", mhz, r, a),
             "est_s": round(est, 1), "measured_window_s": round(window, 1), "lm_serve": n_serve, **extra,
             "timeout_s": max(TIMEOUT_FLOOR_S, math.ceil(1.5 * est))}
+
+
+def noserve_cells(units: list, seed: int = SEED) -> list[dict]:
+    """Ruling 48: r7lmhn_* rows, (stem, seq) units x REPEATS, fp32 at 2400 MHz, hot sizing, no serve block; rounds shuffled like cells()."""
+    rng = random.Random(f"{seed}:r7lm-hot-noserve")
+    rows = []
+    for r in range(REPEATS):
+        order = list(units)
+        rng.shuffle(order)
+        rows += [lm_row(s, "fp32", seq, 2400, r, "r7lmhn", "r7lm", hot=True, serve=False) for s, seq in order]
+    return rows
+
+
+def parse_noserve_units(text: str) -> list:
+    """'stem:seq[,stem:seq...]' -> [(stem, seq)]; ValueError (the CLI exits 2) on an empty list, unknown stem / seq or a duplicate."""
+    seqs = sorted({seq for _, seq in LM_CLOCKS_SEQ})
+    out = []
+    for tok in text.split(","):
+        stem, _, sq = tok.strip().partition(":")
+        if stem not in LM_STEMS:
+            raise ValueError(f"unknown LM stem {stem!r} in {tok!r}; valid: {list(LM_STEMS)}" if tok.strip() else "empty unit in --units")
+        if not sq.isdigit() or int(sq) not in seqs:
+            raise ValueError(f"unknown seq {sq!r} in {tok!r}; valid: {seqs}")
+        if (stem, int(sq)) in out:
+            raise ValueError(f"duplicate unit {tok!r}")
+        out.append((stem, int(sq)))
+    return out
 
 
 def _lm_units() -> list:
@@ -362,15 +398,23 @@ def _mission_file(row: dict) -> str:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("group", choices=GROUPS)
+    ap.add_argument("group", choices=GROUPS + (NOSERVE_GROUP,))
+    ap.add_argument("--units", help=f"{NOSERVE_GROUP} only (required there): stem:seq[,stem:seq...], fp32 at 2400 MHz, e.g. qwen2.5-0.5b:512")
     ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, default=SEED)
     ap.add_argument("--write-profiles", action="store_true", help="r7p: write the mission profiles to host/missions/ first")
     a = ap.parse_args(argv)
+    if (a.group == NOSERVE_GROUP) != (a.units is not None):
+        ap.error(f"--units is required by {NOSERVE_GROUP} and used by no other group (the unit list is an operational choice, no default)")
+    if a.group == NOSERVE_GROUP:
+        try:
+            noserve = parse_noserve_units(a.units)
+        except ValueError as e:
+            ap.error(str(e))
     if a.write_profiles:
         for n, p in profiles(with_radio=a.group == "r7p-radio").items():
             m5.profile_path(n).write_text(json.dumps(p, indent=1) + "\n")
-    rows = cells(a.group, a.seed)
+    rows = noserve_cells(noserve, a.seed) if a.group == NOSERVE_GROUP else cells(a.group, a.seed)
     missing = sorted({_mission_file(r) for r in rows if "--mission" in r["args"]} - {None})
     missing = [m for m in missing if not (m5.HERE.parent / m).exists()]
     if missing:

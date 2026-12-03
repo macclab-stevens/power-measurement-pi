@@ -271,3 +271,66 @@ def test_hot_cli_writes_the_group(tmp_path, capsys):
     out = tmp_path / "hot.jsonl"
     assert m7.main(["r7lm-hot", "--out", str(out)]) == 0
     assert len(out.read_text().splitlines()) == 30 and "30 cells" in capsys.readouterr().out
+
+
+# ---- Task 14e / Ruling 48: serve-less hot LM cells, group r7lm-hot-noserve ----------------------------------------------
+def test_manifests_are_unchanged_by_task_14e():
+    """sha256 of every pre-14e group (serve=True is the default and must stay byte-identical)."""
+    import hashlib
+    for g, n, h in (("r7lm", 104, "ee383968839331ba"), ("r7lm-probe", 2, "fd702002acec65a0"),
+                    ("r7lm-hot", 30, "824fbe61775ef158"), ("r7q", 100, "4d53cbea7cbfebae")):
+        rows = m7.cells(g)
+        assert len(rows) == n and hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()[:16] == h
+
+
+def test_serve_false_row_drops_the_serve_block_only():
+    hot = m7.lm_row("qwen2.5-0.5b", "fp32", 512, 2400, 0, "r7lmhn", "r7lm", hot=True)
+    ns = m7.lm_row("qwen2.5-0.5b", "fp32", 512, 2400, 0, "r7lmhn", "r7lm", hot=True, serve=False)
+    a = ns["args"]
+    assert _arg(a, "--serve") == "0" and "--serve-gap-ms" not in a and ns["lm_serve"] == 0
+    p, d = m7.lm_times("qwen2.5-0.5b", "fp32", 512, 2400)
+    n_serve = hot["lm_serve"]
+    assert n_serve > 0 and ns["est_s"] == pytest.approx(hot["est_s"] - n_serve * (p + d + 0.2), abs=0.1)
+    assert ns["timeout_s"] == max(m7.TIMEOUT_FLOOR_S, int(-(-1.5 * ns["est_s"] // 1)))
+    for f in ("--frames", "--frames-by-mode", "--warmup"):
+        assert _arg(a, f) == _arg(hot["args"], f)
+    assert ns["lm_frames_by_mode"] == hot["lm_frames_by_mode"] and ns["measured_window_s"] == hot["measured_window_s"]
+    assert ns["cell_id"] == "r7lmhn_qwen2.5-0.5b_fp32_s512_2400_r00"
+
+
+def test_serve_false_requires_hot():
+    with pytest.raises(ValueError):
+        m7.lm_row("qwen2.5-0.5b", "fp32", 512, 2400, 0, serve=False)
+
+
+def test_noserve_group_cells(tmp_path, capsys):
+    out = tmp_path / "ns.jsonl"
+    assert m7.main(["r7lm-hot-noserve", "--units", "qwen2.5-0.5b:512", "--out", str(out)]) == 0
+    rows = [json.loads(l) for l in out.read_text().splitlines()]
+    assert sorted(r["cell_id"] for r in rows) == ["r7lmhn_qwen2.5-0.5b_fp32_s512_2400_r00", "r7lmhn_qwen2.5-0.5b_fp32_s512_2400_r01"]
+    assert all(r["family"] == "r7lm" and r["lm_serve"] == 0 and _arg(r["args"], "--serve") == "0" for r in rows)
+    assert "2 cells" in capsys.readouterr().out
+
+
+def test_noserve_group_multiple_units_and_rows_equal_cells_api():
+    rows = m7.noserve_cells([("qwen2.5-0.5b", 512), ("tinyllama-1.1b", 512)])
+    assert len(rows) == 4 and [r["round"] for r in rows] == [0, 0, 1, 1]
+
+
+@pytest.mark.parametrize("units", ["nope:512", "qwen2.5-0.5b:64", "", "qwen2.5-0.5b:512,qwen2.5-0.5b:512", "qwen2.5-0.5b", "qwen2.5-0.5b:x"])
+def test_noserve_bad_units_exit_2(tmp_path, units, capsys):
+    with pytest.raises(SystemExit) as e:
+        m7.main(["r7lm-hot-noserve", "--units", units, "--out", str(tmp_path / "x.jsonl")])
+    assert e.value.code == 2 and not (tmp_path / "x.jsonl").exists()
+
+
+def test_noserve_missing_units_exit_2(tmp_path):
+    with pytest.raises(SystemExit) as e:
+        m7.main(["r7lm-hot-noserve", "--out", str(tmp_path / "x.jsonl")])
+    assert e.value.code == 2 and not (tmp_path / "x.jsonl").exists()
+
+
+def test_units_flag_only_for_noserve_group(tmp_path):
+    with pytest.raises(SystemExit) as e:
+        m7.main(["r7lm", "--units", "qwen2.5-0.5b:512", "--out", str(tmp_path / "x.jsonl")])
+    assert e.value.code == 2

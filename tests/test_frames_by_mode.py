@@ -122,3 +122,13 @@ def test_every_r7lm_hot_cell_parses_with_run_parse_args():
     for r in rows:
         a = run.parse_args(r["args"])
         assert a.frames_by_mode == r["lm_frames_by_mode"] and a.frames == max(a.frames_by_mode.values())
+
+
+def test_every_r7lm_hot_noserve_cell_parses_with_run_parse_args():
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "host"))
+    import matrix_v7
+    rows = matrix_v7.noserve_cells([("qwen2.5-0.5b", 512), ("tinyllama-1.1b", 512)])
+    assert len(rows) == 4
+    for r in rows:
+        a = run.parse_args(r["args"])
+        assert a.serve == 0 and a.frames_by_mode == r["lm_frames_by_mode"] and r["lm_serve"] == 0
