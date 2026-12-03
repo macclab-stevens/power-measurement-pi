@@ -112,8 +112,10 @@ def test_radio_group_is_contiguous_and_separate():
     assert [r["round"] for r in rows] == [0] * 4 + [1] * 4
 
 
-def test_manifest_needs_written_profiles(tmp_path, capsys):
-    assert m7.main(["r7p-radio", "--out", str(tmp_path / "x.jsonl")]) == 2      # radio profiles are not committed
+def test_manifest_needs_written_profiles(tmp_path, capsys, monkeypatch):
+    with monkeypatch.context() as mp:      # a checkout without the radio profiles (they embed the operator's sink target)
+        mp.setattr(m7.m5, "HERE", tmp_path / "host")
+        assert m7.main(["r7p-radio", "--out", str(tmp_path / "x.jsonl")]) == 2
     assert "--write-profiles" in capsys.readouterr().out and not (tmp_path / "x.jsonl").exists()
     assert m7.main(["r7p", "--out", str(tmp_path / "y.jsonl")]) == 0
 
