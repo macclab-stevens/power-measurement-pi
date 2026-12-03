@@ -104,3 +104,119 @@ def test_cli_scored_prints_four_flags(tmp_path, capsys):
 def test_fp16_flag_text():
     assert mission.FP16_FLAG.startswith("fp16 speed on the Pi 5 CPU is model-dependent")
     assert "200x slower" in mission.FP16_FLAG and mission.FP16_FLAG.endswith("(calibrated tier)")
+
+
+# ---- fix round 1 ---------------------------------------------------------------------------------------------------------------
+LMCTX = Context(timings=CTX.timings, train_models=CTX.train_models, macs_lo=1e8, macs_hi=1e11, lm_has_data=True,
+                lm_timings={("smollm2-135m", 128, "fp32"): _rec()})
+
+
+def test_llm_ruling_33():
+    timed = Request("smollm2-135m", llm=True, seq=128)
+    t = tiers.tier_of(timed, CTX)                                     # no LM data: refuse first, even when timed
+    assert t.tier == "refuse" and "llm-without-lm-data" in t.reason
+    assert tiers.tier_of(timed, LMCTX).tier == "calibrated"
+    t = tiers.tier_of(Request("smollm2-135m", llm=True, seq=256), LMCTX)
+    assert t.tier == "refuse" and t.reason == "blind LLM not confirmed (LLM holdout pending)"
+    t = tiers.tier_of(Request("resnet50", llm=True, macs=4e9, seq=128), LMCTX)   # never reaches the vision checks
+    assert t.tier == "refuse" and "LLM holdout" in t.reason
+    assert tiers.tier_of(Request("smollm2-135m", llm=True, seq=128, threads=2), LMCTX).tier == "refuse"
+
+
+@pytest.mark.parametrize("col,val", [("ape", float("nan")), ("covered", float("nan")), ("half_width_rel", float("nan"))])
+def test_nan_fails_gate_with_reason(col, val):
+    fr = frames()
+    key = "energy" if col == "ape" else "missions" if col == "half_width_rel" else "peaks"
+    if col == "covered":
+        fr["missions"] = fr["missions"].astype({"covered": float})
+        fr["missions"].loc[0, "covered"] = val                                  # core group's mission row
+        r = tiers.split_flags(fr)["BATTERY_READY_CORE"]
+    else:
+        fr[key] = fr[key].astype({col: float})
+        fr[key].loc[fr[key].index[0] if key != "energy" else 3, col] = val       # core blind row for energy
+        r = tiers.split_flags(fr)["BATTERY_READY_CORE"]
+    assert not r["ready"] and any("NaN" in g["value"] for g in r["gates"] if not g["passed"])
+
+
+def test_nan_peak_covered_and_calibrated_ape():
+    fr = frames()
+    fr["peaks"] = fr["peaks"].astype({"covered": float})
+    fr["peaks"].loc[0, "covered"] = float("nan")
+    assert not tiers.split_flags(fr)["BATTERY_READY_CORE"]["ready"]
+    fr = frames()
+    fr["energy"].loc[0, "ape"] = float("nan")
+    assert not tiers.split_flags(fr)["BATTERY_READY_CALIBRATED"]["ready"]
+
+
+def test_calibrated_uses_tier_column_or_pools():
+    fr = frames()
+    r = tiers.split_flags(fr)["BATTERY_READY_CALIBRATED"]
+    assert r["note"] == "pooled across tiers"
+    fr["missions"]["tier"] = ["blind"] * 20 + ["calibrated"] * 40
+    fr["peaks"]["tier"] = ["blind"] * 20 + ["calibrated"] * 40
+    fr["missions"].loc[:19, "covered"] = False                                  # bad rows are all blind
+    r = tiers.split_flags(fr)["BATTERY_READY_CALIBRATED"]
+    assert r["ready"] and r["note"] == ""
+    fr["missions"].loc[20:, "covered"] = False                                  # now the calibrated rows are bad
+    assert not tiers.split_flags(fr)["BATTERY_READY_CALIBRATED"]["ready"]
+
+
+def test_tier_aliases_in_energy_frame():
+    fr = frames()
+    fr["energy"]["tier"] = fr["energy"]["tier"].replace({"blind": "blind-supported"})
+    assert tiers.split_flags(fr)["BATTERY_READY_CORE"]["ready"]
+    fr["energy"].loc[3, "ape"] = 0.3
+    assert not tiers.split_flags(fr)["BATTERY_READY_CORE"]["ready"]
+
+
+def _band_frames(covered_n, n=10, hw=0.08, hws=None, group="core"):
+    ms = pd.DataFrame({"group": group, "covered": [i < covered_n for i in range(n)],
+                       "half_width_rel": hws if hws is not None else [hw] * n})
+    pk = pd.DataFrame({"group": group, "covered": [i < covered_n for i in range(n)]})
+    en = pd.DataFrame({"group": [group] * 2, "tier": ["calibrated", "blind"], "ape": [0.01, 0.01]})
+    return {"energy": en, "missions": ms, "peaks": pk}
+
+
+def test_boundaries_exact():
+    r = lambda fr, f="BATTERY_READY_CORE": tiers.split_flags(fr)[f]       # noqa: E731
+    assert [g["passed"] for g in r(_band_frames(8))["gates"]][1] is True          # 80 % band coverage
+    assert [g["passed"] for g in r(_band_frames(7, n=10))["gates"]][1] is False
+    assert [g["passed"] for g in r(_band_frames(9))["gates"]][2] is True          # 90 % peak coverage
+    assert [g["passed"] for g in r(_band_frames(89, n=100))["gates"]][2] is False
+    assert [g["passed"] for g in r(_band_frames(10, hw=0.25 / 3))["gates"]][1] is True   # half-width exactly M/3
+    assert [g["passed"] for g in r(_band_frames(10, hw=0.0834))["gates"]][1] is False
+
+
+def test_median_not_mean_half_width():
+    fr = _band_frames(10, hws=[0.01] * 8 + [0.9, 0.9])                  # mean 0.188 > M/3, median 0.01
+    assert tiers.split_flags(fr)["BATTERY_READY_CORE"]["gates"][1]["passed"]
+
+
+def test_group_filtering_differs():
+    fr = _band_frames(10)
+    fr["missions"] = pd.concat([fr["missions"], pd.DataFrame({"group": "vit", "covered": [False] * 5, "half_width_rel": 0.5})])
+    fr["peaks"] = pd.concat([fr["peaks"], pd.DataFrame({"group": "vit", "covered": [False] * 5})])
+    fr["energy"] = pd.concat([fr["energy"], pd.DataFrame({"group": ["vit"], "tier": ["blind"], "ape": [0.01]})])
+    r = tiers.split_flags(fr)
+    assert r["BATTERY_READY_CORE"]["ready"] and not r["BATTERY_READY_VIT"]["ready"]
+
+
+def test_calibrated_band_and_peak_gates():
+    r = tiers.split_flags(_band_frames(10))["BATTERY_READY_CALIBRATED"]
+    assert r["ready"] and [g["gate"] for g in r["gates"]] == ["G-cal", "G-band", "G-peak"]
+    assert not tiers.split_flags(_band_frames(7))["BATTERY_READY_CALIBRATED"]["gates"][1]["passed"]
+    assert not tiers.split_flags(_band_frames(8))["BATTERY_READY_CALIBRATED"]["gates"][2]["passed"]
+
+
+def test_more_tier_rules():
+    assert blind(macs=1e7).tier == "wide"                                        # below the training range
+    big = 1e9
+    assert blind(op_graph=graph(conv_kxk=0.99 * big, other=0.01 * big)).tier == "blind-supported"   # exactly 99 %
+    assert blind(op_graph=graph(conv_kxk=0.989 * big, other=0.011 * big)).tier == "wide"
+    t = tiers.tier_of(Request("resnet18", batch=4), CTX)                         # batch refused even with a timing record
+    assert t.tier == "refuse" and "batch" in t.reason
+
+
+def test_fp16_flag_full_text():
+    assert mission.FP16_FLAG == ("fp16 speed on the Pi 5 CPU is model-dependent (resnet18 ran 1.6x faster, vit_b_16 about 200x "
+                                 "slower than fp32): time it (calibrated tier)")

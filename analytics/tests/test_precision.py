@@ -14,7 +14,9 @@ import tables
 import test_lockbox4 as t4
 from test_mode_a_models import make_frame
 
-FP16_FLAG = mission.FP16_FLAG
+FP16_FLAG = ("fp16 speed on the Pi 5 CPU is model-dependent (resnet18 ran 1.6x faster, vit_b_16 about 200x slower than fp32): "
+             "time it (calibrated tier)")
+assert FP16_FLAG == mission.FP16_FLAG      # the literal text is pinned here
 
 
 # ------------------------------------------------------------------ weight bytes

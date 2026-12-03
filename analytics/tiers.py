@@ -12,12 +12,16 @@ A request (model, imgsz, precision, threads, batch) lands in one of four tiers, 
   wide              everything else (a quote with a wide band).
 
 Gates in the margin M (default 0.25) come from score frames passed in (lockbox 6, not yet measured):
-  energy   columns group, tier ("calibrated" | "blind"), ape (relative absolute energy error, 0.1 = 10 %)
-  missions columns group, covered (bool: measured inside the 90 % band), half_width_rel (half-width / predicted energy)
-  peaks    columns group, covered (bool: measured peak inside the peak envelope)
+  energy   columns group, tier ("calibrated" | "blind-supported"; "blind" is an alias), ape (relative absolute energy error)
+  missions columns group, covered (bool: measured inside the 90 % band), half_width_rel (half-width / predicted energy),
+           optional tier (calibrated | blind-supported | blind)
+  peaks    columns group, covered (bool: measured peak inside the peak envelope), optional tier
+A NaN (or missing column) in a required column fails that gate with a reason. With a `tier` column in both the missions and peaks
+frames the CALIBRATED flag's G-band / G-peak use calibrated rows only; without it they pool all rows ("pooled across tiers").
 `group` is core / vit / llm. G-cal: worst calibrated ape <= M/2; G-blind: worst blind ape <= M; G-band: mission coverage >= 80 % and
 median half-width <= M/3; G-peak: peak coverage >= 90 %. BATTERY_READY_CALIBRATED needs G-cal, G-band, G-peak over all groups;
-_CORE / _VIT / _LLM need G-blind, G-band, G-peak over that group's rows (a group with no rows is not ready).
+_CORE / _VIT / _LLM need G-blind, G-band, G-peak over that group's rows (a group with no rows is not ready). The 99 % criterion uses the op graph's flops column
+(flops = 2 x MACs, so the share equals the static-MAC share).
 """
 from __future__ import annotations
 
@@ -34,6 +38,8 @@ MACS_TRAIN_FLOPS_FRACTION = 0.99
 MARGIN = 0.25
 COVERAGE_BAND, COVERAGE_PEAK = 0.80, 0.90
 GROUPS = ("core", "vit", "llm")
+LLM_BLIND_REFUSE = "blind LLM not confirmed (LLM holdout pending)"
+POOLED = "pooled across tiers"
 NOT_SCORED = "not scored yet (lockbox 6 not measured)"
 SCORE_FILES = {"energy": "lockbox6_energy.csv", "missions": "lockbox6_missions.csv", "peaks": "lockbox6_peaks.csv"}
 OUT = Path(__file__).resolve().parent / "reports" / "r7"
@@ -49,6 +55,7 @@ class Request:
     macs: float = float("nan")
     novel: bool = False             # the novelty flag of the power/latency model
     llm: bool = False
+    seq: int = 0                    # LLM sequence length (the LM timing key is (model, seq, quant))
     op_graph: pd.DataFrame | None = None     # NUC op graph (opdata.load_op_graph): op_class, flops
     unseen_classes: tuple = ()      # M6OpSum.unseen_classes(op graph), when known
 
@@ -62,6 +69,7 @@ class Context:
     macs_hi: float = float("inf")
     trained_classes: frozenset = frozenset()  # op classes in the Pi profile training set
     lm_has_data: bool = False
+    lm_timings: dict = dataclasses.field(default_factory=dict)  # (model, seq, quant) -> valid LM timing record
 
 
 @dataclasses.dataclass(frozen=True)
@@ -78,8 +86,19 @@ def trained_flops_fraction(graph: pd.DataFrame, trained) -> float:
 
 
 def tier_of(req: Request, ctx: Context) -> Tier:
-    if req.llm and not ctx.lm_has_data:
-        return Tier(REFUSE, f"refuse rule llm-without-lm-data: {mission.NO_LM_DATA}")
+    if req.llm:
+        # Ruling 33: no LM data -> refuse first (even a timed LLM: the calibrated quote needs a predicted power). With LM data an
+        # LLM is keyed by (model, seq, quant) and never reaches the vision family / MACs checks; blind LLM stays refused until
+        # the LLM holdout (Phase 4) is confirmed.
+        if not ctx.lm_has_data:
+            return Tier(REFUSE, f"refuse rule llm-without-lm-data: {mission.NO_LM_DATA}")
+        if req.threads != 4:
+            return Tier(REFUSE, f"refuse rule threads: {req.threads} threads (trained at 4 only)")
+        if req.batch != 1:
+            return Tier(REFUSE, f"refuse rule batch: batch {req.batch} (trained at 1 only)")
+        if (req.model, int(req.seq), req.quant) in ctx.lm_timings:
+            return Tier(CALIBRATED, "valid LM timing record")
+        return Tier(REFUSE, LLM_BLIND_REFUSE)
     if req.threads != 4:
         return Tier(REFUSE, f"refuse rule threads: {req.threads} threads (trained at 4 only)")
     if req.batch != 1:
@@ -108,26 +127,44 @@ def tier_of(req: Request, ctx: Context) -> Tier:
 
 # ------------------------------------------------------------------ gates
 
+TIER_ALIASES = {"blind": BLIND, BLIND: BLIND, CALIBRATED: CALIBRATED}
+
+
 def _rows(df, group=None, tier=None):
+    """Rows of `df` in `group` and, when asked and the frame has a tier column, of `tier` (aliases normalized)."""
     if df is None or not len(df):
         return df
     if group is not None:
         df = df[df["group"] == group]
-    if tier is not None:
-        df = df[df["tier"] == tier]
+    if tier is not None and "tier" in df.columns:
+        df = df[df["tier"].map(lambda t: TIER_ALIASES.get(t, t)) == tier]
     return df
+
+
+def _empty(name):
+    return {"gate": name, "passed": False, "value": "no rows"}
+
+
+def _nan(df, cols, name):
+    """A failing gate row naming the NaN columns, or None when every required value is present (a NaN is never a pass)."""
+    bad = [c for c in cols if c not in df.columns or df[c].isna().any()]
+    return None if not bad else {"gate": name, "passed": False, "value": f"NaN or missing in {', '.join(bad)}"}
 
 
 def _worst(df, limit: float, name: str) -> dict:
     if df is None or not len(df):
-        return {"gate": name, "passed": False, "value": "no rows"}
+        return _empty(name)
+    if (r := _nan(df, ["ape"], name)):
+        return r
     w = float(df["ape"].max())
     return {"gate": name, "passed": w <= limit, "value": f"worst {100 * w:.1f} % vs <= {100 * limit:.2f} %"}
 
 
 def _band(df, m: float, name: str = "G-band") -> dict:
     if df is None or not len(df):
-        return {"gate": name, "passed": False, "value": "no rows"}
+        return _empty(name)
+    if (r := _nan(df, ["covered", "half_width_rel"], name)):
+        return r
     cov, hw = float(df["covered"].astype(bool).mean()), float(df["half_width_rel"].median())
     return {"gate": name, "passed": cov >= COVERAGE_BAND and hw <= m / 3,
             "value": f"coverage {100 * cov:.0f} % (>= 80 %), median half-width {100 * hw:.1f} % (<= {100 * m / 3:.1f} %)"}
@@ -135,18 +172,25 @@ def _band(df, m: float, name: str = "G-band") -> dict:
 
 def _peak(df, name: str = "G-peak") -> dict:
     if df is None or not len(df):
-        return {"gate": name, "passed": False, "value": "no rows"}
+        return _empty(name)
+    if (r := _nan(df, ["covered"], name)):
+        return r
     cov = float(df["covered"].astype(bool).mean())
     return {"gate": name, "passed": cov >= COVERAGE_PEAK, "value": f"coverage {100 * cov:.0f} % (>= 90 %)"}
 
 
 def split_flags(frames: dict, m: float = MARGIN) -> dict:
-    """{flag: {"ready": bool, "gates": [{gate, passed, value}]}} for BATTERY_READY_CALIBRATED / _CORE / _VIT / _LLM."""
+    """{flag: {"ready": bool, "gates": [{gate, passed, value}], "note": str}} for BATTERY_READY_CALIBRATED / _CORE / _VIT / _LLM.
+    The missions and peaks frames may carry a `tier` column: then the CALIBRATED flag's G-band / G-peak use only calibrated rows;
+    without it they pool every row and the note says "pooled across tiers"."""
     en, ms, pk = (frames.get(k) for k in ("energy", "missions", "peaks"))
-    out = {"BATTERY_READY_CALIBRATED": [_worst(_rows(en, tier="calibrated"), m / 2, "G-cal"), _band(ms, m), _peak(pk)]}
+    tiered = all(f is not None and "tier" in f.columns for f in (ms, pk))
+    cal_ms, cal_pk = (_rows(ms, tier=CALIBRATED), _rows(pk, tier=CALIBRATED)) if tiered else (ms, pk)
+    out = {"BATTERY_READY_CALIBRATED": ([_worst(_rows(en, tier=CALIBRATED), m / 2, "G-cal"), _band(cal_ms, m), _peak(cal_pk)],
+                                        "" if tiered else POOLED)}
     for g in GROUPS:
-        out[f"BATTERY_READY_{g.upper()}"] = [_worst(_rows(en, g, "blind"), m, "G-blind"), _band(_rows(ms, g), m), _peak(_rows(pk, g))]
-    return {k: {"ready": all(x["passed"] for x in v), "gates": v} for k, v in out.items()}
+        out[f"BATTERY_READY_{g.upper()}"] = ([_worst(_rows(en, g, BLIND), m, "G-blind"), _band(_rows(ms, g), m), _peak(_rows(pk, g))], "")
+    return {k: {"ready": all(x["passed"] for x in v[0]), "gates": v[0], "note": v[1]} for k, v in out.items()}
 
 
 def read_score_frames(out_dir=None):

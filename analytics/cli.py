@@ -270,7 +270,7 @@ def _battery_ready_r7(args) -> int:
     for flag, r in tiers.split_flags(frames, getattr(args, "margin", tiers.MARGIN)).items():
         for g in r["gates"]:
             print(f"{g['gate']:8s} {'PASS' if g['passed'] else 'FAIL':5s} {g['value']}  [{flag}]")
-        print(f"{flag}: {'true' if r['ready'] else 'false'}")
+        print(f"{flag}: {'true' if r['ready'] else 'false'}" + (f" ({r['note']})" if r["note"] else ""))
     return 0
 
 

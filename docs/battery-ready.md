@@ -107,3 +107,16 @@ prints `not scored yet (lockbox 6 not measured)` and exits 0. R5 and R6 rounds a
 
 Language models (Pi-only timing smoke runs, no energy yet): smollm2-135m decode at seq 128, fp32 307 / int8-dynamic 84 / bf16
 59 ms per token; prefill at seq 128 592 ms. gemma-3-270m decode fp32 571 / int8-dynamic 110 ms per token.
+
+### R7 tiers, fix round 1
+
+- **LLM requests (Ruling 33).** An LLM without LM training data is refused first, even when timed (a calibrated quote still needs a
+  predicted power). With LM data an LLM is keyed by (model, seq, quant): calibrated when a valid LM timing record exists, otherwise
+  refused with "blind LLM not confirmed (LLM holdout pending)" until Phase 4 is confirmed. It never goes through the vision
+  family / MACs checks.
+- **Score frames.** Energy: group, tier (`calibrated` or `blind-supported`; `blind` is accepted as an alias), ape. Missions:
+  group, covered, half_width_rel. Peaks: group, covered. Missions and peaks may carry a `tier` column: then BATTERY_READY_CALIBRATED's
+  G-band and G-peak use calibrated rows only; without it they pool all rows and the output says "pooled across tiers".
+- **NaN.** A NaN (or a missing column) in ape, covered or half_width_rel fails that gate for that group, with a reason; it never passes.
+- **Static-MAC share.** The 99 % criterion uses the op graph's flops column; flops = 2 x MACs, so the share is the static-MAC share.
+- **Follow-up.** `tier_of` is not wired into `mission-predict` yet.
