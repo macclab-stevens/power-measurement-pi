@@ -107,13 +107,15 @@ def test_pick_beta_scores_only_rows_at_unprofiled_thread_counts():
 # ---- Task 8c: the declared variants, their params in every fit, the variant table and the pick rule --------------------------
 def test_variants_are_the_declared_ladder():
     V = opsum_lomo.VARIANTS
-    assert list(V) == ["baseline", "V1", "V2", "V3", "V4", "V5", "V6"]
+    assert list(V) == ["baseline", "V1", "V2", "V3", "V4", "V5", "V6", "V7a", "V7b", "V7c", "V7d"]
     assert V["baseline"] == {} and V["V1"] == {"weight": "model"}
     assert V["V2"] == {**V["V1"], "clock_free": True}
     assert V["V3"] == {**V["V2"], "refine": True}
     assert V["V4"] == {**V["V3"], "ai_split": 32.0}
     assert V["V5"] == {**V["V3"], "roofline": True}
     assert V["V6"] == {**V["V3"], "out_term": True}
+    assert V["V7a"] == {**V["V6"], "table_map": True} and V["V7b"] == {**V["V6"], "fold_scale": "all"}
+    assert V["V7c"] == {**V["V6"], "table_map": True, "fold_scale": "all"} and V["V7d"] == {**V["V6"], "fold_scale": "task"}
     assert all("beta" not in p for p in V.values())                                 # beta is picked per fold, never fixed here
     assert opsum_lomo.PICK in V
 
@@ -144,7 +146,8 @@ def test_run_fits_every_fold_and_every_beta_candidate_with_the_variant_params(tm
     seen.clear()
     _, s = opsum_lomo.run(synth_profiles(("m0", "m1", "m2")), table, tmp_path, {"beta": 0.5})
     want = opsum_lomo.VARIANTS[opsum_lomo.PICK]
-    assert s["m6_params"] == want and all({k: p[k] for k in want} == want for p in seen)   # default: the picked variant
+    opts = {k: v for k, v in want.items() if k not in opsum_lomo.CAL_KEYS}          # the calibration keys are not M6OpSum options
+    assert s["m6_params"] == want and all({k: p[k] for k in opts} == opts for p in seen)   # default: the picked variant
 
 
 def test_pick_variant_lowest_mdape_then_maxape_on_a_tie():
@@ -222,3 +225,82 @@ def test_bias_decomposition_separates_target_offset_graph_and_fit(tmp_path):
     m.store = opdata.OpGraphStore(graph_dir=tmp_path)
     np.testing.assert_allclose(out["pred_nuc"], m.predict(cfg), rtol=1e-12)
     np.testing.assert_allclose(out["prof_ms"], heads.set_index("profile_id").loc[out["profile_id"], "latency_ms"])
+
+
+# ---- Task 8d: declared calibration variants V7a-V7d ---------------------------------------------------------------------------
+def _cal_setup(tmp_path, monkeypatch, models, rename=None):
+    """Profiles of `models` (renamed by `rename`), graphs and table for them; M4Physics spied; M6OpSum.predict returns 10 ms for
+    every row (so a scale is visible as pred / 10); returns (profiles, table)."""
+    monkeypatch.setattr(mm, "M4Physics", SpyM4)
+
+    def fake_predict(self, test):
+        self.unseen_classes_ = [[] for _ in range(len(test))]
+        return np.full(len(test), 10.0)
+
+    monkeypatch.setattr(mm.M6OpSum, "predict", fake_predict)
+    prof = synth_profiles(models)
+    prof["latency_ms"] = prof["latency_ms"] * 0 + prof["profile_id"].map(lambda p: 7.0 + 3.0 * (sum(map(ord, p)) % 5))
+    if rename:
+        for old, new in rename.items():
+            prof["base_model"] = prof["base_model"].replace(old, new)
+    names = sorted(set(prof["base_model"]))
+    for m in names:
+        (tmp_path / f"{m}_224.csv").write_text(GRAPH)
+    return prof, table_for(names)
+
+
+def _lat(prof, models):
+    return prof[prof["base_model"].isin(models)].groupby("profile_id")["latency_ms"].first().to_numpy(float)
+
+
+def test_fold_scale_is_the_median_over_the_folds_training_profiles_only(tmp_path, monkeypatch):
+    prof, table = _cal_setup(tmp_path, monkeypatch, ("m0", "m1", "m2"))
+    seen = []
+    real = opsum_lomo.profile_ratios
+
+    def spy(m6, train_p, mapper):
+        seen.append(set(train_p["base_model"]))
+        return real(m6, train_p, mapper)
+
+    monkeypatch.setattr(opsum_lomo, "profile_ratios", spy)
+    rows, s = opsum_lomo.run(prof, table, tmp_path, {"beta": 0.5}, {"fold_scale": "all"})
+    assert len(seen) == 3 and all(len(x) == 2 for x in seen)                    # every fold: the two other models only
+    for m in ("m0", "m1", "m2"):
+        want = 10.0 * np.median(_lat(prof, {"m0", "m1", "m2"} - {m}) / 10.0)
+        np.testing.assert_allclose(rows.loc[rows["base_model"] == m, "m6_pred_ms"], want)
+    assert s["m6_params"] == {"fold_scale": "all"}
+
+
+def test_v7a_applies_the_calibration_files_constants_and_never_refits(tmp_path, monkeypatch):
+    prof, table = _cal_setup(tmp_path, monkeypatch, ("m0", "m1", "m2"))
+    cal = json.loads(opsum_lomo.TIMING_CAL.read_text())
+    assert opsum_lomo.timing_map() == (cal["scale"], cal["offset_ms"])         # the committed file, as is
+    f = tmp_path / "cal.json"
+    f.write_text(json.dumps({"scale": 2.0, "offset_ms": 1.5}))
+    monkeypatch.setattr(opsum_lomo, "TIMING_CAL", f)
+    rows, _ = opsum_lomo.run(prof, table, tmp_path, {"beta": 0.5}, {"table_map": True})
+    np.testing.assert_allclose(rows["m6_pred_ms"], 2.0 * 10.0 + 1.5)
+
+
+def test_v7c_scale_is_computed_against_the_table_mapped_latencies(tmp_path, monkeypatch):
+    prof, table = _cal_setup(tmp_path, monkeypatch, ("m0", "m1", "m2"))
+    f = tmp_path / "cal.json"
+    f.write_text(json.dumps({"scale": 2.0, "offset_ms": 1.5}))
+    monkeypatch.setattr(opsum_lomo, "TIMING_CAL", f)
+    rows, _ = opsum_lomo.run(prof, table, tmp_path, {"beta": 0.5}, {"table_map": True, "fold_scale": "all"})
+    for m in ("m0", "m1", "m2"):
+        t = _lat(prof, {"m0", "m1", "m2"} - {m})
+        want = np.median((2.0 * t + 1.5) / 21.5) * 21.5                         # s = median(map(prof) / map(pred)), pred = s x map(pred)
+        np.testing.assert_allclose(rows.loc[rows["base_model"] == m, "m6_pred_ms"], want)
+
+
+def test_v7d_uses_the_task_split_yolo_against_classification(tmp_path, monkeypatch):
+    prof, table = _cal_setup(tmp_path, monkeypatch, ("m0", "m1", "m2", "m3", "m4"), {"m3": "yolo3", "m4": "yolo4"})
+    rows, _ = opsum_lomo.run(prof, table, tmp_path, {"beta": 0.5}, {"fold_scale": "task"})
+    cls, det = {"m0", "m1", "m2"}, {"yolo3", "yolo4"}
+    for m in sorted(cls | det):
+        group = (det if m in det else cls) - {m}                                # the held-out model's own task, training models only
+        want = 10.0 * np.median(_lat(prof, group) / 10.0)
+        np.testing.assert_allclose(rows.loc[rows["base_model"] == m, "m6_pred_ms"], want)
+    with pytest.raises(ValueError, match="fold_scale"):
+        opsum_lomo.run(prof, table, tmp_path, {"beta": 0.5}, {"fold_scale": "bogus"})

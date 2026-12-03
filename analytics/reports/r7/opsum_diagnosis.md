@@ -193,7 +193,7 @@ variant. M4Physics is scored on the same rows and does not depend on the variant
 | V6 | 12.67 % | 22.81 % | 30.88 % | yolo11m_960@2400/t4 | 11.11 % | 77.97 % | yes |
 
 **Pick: V6** (weight model + clock-free twins + refined classes + output-elements term) by the declared rule: lowest
-MdAPE, 12.67 %, no tie (next: V3 19.45 %). It is `opsum_lomo.PICK` and the default of `opsum-lomo`. (Fix round 1: the tie
+MdAPE, 12.67 %, no tie (next: V3 19.45 %). It was `opsum_lomo.PICK` and the default of `opsum-lomo` (superseded by V7d in section 6). (Fix round 1: the tie
 in `pick_variant` is "within 0.1 point of the minimum MdAPE", not equality after rounding; the pick does not change, V6 leads
 by 6.78 points.)
 
@@ -273,7 +273,90 @@ LOMO V6 against the profiles' own latency on those rows: -11.6 %. Medians do not
 the fit is the largest part (-7.4 points), and it is concentrated on the YOLO profiles (-12.7 % vs -1.6 %); the NUC graph
 difference (about -2 points), the target offset (about -1.5) and fold effects (about -1.4) are each small.
 
-## 6. What changed in the code
+## 6. Second declared round: calibrating V6's level (Task 8d)
+
+### 6.1 Declaration (as declared in the ledger, Ruling 32 amended, before any of these was run)
+
+The bias was diagnosed in section 5.1: in-sample -1.6 % on classification models and -12.7 % on YOLO, -12.7 % LOMO. Four
+variants, all on the same 96 LOMO rows (`run_variants` raises if rows differ):
+
+- **V7a:** V6, with the Phase 1 map from timing to table applied to the prediction, t_table = scale x t + offset_ms. The
+  constants come from `reports/r7/timing_calibration.json` (scale 1.01247, offset 0.9325 ms) and are fixed, not refitted.
+- **V7b:** V6 x s_fold, where s_fold is the median over the fold's training profiles of (profile unprofiled latency / V6's
+  in-sample prediction of that profile).
+- **V7c:** V7a and V7b combined. s_fold is computed against the table-mapped latencies.
+- **V7d:** V6 x s_fold,task, with s computed separately over the fold's training detection (YOLO) profiles and its
+  classification profiles. The task is known from the request.
+
+Requirements: no held-out data enters any s; pick by LOMO MdAPE with MaxAPE as the tie-break (within 0.1 point); compare
+against V6 and M4Physics on the same rows; if a V7 variant beats V6, it becomes PICK and the `opsum-lomo` default; state
+whether the exit (median <= 7.9 %, worst <= 20 %) is met; M6OpSum stays out of AUTO either way.
+
+Readings fixed when implementing (the declaration is silent on them; none was tuned on a result):
+- "V6's in-sample prediction of that profile" is V6 fitted on the fold's training profiles and predicting the profile's
+  configuration (model, imgsz, threads, clock) from its NUC op graph, the path a held-out prediction takes. A training
+  profile without a graph is skipped.
+- V7c: both sides in the table domain. s_fold = median(map(profile latency) / map(in-sample prediction)); the prediction is
+  s_fold x map(V6 prediction). V7a is the map alone, V7b the scale alone.
+- Detection = base_model starting with `yolo` (neither the profiles nor the R6 table carry a task column). A held-out YOLO
+  model uses the median over the other 8 YOLO models' training profiles, a held-out classifier the one over the other
+  classification models' profiles; the other task's profiles never enter.
+- beta is picked per fold as before (the scale does not take part in it).
+
+### 6.2 Results (each variant run once)
+
+`cli.py opsum-lomo ... --variants-out reports/r7/opsum_variants.csv` (11 rows now; the seven earlier rows are unchanged except
+V6's `picked` flag). Same 96 rows, 35 held-out models, 0 skipped; M4Physics on the same rows.
+
+| variant | M6 MdAPE | M6 P90 | M6 MaxAPE | worst row | rows > 20 % | rows <= 7.9 % | signed median (all / class. / YOLO) |
+|---|---|---|---|---|---|---|---|
+| V6 | 12.67 % | 22.81 % | 30.88 % | yolo11m_960@2400/t4 | 19 | 33 | -12.3 / -6.3 / -15.6 % |
+| V7a | 10.83 % | 21.84 % | 29.99 % | yolo11m_960@2400/t4 | 14 | 34 | -10.5 / -3.5 / -14.4 % |
+| V7b | 8.38 % | 16.51 % | 31.17 % | shufv2x05_224@2400/t4 | 4 | 46 | -3.3 / +4.0 / -6.6 % |
+| V7c | 8.15 % | 16.79 % | 37.99 % | shufv2x05_224@2400/t4 | 3 | 47 | -1.6 / +7.3 / -5.5 % |
+| **V7d** | **5.31 %** | 17.84 % | **26.30 %** | yolo11s_640@2400/t1 | 5 | 63 | -2.4 / -3.3 / +0.4 % |
+| M4Physics | 11.11 % | 31.5 % | 77.97 % | | 21 | 33 | |
+
+Per task (MdAPE / MaxAPE; classification 50 rows of 26 models, YOLO 46 rows of 9 models):
+
+| | classification | YOLO |
+|---|---|---|
+| V6 | 7.00 / 24.50 % | 15.61 / 30.88 % |
+| V7a | 5.80 / 26.00 % | 14.44 / 29.99 % |
+| V7b | 8.02 / 31.17 % | 8.38 / 24.08 % |
+| V7c | 9.92 / 37.99 % | 7.09 / 23.19 % |
+| V7d | 5.63 / 22.10 % | 4.71 / 26.30 % |
+| M4Physics | 10.15 / 77.97 % | 12.76 / 40.14 % |
+
+**Pick: V7d** by the declared rule (lowest MdAPE, 5.31 %; the next, V7c at 8.15 %, is 2.8 points behind, so no tie).
+`opsum_lomo.PICK = "V7d"` and it is the default of `opsum-lomo`; the PICK guard test holds against the updated CSV. M6OpSum is
+still in no AUTO list.
+
+**Exit: partly met.** The median criterion is met (5.31 % <= 7.9 %), the worst-row criterion is NOT (26.30 % > 20 %), so the
+exit as a whole is NOT met. Five rows exceed 20 %: yolo11s_640@2400/t1 (+26.3 %, over-predicted), vitb16_224@1500/t4 (-22.1 %),
+shufv2x05_224@2400/t4 (+21.3 %), maxvitt_224@2400 and @2000/t4 (-20.5 / -20.3 %; maxvitt has the unseen `matmul_opaque`
+class, flagged, costed 0). Without the three maxvit rows with an unseen class: 5.16 % / 26.30 %. Against M4Physics on the same
+rows V7d is better in both statistics (5.31 vs 11.11 % median, 26.3 vs 78.0 % worst; 63 vs 33 rows within 7.9 %, 5 vs 21
+above 20 %), for the first time also at the median.
+
+### 6.3 Reading (post-hoc; nothing here picked anything)
+
+- The map alone (V7a) is a 1.2-point gain: the timing -> table offset (about 1.5 %) is small beside the 12 % bias, as
+  section 5.1 showed.
+- The pooled scale (V7b) removes most of the pooled bias (-12.3 -> -3.3 %) but moves the two tasks in opposite directions:
+  classification goes from -6.3 % to +4.0 % (its MdAPE worsens, 7.0 -> 8.0 %, and the over-predicted shufv2x05 becomes the
+  worst row), YOLO from -15.6 % to -6.6 %. One number cannot fit two tasks whose bias differs by 11 points; V7c repeats that
+  with the table-domain offset added (classification +7.3 %, worst row 38 %).
+- The per-task scale (V7d) is what the diagnosis pointed at (the bias sits in the YOLO fit): both tasks are centred (-3.3 /
+  +0.4 %), and both MdAPEs fall (classification 7.0 -> 5.6 %, YOLO 15.6 -> 4.7 %).
+- What is left is not level: the five rows above 20 % are single-configuration misses (the t1 YOLO row, whose thread scaling is
+  the model's beta term; vitb16, maxvit, shufv2x05). A scale cannot remove them.
+- Caveats. s_fold,task for YOLO is the median over only 8 to 9 models' profiles (about 38 profiles), and it is a fitted
+  quantity with no held-out check beyond this LOMO (the 96 rows are R6 training configurations, exploratory=false, not a
+  holdout). The task split is an extra degree of freedom that was declared, not discovered, but V7d is the best of a
+  four-variant round on the same rows, so its 5.31 % carries a selection effect that a fresh holdout would show.
+
+## 7. What changed in the code
 
 - `opdata.py`: `refined_class`, `refine_ops` (refined classes, cat bytes imputation), `gemm_k`, `FLOP_CLASSES`, `VIEWS`,
   `CATS`, `GLOBAL_POOLS`. `op_class`, `op_features` and the loaders are unchanged.
@@ -284,3 +367,7 @@ difference (about -2 points), the target offset (about -1.5) and fold effects (a
 - `opsum_lomo.py`: `VARIANTS` (as declared), `PICK = "V6"` (default of `run`), `pick_beta` and `run` take the variant
   params, `pick_variant` (tie: within 0.1 point of the minimum MdAPE), `run_variants`, `bias_decomposition` (section 5.1).
   M6OpSum.predict prepares each graph once (fix round 1). `cli.py opsum-lomo`: `--variant`, `--variants-out`.
+- Task 8d: `opsum_lomo.VARIANTS` V7a-V7d with the keys `table_map` / `fold_scale` (`CAL_KEYS`, applied by `run`, not M6OpSum
+  options), `timing_map`, `profile_ratios`, `fold_scale`, `is_detection`; `PICK = "V7d"`; `bias_decomposition` drops the keys.
+  `run` keeps the held-out unseen classes before the scale's own predict calls (they overwrite `unseen_classes_`).
+  `M6OpSum` itself is unchanged.

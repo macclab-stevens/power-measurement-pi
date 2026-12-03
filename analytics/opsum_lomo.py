@@ -13,10 +13,15 @@ Task 8c: M6OpSum's options are run as the variants declared in reports/r7/opsum_
 (`VARIANTS`, a ladder V1 -> V2 -> V3, then V4 / V5 / V6 each adding one efficiency feature to V3); `run_variants` scores every
 one on the same rows (-> reports/r7/opsum_variants.csv) and `pick_variant` applies the declared rule. `PICK` is the result and
 the default of `run`.
+
+Task 8d: a second declared round, V7a-V7d, calibrates V6's level (section 6 of the diagnosis). Their `table_map` / `fold_scale` keys
+are applied by `run` to each fold's predictions: the map of reports/r7/timing_calibration.json (fixed constants) and/or s_fold, a
+median of (profile latency / in-sample prediction) over that fold's TRAINING profiles only, pooled or per task (`fold_scale`).
 """
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -32,7 +37,16 @@ _V2 = {**_V1, "clock_free": True}
 _V3 = {**_V2, "refine": True}
 VARIANTS: dict[str, dict] = {"baseline": {}, "V1": _V1, "V2": _V2, "V3": _V3, "V4": {**_V3, "ai_split": 32.0},
                              "V5": {**_V3, "roofline": True}, "V6": {**_V3, "out_term": True}}
-PICK = "V6"           # the declared rule on the 96 R6 rows (reports/r7/opsum_variants.csv): lowest LOMO MdAPE
+# Task 8d: the second declared round, calibration of the level (reports/r7/opsum_diagnosis.md section 6). These keys of a variant are
+# not M6OpSum options: `run` applies them to the fold's predictions. table_map: t_table = scale x t + offset_ms with the fixed
+# constants of reports/r7/timing_calibration.json; fold_scale "all" / "task": x s_fold, the median over the fold's TRAINING profiles of
+# (their unprofiled latency / V6's in-sample prediction of them), pooled or separately for YOLO and classification profiles.
+CAL_KEYS = ("table_map", "fold_scale")
+_V7 = {**_V3, "out_term": True}
+VARIANTS.update({"V7a": {**_V7, "table_map": True}, "V7b": {**_V7, "fold_scale": "all"},
+                 "V7c": {**_V7, "table_map": True, "fold_scale": "all"}, "V7d": {**_V7, "fold_scale": "task"}})
+TIMING_CAL = Path(__file__).parent / "reports" / "r7" / "timing_calibration.json"
+PICK = "V7d"          # the declared rule on the 96 R6 rows (reports/r7/opsum_variants.csv): lowest LOMO MdAPE
 
 
 def eval_rows(table: pd.DataFrame) -> pd.Series:
@@ -62,11 +76,51 @@ def pick_beta(train_profiles: pd.DataFrame, train_rows: pd.DataFrame, store, par
     return (float(best), True) if best is not None else (1.0, False)
 
 
+def timing_map() -> tuple[float, float]:
+    """(scale, offset_ms) of the Phase 1 map from timing runs to the R6 table, read from TIMING_CAL; never refitted here."""
+    c = json.loads(Path(TIMING_CAL).read_text())
+    return float(c["scale"]), float(c["offset_ms"])
+
+
+def is_detection(base_model) -> bool:
+    """Detection (YOLO) models: the task is known from the request, and profiles / the R6 table carry no task column."""
+    return str(base_model).startswith("yolo")
+
+
+def profile_ratios(m6, train_p: pd.DataFrame, mapper) -> pd.DataFrame:
+    """Per TRAINING profile: base_model and ratio = mapper(unprofiled latency) / mapper(in-sample prediction of its configuration
+    from the NUC graph, the path a held-out prediction takes); profiles without a graph or a finite prediction are dropped. `m6` is
+    fitted on `train_p`; `mapper` is the identity (V7b, V7d) or the timing -> table map (V7c)."""
+    heads = train_p.groupby("profile_id", sort=True).first().reset_index()
+    cfg = pd.DataFrame({"base_model": heads["base_model"], "imgsz": heads["imgsz"].astype(int), "threads": heads["threads"],
+                        "cpu_ghz": heads["clock_mhz"] / 1000.0, "quant": heads["quant"]})
+    pred = np.asarray(m6.predict(cfg), float)
+    ratio = mapper(heads["latency_ms"].to_numpy(float)) / mapper(pred)
+    ok = np.isfinite(ratio)
+    return pd.DataFrame({"base_model": heads["base_model"][ok].to_numpy(), "ratio": ratio[ok]})
+
+
+def fold_scale(m6, train_p: pd.DataFrame, mapper, mode: str, held: str) -> float:
+    """s_fold for the held-out model `held`: the median of `profile_ratios` over the fold's training profiles ("all"), or over
+    those of the held-out model's own task only ("task"; every profile if its task has none, never a held-out one)."""
+    if mode not in ("all", "task"):
+        raise ValueError(f"fold_scale must be 'all' or 'task', not {mode!r}")
+    r = profile_ratios(m6, train_p, mapper)
+    if mode == "task":
+        same = r[r["base_model"].map(is_detection) == is_detection(held)]
+        r = same if len(same) else r
+    return float(r["ratio"].median()) if len(r) else 1.0
+
+
 def run(profiles: pd.DataFrame, table: pd.DataFrame, graph_dir, m4_params: dict,
         m6_params: dict | None = None) -> tuple[pd.DataFrame, dict]:
     """(per-row frame, summary). `profiles` is an opdata.load_profiles frame, `table` the R6 configuration table, `m6_params` the
     M6OpSum options of the variant (default: the picked one, VARIANTS[PICK]); beta is added per fold."""
     m6_params = dict(VARIANTS[PICK] if m6_params is None else m6_params)
+    cal = {k: m6_params.pop(k) for k in CAL_KEYS if k in m6_params}      # applied to the predictions below, not M6OpSum options
+    if cal.get("fold_scale") not in (None, "all", "task"):
+        raise ValueError(f"fold_scale must be 'all' or 'task', not {cal['fold_scale']!r}")
+    mapper = (lambda t, _m=timing_map(): _m[0] * np.asarray(t, float) + _m[1]) if cal.get("table_map") else (lambda t: np.asarray(t, float))
     store = opdata.OpGraphStore(graph_dir=graph_dir)
     scope = table[eval_rows(table)]
     models = sorted(set(profiles["base_model"]) & set(scope["base_model"]))
@@ -79,12 +133,16 @@ def run(profiles: pd.DataFrame, table: pd.DataFrame, graph_dir, m4_params: dict,
         beta, scored = pick_beta(train_p, scope[scope["base_model"].isin(set(train_p["base_model"]))], store, m6_params)
         m6 = mm.M6OpSum(store).fit(train_p, "latency_ms", {**m6_params, "beta": beta})
         p6 = m6.predict(held)
+        held_unseen = m6.unseen_classes_             # the scale's own predict calls below overwrite the attribute
+        if cal:            # table_map, then (with fold_scale) x s_fold computed in the table domain from the training profiles only
+            s_fold = fold_scale(m6, train_p, mapper, cal["fold_scale"], m) if cal.get("fold_scale") else 1.0
+            p6 = mapper(p6) * s_fold
         ok = np.isfinite(p6)
         skipped += int((~ok).sum())
         if not ok.any():
             continue
         held = held[ok]
-        unseen = [",".join(u) for u, k in zip(m6.unseen_classes_, ok) if k]
+        unseen = [",".join(u) for u, k in zip(held_unseen, ok) if k]
         if any(unseen):
             unseen_models.add(m)
         train4 = table[table["base_model"] != m]
@@ -101,7 +159,7 @@ def run(profiles: pd.DataFrame, table: pd.DataFrame, graph_dir, m4_params: dict,
     rows = pd.concat(out, ignore_index=True) if out else pd.DataFrame(
         columns=["base_model", "imgsz", "threads", "cpu_mhz", "latency_ms", "m6_pred_ms", "m4_pred_ms", "m6_ape", "m4_ape",
                  "m6_beta", "unseen_classes", "exploratory"])
-    s = {"n_models": len(folds), "n_rows": len(rows), "n_skipped": skipped, "betas": folds, "exploratory": False, "m6_params": m6_params,
+    s = {"n_models": len(folds), "n_rows": len(rows), "n_skipped": skipped, "betas": folds, "exploratory": False, "m6_params": {**m6_params, **cal},
          "beta_default_folds": defaulted, "unseen_models": sorted(unseen_models),
          "train_models_m6_median": float(np.median(n6)) if n6 else float("nan"),
          "train_models_m4_median": float(np.median(n4)) if n4 else float("nan")}
@@ -155,7 +213,7 @@ def bias_decomposition(profiles: pd.DataFrame, table: pd.DataFrame, graph_dir, m
     and the prediction of its configuration from the NUC graph (`pred_nuc`, NaN without one) and from its own Pi graph
     (`pred_pi`, pre/post-processing ops included). pred_pi vs prof_ms is the fit alone; pred_nuc vs prof_ms adds the graph
     difference; pred_nuc vs r6_ms adds the target offset."""
-    m6_params = dict(VARIANTS[PICK] if m6_params is None else m6_params)
+    m6_params = {k: v for k, v in (VARIANTS[PICK] if m6_params is None else m6_params).items() if k not in CAL_KEYS}
     nuc = opdata.OpGraphStore(graph_dir=graph_dir)
     scope = table[eval_rows(table)]
     beta, _ = pick_beta(profiles, scope, nuc, m6_params)
