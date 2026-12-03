@@ -19,6 +19,8 @@ per round with a fixed seed:
              cells (SmolLM2-135M and Qwen2.5-0.5B, seq 128, 2400, 2 repeats).
   r7lm-probe two cells to run FIRST (TinyLlama fp32 seq 512 and Qwen int8-dynamic seq 512 at 2400): they size the largest
              cells before the full group is committed to the rig.
+  r7lm-hot   the 15 hot LM units (fp32, 2400 MHz: 5 models x seq 32 / 128 / 512) x 2 repeats = 30 cells, ids r7lmh_*, family r7lm,
+             with per-mode frame counts (Ruling 43, below).
   r7p        camera at 5 / 15 / 30 fps x 1500 / 2400 MHz x 2 repeats (12 cells) and 6 duty-cycle camera+infer missions (18
              cells); Wi-Fi stays OFF (README 4.8). Needs no radio target. All are run.py --mission cells (profiles(),
              phases of src/mission_profile.py).
@@ -51,10 +53,16 @@ until the shorter mode (decode, usually) measures >= 12 s, bounded by LM_CELL_BU
 >= 10 s (never below 2). The LM serve block is n_serve = max(1, min(LM_SERVE, floor(LM_SERVE_BUDGET_S / (prefill_s + decode_s)))) back-to-back requests
 (LM_SERVE_BUDGET_S = 30 s, 200 ms gap; controller Ruling 42): ten ~17 s TinyLlama fp32 seq-512 requests ran 3 minutes, heated the SoC to
 80-85 C and tripped the soft-temperature throttle (0xe0008) plus arm-clock dips, failing the cell's acceptance; the serve phase is not
-used by analytics/lm.py, so a short block loses nothing. est_s counts serve requests as prefill + decode and the oracle's uncropped generation (M11). Rig time assumes TASK_OVERHEAD_S = 150 s per cell (pinning, fan wait,
+used by analytics/lm.py, so a short block loses nothing. Hot cells (Ruling 43; group r7lm-hot): fp32 GEMM prefill at 2400 MHz heats the Pi 5
+past the 80 C firmware soft limit (get_throttled 0xe0008) and to the 85 C abort inside the 38-132 s prefill windows one shared count gives
+(r7lm smollm2-135m / 360m fp32 s512 2400 aborted at 85.35 C; decode cools the SoC), so each mode gets its own count through run.py
+--frames-by-mode: n = max(2, min(floor(30 s / t), max(5, ceil(12 s / t)))) for t = prefill_s or decode_s, i.e. the M9 12 s floor with at
+least 5 frames, capped at LM_HOT_MODE_S = 30 s, never under 2 frames. Warm-up and the serve block are unchanged. For these 15 units the r7lmh
+cells are the measurement of record; r7lm cells of the same units are exploratory whether they passed or not (the class was chosen before
+seeing their outcome). Other quantizations and clocks (int8-dynamic at 2400 stayed <= 72 C, fp32 at 2000 peaked at 63 C) keep r7lm sizing. est_s counts serve requests as prefill + decode and the oracle's uncropped generation (M11). Rig time assumes TASK_OVERHEAD_S = 150 s per cell (pinning, fan wait,
 baselines A/B, sync pulses, model load, cool-down; matrix_v6 budgets 90 s in-run on top of the phases).
 
-Usage: uv run python matrix_v7.py {r7q,r7lm,r7lm-probe,r7p,r7p-radio} --out ../runs/v7/<group>.jsonl [--write-profiles]
+Usage: uv run python matrix_v7.py {r7q,r7lm,r7lm-probe,r7lm-hot,r7p,r7p-radio} --out ../runs/v7/<group>.jsonl [--write-profiles]
 """
 import argparse
 import json
@@ -70,7 +78,7 @@ import matrix_v6 as m6
 
 SEED = 20261203
 REPEATS = 2
-GROUPS = ("r7q", "r7lm", "r7lm-probe", "r7p", "r7p-radio")
+GROUPS = ("r7q", "r7lm", "r7lm-probe", "r7lm-hot", "r7p", "r7p-radio")
 TASK_OVERHEAD_S = 150.0
 TIMEOUT_FLOOR_S = 900
 Cfg = m4.Cfg
@@ -183,6 +191,10 @@ LM_GEN = 32
 LM_LOAD_S = 30.0       # model build + first calls, s (rig-time estimate only)
 LM_SERVE = 10
 LM_SERVE_BUDGET_S = 30.0   # Ruling 42: the serve block is at most this long (back-to-back requests heat the SoC)
+# Ruling 43: a hot cell (fp32 at 2400 MHz) gives each mode its own frame count (run.py --frames-by-mode) because fp32 GEMM prefill
+# at 2400 MHz heats the SoC past the 80 C soft limit inside the 38-132 s windows the shared count gives, while decode cools it.
+LM_HOT_MODE_S = 30.0         # per-mode measured-window cap of a hot cell
+LM_HOT_MIN_FRAMES = 2
 LM_CLOCKS_SEQ = ((2400, 32), (2400, 128), (2400, 512), (1500, 128), (2000, 128))
 BF16_STEMS = ("smollm2-135m", "qwen2.5-0.5b")
 
@@ -195,7 +207,13 @@ def lm_times(stem: str, quant: str, seq: int, mhz: int) -> tuple[float, float]:
     return p * seq / 128.0 * fp * k, d * fd * k
 
 
-def lm_row(stem: str, quant: str, seq: int, mhz: int, r: int, prefix: str = "r7lm", family: str = "r7lm") -> dict:
+def lm_hot_frames(t: float) -> int:
+    """Ruling 43: frames of one mode (t s per frame) in a hot cell: the M9 12 s floor with >= 5 frames, capped at 30 s, never < 2."""
+    return max(LM_HOT_MIN_FRAMES, min(int(LM_HOT_MODE_S // t), max(5, math.ceil(LM_MODE_WINDOW_S / t))))
+
+
+def lm_row(stem: str, quant: str, seq: int, mhz: int, r: int, prefix: str = "r7lm", family: str = "r7lm",
+           hot: bool = False) -> dict:
     p, d = lm_times(stem, quant, seq, mhz)
     frames = max(5, int(LM_WINDOW_S // (p + d)), math.ceil(LM_MODE_WINDOW_S / min(p, d)))     # M9: the shorter mode's window >= 12 s
     frames = max(5, min(LM_MAX_FRAMES, frames, int(LM_CELL_BUDGET_S // (p + d))))            # ... within the per-cell budget
@@ -203,12 +221,18 @@ def lm_row(stem: str, quant: str, seq: int, mhz: int, r: int, prefix: str = "r7l
     # M11: serve requests are prefill + decode; the oracle runs a real uncropped generation (prompt prefill + --gen decode steps)
     n_serve = max(1, min(LM_SERVE, int(LM_SERVE_BUDGET_S // (p + d))))                        # Ruling 42: sized by time, not count
     est = (TASK_OVERHEAD_S + (frames + warmup) * (p + d) + (p + LM_GEN * d) + LM_LOAD_S + n_serve * (p + d + 0.2))
+    window, extra, by_mode = frames * (p + d), {}, []
+    if hot:                                                                                    # Ruling 43: per-mode counts
+        n_p, n_d = lm_hot_frames(p), lm_hot_frames(d)
+        frames, window = max(n_p, n_d), n_p * p + n_d * d                                      # --frames is only the nominal count
+        est = (TASK_OVERHEAD_S + warmup * (p + d) + window + (p + LM_GEN * d) + LM_LOAD_S + n_serve * (p + d + 0.2))
+        by_mode, extra = ["--frames-by-mode", f"prefill={n_p},decode={n_d}"], {"lm_frames_by_mode": {"prefill": n_p, "decode": n_d}}
     a = ["--task", "lm", "--model", f"hf-config:{stem}", "--sampler", "monsoon", "--perf-counters", "on",
          "--holdout", "none", "--threads", "4", "--seq", str(seq), "--gen", str(LM_GEN), "--quant", quant,
-         "--cpu-mhz", str(mhz), "--fan", "full", "--frames", str(frames), "--warmup", str(warmup), "--no-bench",
+         "--cpu-mhz", str(mhz), "--fan", "full", "--frames", str(frames), *by_mode, "--warmup", str(warmup), "--no-bench",
          "--serve", str(n_serve), "--serve-gap-ms", "200", "--layer-hooks", "off", "--sysfs-period-s", m3.SYSFS_PERIOD_S]
     return {**m5._row(f"{prefix}_{stem}_{QSHORT[quant]}_s{seq}_{mhz}_r{r:02d}", family, f"lm_{stem}", mhz, r, a),
-            "est_s": round(est, 1), "measured_window_s": round(frames * (p + d), 1), "lm_serve": n_serve,
+            "est_s": round(est, 1), "measured_window_s": round(window, 1), "lm_serve": n_serve, **extra,
             "timeout_s": max(TIMEOUT_FLOOR_S, math.ceil(1.5 * est))}
 
 
@@ -307,6 +331,9 @@ def cells(group: str, seed: int = SEED) -> list[dict]:
         units = [(lambda r, c=c, v=v: _q_row(c, v, r), REPEATS) for c, v in _q_units()]
     elif group == "r7lm":
         units = [(lambda r, u=u: lm_row(*u[:4], r), u[4]) for u in _lm_units()]
+    elif group == "r7lm-hot":
+        units = [(lambda r, u=u: lm_row(*u[:4], r, "r7lmh", "r7lm", hot=True), u[4]) for u in _lm_units()
+                 if u[1] == "fp32" and u[3] == 2400]
     elif group == "r7p":
         profs = profiles(with_radio=False)
         units = [(lambda r, f=f, m=m: _p_row(f"r7p_camera_fps{f}", "camera", m, r, profs), REPEATS)

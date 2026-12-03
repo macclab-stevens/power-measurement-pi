@@ -16,6 +16,9 @@ during the measured forward loop: one sync envelope, step events tagged m0 / m1 
 (src/coload.py), per-layer events off, run_meta["concurrent"] with the thread split and per-tag
 iteration counts and latencies.
 
+--frames-by-mode MODE=N[,MODE=N...] gives a mode its own iteration count (modes it does not name keep --frames):
+fp32 LM prefill heats the SoC far faster than decode, so the two windows are sized separately (Ruling 43).
+
 Usage:
   uv run src/run.py --task image --model yolo11n.pt --check-image bus.jpg
   uv run src/run.py --task lm --model minigpt --seq 64
@@ -319,6 +322,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--soak-minutes", type=float, default=None,
                     help="image task: loop the measured forward mode for M minutes instead of "
                          "--frames (forces --no-bench)")
+    ap.add_argument("--frames-by-mode", default=None, metavar="MODE=N[,MODE=N...]",
+                    help="per-mode iteration counts, e.g. prefill=5,decode=39 (unnamed modes keep --frames); fp32 LM prefill "
+                         "heats the SoC far faster than decode, so the two windows are sized separately (Ruling 43)")
     ap.add_argument("--mission", default=None, metavar="PATH",
                     help="image task, --sampler monsoon, --layer-hooks off: after the usual lifecycle and baseline_A, "
                          "run the scripted mission profile (src/mission_profile.py) instead of the measured loop and the "
@@ -386,6 +392,19 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def parse_frames_by_mode(text: str, error) -> dict[str, int]:
+    """'prefill=5,decode=39' -> {'prefill': 5, 'decode': 39}; `error` (ap.error) is called on a malformed string."""
+    out: dict[str, int] = {}
+    for tok in text.split(","):
+        name, eq, n = tok.partition("=")
+        if not eq or not name or not n.isdigit() or int(n) < 1:
+            error(f"--frames-by-mode {text!r}: {tok!r} is not MODE=N with an integer N >= 1")
+        if name in out:
+            error(f"--frames-by-mode {text!r}: mode {name!r} named twice")
+        out[name] = int(n)
+    return out
+
+
 def parse_args(argv=None):
     """build_parser().parse_args(argv) plus the cross-flag checks (argparse errors, exit 2)."""
     ap = build_parser()
@@ -410,6 +429,12 @@ def parse_args(argv=None):
             ap.error("--soak-minutes must be > 0")
         if args.task != "image":
             ap.error("--soak-minutes is only supported with --task image")
+    if args.frames_by_mode is not None:
+        args.frames_by_mode = parse_frames_by_mode(args.frames_by_mode, ap.error)
+        if args.soak_minutes is not None:
+            ap.error("--frames-by-mode cannot be combined with --soak-minutes")
+        if args.mission is not None:
+            ap.error("--frames-by-mode cannot be combined with --mission")
     if args.batch is not None and args.batch < 1:
         ap.error("--batch must be >= 1")
     is_tv = args.model.startswith(("torchvision:", "tv:"))   # torchvision int8-static calibrates itself
@@ -568,6 +593,11 @@ def main():
         hooks_on = args.layer_hooks == "on"
         prof = LayerProfiler(task.module) if hooks_on else NullProfiler(task.module)
         modes = task.modes()
+        unknown = sorted(set(args.frames_by_mode or {}) - set(modes))
+        if unknown:   # before the first calls and the warm-up: a typo must not cost a cell
+            logger.error(f"--frames-by-mode names unknown mode(s) {unknown}; valid modes: {modes}")
+            sys.exit(2)
+        frames_by_mode = {m: (args.frames_by_mode or {}).get(m, args.frames) for m in modes}
         n_params = sum(p.numel() for p in task.module.parameters())
         logger.info(f"task='{args.task}' model='{args.model}' modes={modes} | "
                     f"torch={torch.__version__} | hooked={len(prof._modules)} modules | "
@@ -668,7 +698,7 @@ def main():
             phase["name"] = "soak" if soak else mode
             sampler.marker(mode)  # tag phase so samples.csv carries measured mean-P
             n_done, mode_lat, mode_ops = measured_loop(
-                task, prof, mode, args.frames, args.soak_minutes, _check_loop,
+                task, prof, mode, frames_by_mode[mode], args.soak_minutes, _check_loop,
                 on_first_frame=worker.release if worker is not None else None)
             op_rows += mode_ops
             lat_ms += mode_lat
@@ -898,6 +928,7 @@ def main():
             "load_weights_s": round(load_s, 4), "first_call_ms": first_ms,
             "threads": args.threads, "threads_detail": threads_detail,
             "frames_per_mode": args.frames,
+            "frames_by_mode": {} if mission_on else frames_by_mode,   # iterations each measured mode was asked to run
             "warmup_passes": args.warmup, "params_M": round(n_params / 1e6, 3),
             "mean_fps": None,
             "baseline_W": round(baseline_W, 6) if baseline_W is not None else None,

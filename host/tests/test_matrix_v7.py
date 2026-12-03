@@ -25,7 +25,7 @@ def test_group_counts_and_unique_ids():
     assert len(q) == 2 * (18 + len(m7.twins()) + 6 + 8 + 4 + 6)         # Ruling 37: 1500 MHz restored for the int8 and new-size units
     ids = [r["cell_id"] for g in m7.GROUPS for r in m7.cells(g)]
     assert len(ids) == len(set(ids))
-    assert {r["family"] for g in m7.GROUPS for r in m7.cells(g)} == set(m7.GROUPS)
+    assert {r["family"] for g in m7.GROUPS for r in m7.cells(g)} == set(m7.GROUPS) - {"r7lm-hot"}   # r7lm-hot rows are family r7lm
 
 
 def test_twins_are_unmeasured_fp32_cells():
@@ -211,3 +211,63 @@ def test_image_cells_keep_the_standard_serve_block():
         a = r["args"]
         i = a.index("--serve")
         assert tuple(a[i:i + 4]) == tuple(m7.m3.SERVE) and "lm_serve" not in r
+
+
+# ---- Task 14c / Ruling 43: r7lm-hot (per-mode frames for the fp32 2400 MHz LM cells) ----------------------------------
+def test_r7lm_and_probe_manifests_are_unchanged_by_task_14c():
+    """The sha256 of the manifests as generated before Task 14c (hot=False must be byte-identical), plus the structure."""
+    import hashlib
+    for g, n, h in (("r7lm", 104, "ee383968839331ba"), ("r7lm-probe", 2, "fd702002acec65a0")):
+        rows = m7.cells(g)
+        assert len(rows) == n and hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()[:16] == h
+        assert not any("--frames-by-mode" in r["args"] or "lm_frames_by_mode" in r for r in rows)
+
+
+def _hot(stem, seq):
+    return next(r for r in m7.cells("r7lm-hot") if r["cell_id"].startswith(f"r7lmh_{stem}_{m7.QSHORT['fp32']}_s{seq}_2400_r"))
+
+
+def test_hot_expected_counts():
+    a = _hot("smollm2-135m", 512)["args"]
+    assert _arg(a, "--frames-by-mode") == "prefill=5,decode=39" and _arg(a, "--frames") == "39"
+    r = _hot("tinyllama-1.1b", 512)
+    assert _arg(r["args"], "--frames-by-mode") == "prefill=2,decode=5" and _arg(r["args"], "--frames") == "5"
+    assert r["lm_frames_by_mode"] == {"prefill": 2, "decode": 5}
+
+
+def test_hot_group_shape():
+    rows = m7.cells("r7lm-hot")
+    assert len(rows) == 30 and len({r["cell_id"] for r in rows}) == 30
+    for r in rows:
+        a = r["args"]
+        assert r["cell_id"].startswith("r7lmh_") and r["family"] == "r7lm"
+        assert _arg(a, "--quant") == "fp32" and _arg(a, "--cpu-mhz") == "2400" and int(_arg(a, "--seq")) in (32, 128, 512)
+    assert sorted({r["cell_id"].split("_")[1] for r in rows}) == sorted(m7.LM_STEMS)
+    assert [r["round"] for r in rows] == [0] * 15 + [1] * 15
+
+
+def test_hot_windows_are_capped_and_meet_the_floor():
+    for r in m7.cells("r7lm-hot"):
+        a = r["args"]
+        p, d = m7.lm_times(_arg(a, "--model").split(":")[1], "fp32", int(_arg(a, "--seq")), 2400)
+        by = r["lm_frames_by_mode"]
+        for mode, t in (("prefill", p), ("decode", d)):
+            n = by[mode]
+            assert n * t <= m7.LM_HOT_MODE_S + 1e-6 or n == m7.LM_HOT_MIN_FRAMES
+            assert n * t >= m7.LM_MODE_WINDOW_S - 1e-6 or n * t > m7.LM_HOT_MODE_S - t   # n sits at the 30 s cap
+        assert _arg(a, "--frames-by-mode") == f"prefill={by['prefill']},decode={by['decode']}"
+        assert int(_arg(a, "--frames")) == max(by.values())
+        assert r["measured_window_s"] == pytest.approx(by["prefill"] * p + by["decode"] * d, abs=0.1)
+        w = int(_arg(a, "--warmup"))
+        assert w * (p + d) >= m7.LM_WARMUP_S - 1e-6 and w >= 2
+        n_serve = int(_arg(a, "--serve"))
+        assert n_serve == r["lm_serve"] == max(1, min(m7.LM_SERVE, int(m7.LM_SERVE_BUDGET_S // (p + d))))
+        expect = (m7.TASK_OVERHEAD_S + w * (p + d) + by["prefill"] * p + by["decode"] * d + (p + m7.LM_GEN * d)
+                  + m7.LM_LOAD_S + n_serve * (p + d + 0.2))
+        assert r["est_s"] == pytest.approx(expect, abs=0.1)
+
+
+def test_hot_cli_writes_the_group(tmp_path, capsys):
+    out = tmp_path / "hot.jsonl"
+    assert m7.main(["r7lm-hot", "--out", str(out)]) == 0
+    assert len(out.read_text().splitlines()) == 30 and "30 cells" in capsys.readouterr().out
