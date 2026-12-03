@@ -17,9 +17,12 @@ per round with a fixed seed:
              cells (SmolLM2-135M and Qwen2.5-0.5B, seq 128, 2400, 2 repeats).
   r7lm-probe two cells to run FIRST (TinyLlama fp32 seq 512 and Qwen int8-dynamic seq 512 at 2400): they size the largest
              cells before the full group is committed to the rig.
-  r7p        camera at 5 / 15 / 30 fps x 1500 / 2400 MHz x 2 repeats; 6 duty-cycle camera+infer missions; Wi-Fi radio idle and
-             tx at 1 / 5 / 20 Mbit/s at 2400 x 2 repeats (cells carry --allow-wifi). All are run.py --mission cells
-             (profiles from profiles(), phases of src/mission_profile.py).
+  r7p        camera at 5 / 15 / 30 fps x 1500 / 2400 MHz x 2 repeats (12 cells) and 6 duty-cycle camera+infer missions (18
+             cells); Wi-Fi stays OFF (README 4.8). Needs no radio target. All are run.py --mission cells (profiles(),
+             phases of src/mission_profile.py).
+  r7p-radio  Wi-Fi radio idle-associated and tx at 1 / 5 / 20 Mbit/s at 2400 x 2 repeats (8 cells, --allow-wifi). Ruling 31:
+             its own group, contiguous and shuffled only within itself, so the operator runs it as ONE session with Wi-Fi
+             on and the 18 r7p cells never see wlan0 power; only this group needs R7_RADIO_TARGET.
 
 Rulings applied (controller, 2026-12-02):
   * Ruling 28: vit_b_16 is NOT in the fp16 group (eager fp16 ViT-B/16 on the Pi 5 takes ~100 s per frame, 200x fp32); fp16
@@ -58,7 +61,7 @@ import matrix_v6 as m6
 
 SEED = 20261203
 REPEATS = 2
-GROUPS = ("r7q", "r7lm", "r7lm-probe", "r7p")
+GROUPS = ("r7q", "r7lm", "r7lm-probe", "r7p", "r7p-radio")
 TASK_OVERHEAD_S = 150.0
 TIMEOUT_FLOOR_S = 900
 Cfg = m4.Cfg
@@ -69,8 +72,8 @@ RADIO_TARGET_ENV = "R7_RADIO_TARGET"
 # ---- r7q -------------------------------------------------------------------------------------------------------------
 # estimated 2400 MHz latencies (ms) of the new ViT / Swin sizes, scaled from the probed 224 px values by token count
 # (attention grows faster than linear, hence the larger 384 factor); only the frame count depends on them
-m4.PROBED_MS.update({("vit_b_16", 288): 1100.0, ("vit_b_16", 384): 2300.0, ("swin_t", 288): 355.0})
-m4.SHORT.setdefault("vit_b_16", "vitb16")
+NEW_SIZE_MS = {("vit_b_16", 288): 1100.0, ("vit_b_16", 384): 2300.0, ("swin_t", 288): 355.0}
+PROBED_MS = {**m4.PROBED_MS, **NEW_SIZE_MS}      # local merge: matrix_v4's tables are not mutated by this module
 TV_INT8S = ("resnet18", "resnet50", "mobilenet_v2", "mobilenet_v3_large", "googlenet", "shufflenet_v2_x1_0")
 YOLO_INT8S = ("yolov8n", "yolov8s", "yolo12n")
 INT8D = ("vit_b_16", "vit_b_32", "swin_t", "swin_s")
@@ -99,9 +102,27 @@ def twins() -> list[tuple[str, int]]:
     return sorted(((m, mhz) for m in TV_INT8S for mhz in Q_CLOCKS if (m, 224, mhz) not in have), key=lambda t: (t[0], t[1]))
 
 
+def _frames(c: Cfg) -> int:
+    """matrix_v4.frames with the estimated latencies of the new sizes."""
+    if m3.is_tv(c.model):
+        return max(30, min(300, math.ceil(12000.0 / PROBED_MS[(c.model[3:], c.imgsz)])))
+    return m4.frames(c)
+
+
+def _args(c: Cfg, variant: str) -> list[str]:
+    """matrix_v4.args_for; for a size m4 has no latency for, built at 224 px and patched to the size and frame count."""
+    key = (c.model[3:], c.imgsz)
+    if not m3.is_tv(c.model) or key in m4.PROBED_MS:
+        return list(m4.args_for(Cfg(c.model, c.imgsz, c.mhz, variant=variant)))
+    a = list(m4.args_for(Cfg(c.model, 224, c.mhz, variant=variant)))
+    a[a.index("--imgsz") + 1] = str(c.imgsz)
+    a[a.index("--frames") + 1] = str(_frames(c))
+    return a
+
+
 def _tv_est_s(c: Cfg) -> float:
-    ms = m4.PROBED_MS[(c.model[3:], c.imgsz)] if m3.is_tv(c.model) else 150.0 * (2.0 if c.model.endswith("s") else 1.0)
-    n = m4.frames(c)
+    ms = PROBED_MS[(c.model[3:], c.imgsz)] if m3.is_tv(c.model) else 150.0 * (2.0 if c.model.endswith("s") else 1.0)
+    n = _frames(c)
     return TASK_OVERHEAD_S + (n + 10) * ms * 2400.0 / c.mhz / 1000.0 + 10 * 0.2 + 10 * ms / 1000.0
 
 
@@ -110,7 +131,7 @@ def _q_row(c: Cfg, variant: str, r: int) -> dict:
     (YOLO int8s and any fp16 through its own variants, torchvision int8 by an explicit --quant)."""
     tv = m3.is_tv(c.model)
     native = variant == "fp16" or (variant == "int8s" and not tv)
-    a = list(m4.args_for(Cfg(c.model, c.imgsz, c.mhz, variant=variant if native else "")))
+    a = _args(c, variant if native else "")
     if variant == "int8s" and tv:
         a += ["--quant", "int8-static"]          # torchvision self-calibrates: no --quant-weights
     elif variant == "int8d":
@@ -145,6 +166,7 @@ QSHORT = {"fp32": "fp32", "int8-dynamic": "int8d", "bf16": "bf16"}
 LM_WINDOW_S = 150.0
 LM_MAX_FRAMES = 50
 LM_GEN = 32
+LM_LOAD_S = 30.0       # model build + first calls, s (rig-time estimate only)
 LM_SERVE = 10
 LM_CLOCKS_SEQ = ((2400, 32), (2400, 128), (2400, 512), (1500, 128), (2000, 128))
 BF16_STEMS = ("smollm2-135m", "qwen2.5-0.5b")
@@ -170,8 +192,6 @@ def lm_row(stem: str, quant: str, seq: int, mhz: int, r: int, prefix: str = "r7l
             "est_s": round(est, 1), "measured_window_s": round(frames * (p + d), 1),
             "timeout_s": max(TIMEOUT_FLOOR_S, math.ceil(1.5 * est))}
 
-
-LM_LOAD_S = 30.0
 
 
 def _lm_units() -> list:
@@ -255,7 +275,7 @@ def _p_row(name: str, kind: str, mhz: int, r: int, profs: dict) -> dict:
     est = TASK_OVERHEAD_S + mission_est_s(items, mhz)
     radio = kind == "radio"
     cid = f"{name}_{mhz}_r{r:02d}"
-    return {**m5._row(cid, "r7p", name, mhz, r, mission_args(items, name, mhz, radio)), "est_s": round(est, 1),
+    return {**m5._row(cid, "r7p-radio" if radio else "r7p", name, mhz, r, mission_args(items, name, mhz, radio)), "est_s": round(est, 1),
             "timeout_s": max(TIMEOUT_FLOOR_S, math.ceil(1.5 * est))}
 
 
@@ -270,13 +290,15 @@ def cells(group: str, seed: int = SEED) -> list[dict]:
     elif group == "r7lm":
         units = [(lambda r, u=u: lm_row(*u[:4], r), u[4]) for u in _lm_units()]
     elif group == "r7p":
-        profs = profiles()
+        profs = profiles(with_radio=False)
         units = [(lambda r, f=f, m=m: _p_row(f"r7p_camera_fps{f}", "camera", m, r, profs), REPEATS)
                  for f in CAMERA_FPS for m in CAMERA_CLOCKS]
         units += [(lambda r, n=n: _p_row(n, "duty", 2400, r, profs), 1)
                   for n in profs if n.startswith("r7p_duty_")]
-        units += [(lambda r, n=n: _p_row(n, "radio", 2400, r, profs), REPEATS)
-                  for n in profs if n.startswith("r7p_radio_")]
+    elif group == "r7p-radio":
+        profs = profiles()
+        units = [(lambda r, n=n: _p_row(n, "radio", 2400, r, profs), REPEATS)
+                 for n in profs if n.startswith("r7p_radio_")]
     else:
         raise ValueError(f"unknown group {group!r}; valid: {list(GROUPS)}")
     rng = random.Random(f"{seed}:{group}")
@@ -288,6 +310,11 @@ def cells(group: str, seed: int = SEED) -> list[dict]:
     return rows
 
 
+def _mission_file(row: dict) -> str:
+    a = row["args"]
+    return a[a.index("--mission") + 1]
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("group", choices=GROUPS)
@@ -296,9 +323,14 @@ def main(argv=None) -> int:
     ap.add_argument("--write-profiles", action="store_true", help="r7p: write the mission profiles to host/missions/ first")
     a = ap.parse_args(argv)
     if a.write_profiles:
-        for n, p in profiles().items():
+        for n, p in profiles(with_radio=a.group == "r7p-radio").items():
             m5.profile_path(n).write_text(json.dumps(p, indent=1) + "\n")
     rows = cells(a.group, a.seed)
+    missing = sorted({_mission_file(r) for r in rows if "--mission" in r["args"]} - {None})
+    missing = [m for m in missing if not (m5.HERE.parent / m).exists()]
+    if missing:
+        print(f"missing mission profiles {missing}: run with --write-profiles (and commit/sync them to the Pi)")
+        return 2
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text("".join(json.dumps(r) + "\n" for r in rows))
     print(f"{len(rows)} cells, est {sum(r['est_s'] for r in rows) / 3600:.1f} h -> {a.out}")

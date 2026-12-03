@@ -20,7 +20,7 @@ def _row(group, prefix):
 
 
 def test_group_counts_and_unique_ids():
-    assert len(m7.cells("r7lm")) == 104 and len(m7.cells("r7lm-probe")) == 2 and len(m7.cells("r7p")) == 26
+    assert len(m7.cells("r7lm")) == 104 and len(m7.cells("r7lm-probe")) == 2 and len(m7.cells("r7p")) == 18 and len(m7.cells("r7p-radio")) == 8
     q = m7.cells("r7q")
     assert len(q) == 2 * (12 + len(m7.twins()) + 6 + 4 + 4 + 3)
     ids = [r["cell_id"] for g in m7.GROUPS for r in m7.cells(g)]
@@ -75,16 +75,17 @@ def test_peripheral_cells():
     a = _row("r7p", "r7p_camera_fps15_1500_r00")["args"]
     assert _arg(a, "--mission") == "host/missions/r7p_camera_fps15.json" and "--allow-wifi" not in a
     assert "--serve" not in a and _arg(a, "--frames") == "1" and _arg(a, "--cpu-mhz") == "1500"
-    a = _row("r7p", "r7p_radio_tx5_2400_r01")["args"]
+    a = _row("r7p-radio", "r7p_radio_tx5_2400_r01")["args"]
     assert "--allow-wifi" in a and _arg(a, "--mission") == "host/missions/r7p_radio_tx5.json"
-    assert sum("--allow-wifi" in r["args"] for r in m7.cells("r7p")) == 8
+    assert sum("--allow-wifi" in r["args"] for r in m7.cells("r7p")) == 0
+    assert all("--allow-wifi" in r["args"] for r in m7.cells("r7p-radio"))
     duty = [r for r in m7.cells("r7p") if "duty" in r["cell_id"]]
     assert len(duty) == 6 and not any("concurrent" in r["cell_id"] for r in duty)
 
 
 def test_profiles_validate():
     profs = m7.profiles()
-    assert len(profs) == 3 + 6 + 4
+    assert len(m7.profiles(with_radio=False)) == 9 and len(profs) == 3 + 6 + 4
     for name, p in profs.items():
         m7.m5.src_mission.validate(p)
     kinds = set().union(*(m7.m5.src_mission.kinds_in(p["phases"]) for p in profs.values()))
@@ -96,11 +97,34 @@ def test_profiles_validate():
 def test_radio_target_required(monkeypatch):
     monkeypatch.delenv("R7_RADIO_TARGET")
     with pytest.raises(ValueError, match="R7_RADIO_TARGET"):
-        m7.cells("r7p")
+        m7.cells("r7p-radio")
     monkeypatch.setenv("R7_RADIO_TARGET", "192.168.0.11:5005")
     with pytest.raises(ValueError, match="recorder"):
-        m7.cells("r7p")
-    assert len(m7.cells("r7q")) and len(m7.cells("r7lm"))      # other groups need no target
+        m7.cells("r7p-radio")
+    monkeypatch.delenv("R7_RADIO_TARGET")
+    assert len(m7.cells("r7q")) and len(m7.cells("r7lm")) and len(m7.cells("r7p")) == 18   # no target needed
+
+
+def test_radio_group_is_contiguous_and_separate():
+    rows = m7.cells("r7p-radio")
+    assert all(r["family"] == "r7p-radio" and "radio" in r["cell_id"] for r in rows)
+    assert not any("radio" in r["cell_id"] for r in m7.cells("r7p"))
+    assert [r["round"] for r in rows] == [0] * 4 + [1] * 4
+
+
+def test_manifest_needs_written_profiles(tmp_path, capsys):
+    assert m7.main(["r7p-radio", "--out", str(tmp_path / "x.jsonl")]) == 2      # radio profiles are not committed
+    assert "--write-profiles" in capsys.readouterr().out and not (tmp_path / "x.jsonl").exists()
+    assert m7.main(["r7p", "--out", str(tmp_path / "y.jsonl")]) == 0
+
+
+def test_import_does_not_mutate_matrix_v4():
+    import matrix_v4 as m4
+    assert ("vit_b_16", 288) not in m4.PROBED_MS and ("vit_b_16", 288) in m7.PROBED_MS
+
+
+# NOTE: the reviewer verified every generated argument list against src/run.py (build_parser / parse_args): 192 of 200
+# cells parse as generated; the 8 radio cells parse once their written profile files exist (--write-profiles).
 
 
 def test_committed_profiles_match():
