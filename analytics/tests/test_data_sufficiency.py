@@ -80,11 +80,14 @@ def _graphs(tmp_path, names):
         (tmp_path / f"{m}_224.csv").write_text(GRAPH)
 
 
-def _spy_m6(monkeypatch):
-    """M6OpSum.fit records the models it was fitted on on the instance; predict (and so the beta pick, the scale and the final
-    prediction, all of which go through a fitted instance) refuses a row of any of them."""
-    seen = []
+def _spy_all(monkeypatch):
+    """Spies on every place a fold reads training data, bound to the fold's held-out model through `box` (set by the fold wrapper):
+    M6OpSum.fit records the models it is fitted on and its predict refuses a row of any of them as the held-out model (the final prediction
+    and the scale); `opsum_lomo.pick_beta` refuses the held-out model in its training profiles or its scoring rows (the beta pick);
+    `opsum_lomo.fold_scale` refuses it in the profiles the task scale is computed over. M4Physics' own spy checks fit vs predict."""
+    seen, box = [], {"held": None}
     real_fit, real_predict = mm.M6OpSum.fit, mm.M6OpSum.predict
+    real_pick, real_scale = opsum_lomo.pick_beta, opsum_lomo.fold_scale
 
     def fit(self, train, target, params=None):
         self._spy_models = set(train["base_model"])
@@ -92,57 +95,58 @@ def _spy_m6(monkeypatch):
         return real_fit(self, train, target, params)
 
     def predict(self, test):
-        spied = getattr(self, "_spy_models", set())
-        if "base_model" in test and set(test["base_model"]) & spied:
-            held_in = set(test["base_model"]) & spied
-            if self._spy_held is not None and held_in == {self._spy_held}:
-                raise AssertionError(f"M6OpSum predicts {held_in}, which it was fitted on")
+        if box["held"] in set(test["base_model"]) & getattr(self, "_spy_models", set()):
+            raise AssertionError(f"M6OpSum predicts {box['held']}, which it was fitted on")
         return real_predict(self, test)
+
+    def pick(train_profiles, train_rows, store, params=None):
+        assert box["held"] not in set(train_profiles["base_model"]) | set(train_rows["base_model"]), "held-out model in the beta pick"
+        return real_pick(train_profiles, train_rows, store, params)
+
+    def scale(m6, train_p, mapper, mode, held):
+        assert held not in set(train_p["base_model"]), "held-out model in the task scale"
+        return real_scale(m6, train_p, mapper, mode, held)
 
     monkeypatch.setattr(mm.M6OpSum, "fit", fit)
     monkeypatch.setattr(mm.M6OpSum, "predict", predict)
-    mm.M6OpSum._spy_held = None
-    return seen
+    monkeypatch.setattr(opsum_lomo, "pick_beta", pick)
+    monkeypatch.setattr(opsum_lomo, "fold_scale", scale)
+    return seen, box
 
 
-def _run_spied(tmp_path, monkeypatch, fold=None):
+def _run_spied(tmp_path, monkeypatch, leak=False):
+    """k = 3 over 6 models; the table has threads-1 rows for the YOLO models, so `pick_beta` really scores rows (the profiles are all
+    threads 4). With leak the fold trains on the held-out model in place of one training model (same size k): the spy must fail it."""
     SpyM4.fits = []
     monkeypatch.setattr(mm, "M4Physics", SpyM4)
-    seen = _spy_m6(monkeypatch)
+    seen, box = _spy_all(monkeypatch)
     names = ["m0", "m1", "m2", "m3", "yolo_a", "yolo_b"]
     _graphs(tmp_path, names)
-    data = ds.make_data(synth_profiles(tuple(names)), _table(names), tmp_path, M4P)
-    if fold is not None:
-        monkeypatch.setattr(ds, "fold_predict", fold(ds.fold_predict))
+    table = _table(names)
+    table = pd.concat([table, table[table["base_model"].str.startswith("yolo")].assign(threads=1)], ignore_index=True)
+    data = ds.make_data(synth_profiles(tuple(names)), table, tmp_path, M4P)
+    real = ds.fold_predict
+
+    def fold(d, held, sub):
+        box["held"] = held
+        return real(d, held, sub[:-1] + [held] if leak else sub)
+
+    monkeypatch.setattr(ds, "fold_predict", fold)
     return names, seen, ds.learning_curve_unit(data, k=3, seed=2)
 
 
 def test_leakage_spy_held_out_never_in_subset(tmp_path, monkeypatch):
-    """Every fit is bound to the models it saw and every predict asserts its rows' model is not among them: M4 in the spy's own
-    predict, M6OpSum via a per-fold 'held' marker set by the wrapper below (M6OpSum predicts the beta-pick rows of TRAINING models too,
-    so only the fold's held-out model is forbidden)."""
-    def wrap(real):
-        def f(data, held, sub):
-            mm.M6OpSum._spy_held = held
-            return real(data, held, sub)
-        return f
-
-    names, m6, rows = _run_spied(tmp_path, monkeypatch, wrap)
+    names, m6, rows = _run_spied(tmp_path, monkeypatch)
     assert set(rows["base_model"]) == set(names) and (rows["k"] == 3).all() and (rows["seed"] == 2).all()
     assert m6 and all(len(s) == 3 for s in m6) and all(len(s) == 3 for _, s in SpyM4.fits)
     assert {t for t, _ in SpyM4.fits} == {"latency_ms", "mean_P_W", "energy_mJ"}
+    assert (rows["threads"] == 1).any()                              # threads-1 rows are scored, so the beta pick can score rows
 
 
 def test_leakage_spy_catches_a_leaky_fold(tmp_path, monkeypatch):
     """The mutant of the review: same size k, but the held-out model replaces one training model. The spy must fail it."""
-    def leaky(real):
-        def f(data, held, sub):
-            mm.M6OpSum._spy_held = held
-            return real(data, held, sub[:-1] + [held])
-        return f
-
     with pytest.raises(AssertionError):
-        _run_spied(tmp_path, monkeypatch, leaky)
+        _run_spied(tmp_path, monkeypatch, leak=True)
 
 
 def test_unit_seed_reproducible_and_seeds_differ(tmp_path, monkeypatch):
@@ -285,3 +289,14 @@ def test_in_sample_scores_all_models_and_noise_floor_summarises(tmp_path, monkey
     assert len(rt) == 10 and rt["exploratory"].all() and set(rt["explains_v7d"]) <= {"H-form", "H-noise", "H-cov", "H-data", "no-gap"}
     nf = ds.noise_floor(data, prof, tmp_path, rt)
     assert nf["latency_cv"]["max"] == pytest.approx(0.01) and np.isfinite(nf["ratio_sd_log"])
+
+
+def test_beta_confounded_seeds_flags_a_fold_that_loses_the_only_other_thread_varied_model():
+    models = [f"m{i}" for i in range(6)] + [f"yolo_{c}" for c in "abcdef"]       # 5 other detection models: the draw can miss the other varied one
+    varied = ("yolo_a", "yolo_b")
+    flags = ds.beta_confounded_seeds(models, 3, range(30), varied)
+    for seed, flag in zip(range(30), flags):                       # the definition, spelled out independently
+        want = any(not (set(ds.stratified_subset(h, models, 3, seed)) & (set(varied) - {h})) for h in varied)
+        assert flag == want
+    assert any(flags) and not all(flags)                           # both kinds of seed occur at k = 3
+    assert not any(ds.beta_confounded_seeds(models, 11, range(5), varied))    # k = all others keeps the other varied model

@@ -87,6 +87,14 @@ def stratified_subset(held: str, models: list[str], k: int, seed: int) -> list[s
     return sorted(pick(det, n_det) + pick(cls, n_cls))
 
 
+def beta_confounded_seeds(models: list[str], k: int, seeds, varied: tuple[str, ...]) -> list[bool]:
+    """Per seed: does some fold of the unit (k, seed) hold out a thread-varied model (`varied`: the only models with rows at threads != 4,
+    here yolo11n and yolo11s) whose subset contains no other thread-varied model? Then `pick_beta` has no row to score and beta falls back
+    to 1.0, so that fold's threads-1 / 2 rows are predicted without an estimated thread exponent. Uses `stratified_subset`, i.e. exactly the
+    draws of `learning_curve_unit`."""
+    return [any(not (set(stratified_subset(h, models, k, s)) & (set(varied) - {h})) for h in varied if h in models) for s in seeds]
+
+
 def fold_predict(data: Data, held: str, sub: list[str]) -> pd.DataFrame:
     """The held-out model's scored rows with V7d (fitted on the profiles of `sub` only) and M4Physics (latency, power, energy; fitted on
     the table rows of `sub` only), the same steps as `opsum_lomo.run` for one fold."""
@@ -415,7 +423,7 @@ def noise_floor(data: Data, profiles, graph_dir, rows: pd.DataFrame) -> dict:
 
 
 def plot_curves(curve: pd.DataFrame, path) -> None:
-    """learning_curve.png: p90 and max APE against k, mean +- sd over seeds, with the fitted a + b k^-c where the fit is ok."""
+    """learning_curve.png: p90 and max APE against k, the seed mean with min-max bars over seeds, with the fitted a + b k^-c where the fit is ok."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
