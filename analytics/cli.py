@@ -558,6 +558,9 @@ def add_opsum_lomo_args(p) -> None:
     p.add_argument("--out", required=True, help="per-row CSV of predictions and APEs")
     p.add_argument("--graphs", help="directory of NUC op graphs <base_model>_<imgsz>.csv (default <data root>/r7/opgraph)")
     p.add_argument("--table", help="R6 configuration table (default reports/r6/mode_a_configs_r6.csv)")
+    p.add_argument("--variant", help="M6OpSum variant of opsum_lomo.VARIANTS (default: the picked one, opsum_lomo.PICK)")
+    p.add_argument("--variants-out", help="also run every declared variant on the same rows and write their summary table here "
+                                          "(R7 Task 8c: reports/r7/opsum_variants.csv)")
 
 
 def cmd_opsum_lomo(args) -> int:
@@ -567,6 +570,10 @@ def cmd_opsum_lomo(args) -> int:
     import opdata
     import opsum_lomo
     import settings
+    variant = args.variant or opsum_lomo.PICK
+    if variant not in opsum_lomo.VARIANTS:
+        print(f"unknown --variant {variant!r}; declared: {', '.join(opsum_lomo.VARIANTS)}")
+        return 2
     warns: list = []
     profiles = opdata.load_profiles(args.profiles, warnings_out=warns)
     for w in warns:
@@ -574,9 +581,17 @@ def cmd_opsum_lomo(args) -> int:
     table = pd.read_csv(args.table or REPORTS / "r6" / "mode_a_configs_r6.csv")
     graphs = args.graphs or settings.data_root() / "r7" / "opgraph"
     m4_params = lockbox5.load_bundle()["man"]["mode_a"]["latency_ms/M4Physics"]["params"]
-    rows, s = opsum_lomo.run(profiles, table, graphs, m4_params)
+    if args.variants_out:
+        vt = opsum_lomo.run_variants(profiles, table, graphs, m4_params)
+        vt.to_csv(args.variants_out, index=False)
+        print("variants (exploratory=false), all on the same rows:")
+        print(vt[["variant", "m6_mdape", "m6_p90", "m6_maxape", "worst_model", "m4_mdape", "m4_maxape", "criterion_met", "picked"]]
+              .to_string(index=False, float_format=lambda v: f"{100 * v:.2f} %"))
+        print(f"-> {args.variants_out}")
+    rows, s = opsum_lomo.run(profiles, table, graphs, m4_params, opsum_lomo.VARIANTS[variant])
     rows.to_csv(args.out, index=False)
     print(f"opsum-lomo exploratory=false (R6 training configurations, not holdouts); M4Physics params {m4_params}")
+    print(f"M6OpSum variant {variant}{' (picked)' if variant == opsum_lomo.PICK else ''}: {s['m6_params']}")
     print(f"{s['n_models']} held-out models, {s['n_rows']} configurations scored, {s['n_skipped']} skipped (no op graph); "
           f"{profiles['profile_id'].nunique() if len(profiles) else 0} profiles")
     for k, name in (("m6", "M6OpSum"), ("m4", "M4Physics")):

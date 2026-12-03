@@ -227,3 +227,74 @@ def test_store_keys_on_quant_and_picks_latest_profile(tmp_path):
     assert store.source("resnet18", 320, "int8") == "pi" and store.source("resnet18", 320) is None
     with pytest.raises(KeyError):
         store.get("resnet18", 320)
+
+
+# ---- Task 8c: refined op classes (M6OpSum `refine`) and the GEMM reduction length (`out_term`) ----------------------------
+def _frame(rows):
+    return pd.DataFrame(rows, columns=["name", "input_shapes", "op_class", "calls", "flops", "bytes"])
+
+
+@pytest.mark.parametrize("name,cls,new", [
+    ("aten::view", "memory", "memory_view"), ("aten::permute", "memory", "memory_view"), ("aten::transpose", "memory", "memory_view"),
+    ("aten::select", "memory", "memory_view"), ("aten::slice", "memory", "memory_view"), ("aten::unsqueeze", "memory", "memory_view"),
+    ("aten::flatten", "memory", "memory_view"), ("aten::chunk", "memory", "memory_view"), ("aten::dropout", "memory", "memory_view"),
+    ("aten::split_with_sizes", "memory", "memory_view"), ("aten::lift_fresh", "memory", "memory_view"),
+    ("aten::contiguous", "memory", "memory_copy"), ("aten::reshape", "memory", "memory_copy"), ("aten::copy_", "memory", "memory_copy"),
+    ("aten::index", "memory", "memory_copy"), ("aten::roll", "memory", "memory_copy"), ("aten::pad", "memory", "memory_copy"),
+    ("aten::fill_", "memory", "memory_copy"), ("aten::cat", "memory", "memory_cat"), ("aten::stack", "memory", "memory_cat"),
+    ("aten::max_pool2d", "pool", "pool_window"), ("aten::avg_pool2d", "pool", "pool_window"),
+    ("aten::adaptive_avg_pool2d", "pool", "pool_global"), ("aten::adaptive_max_pool2d", "pool", "pool_global"),
+    ("aten::_native_multi_head_attention", "attention", "matmul"), ("aten::scaled_dot_product_attention", "attention", "matmul"),
+    ("aten::conv2d", "conv_kxk", "conv_kxk"), ("aten::silu_", "act", "act"), ("aten::add", "elementwise", "elementwise"),
+])
+def test_refined_class_by_name(name, cls, new):
+    assert opdata.refined_class(name, cls, 1.0, 1.0) == new
+
+
+def test_refined_class_featureless_flop_op_is_opaque():
+    """A flop-class op whose shapes were unrecoverable (einsum with a TensorList input: 0 flops, 0 bytes) gets its own class, so
+    the per-call cost it needs is not charged to every linear call."""
+    assert opdata.refined_class("aten::einsum", "matmul", 0.0, 0.0) == "matmul_opaque"
+    assert opdata.refined_class("aten::einsum", "matmul", 0.0, 8.0) == "matmul"          # bytes known: an ordinary matmul row
+    assert opdata.refined_class("aten::linear", "matmul", 10.0, 8.0) == "matmul"
+    assert opdata.refined_class("aten::conv2d", "conv_dw", 0.0, 0.0) == "conv_dw_opaque"
+
+
+def test_refine_ops_imputes_cat_bytes_from_the_frames_act_ops_and_leaves_the_input_alone():
+    f = _frame([("aten::silu_", "", "act", 2.0, 0.0, 800.0), ("aten::relu", "", "act", 2.0, 0.0, 400.0),   # 300 bytes per call
+                ("aten::cat", "[[], []]", "memory", 3.0, 0.0, 0.0), ("aten::view", "", "memory", 1.0, 0.0, 50.0),
+                ("aten::conv2d", "", "conv_kxk", 1.0, 99.0, 9000.0)])
+    before = f.copy(deep=True)
+    r = opdata.refine_ops(f)
+    pd.testing.assert_frame_equal(f, before)                                      # a copy is returned
+    assert list(r["op_class"]) == ["act", "act", "memory_cat", "memory_view", "conv_kxk"]
+    assert r["bytes"].tolist() == [800.0, 400.0, 3 * 300.0, 50.0, 9000.0]         # cat: calls x mean act bytes per call
+    assert list(r.columns) == list(f.columns) and r.index.equals(f.index)
+
+
+def test_refine_ops_cat_fallbacks():
+    no_act = _frame([("aten::cat", "", "memory", 2.0, 0.0, 0.0), ("aten::conv2d", "", "conv_kxk", 4.0, 1.0, 1000.0),
+                     ("aten::add", "", "elementwise", 1.0, 0.0, 500.0)])
+    assert opdata.refine_ops(no_act)["bytes"].iloc[0] == 2 * 1500.0 / 5.0          # no act op: mean over every op with bytes
+    nothing = _frame([("aten::cat", "", "memory", 2.0, 0.0, 0.0)])
+    assert opdata.refine_ops(nothing)["bytes"].iloc[0] == 0.0                     # nothing to impute from: stays 0
+    known = _frame([("aten::cat", "", "memory", 2.0, 0.0, 64.0), ("aten::relu", "", "act", 1.0, 0.0, 10.0)])
+    assert opdata.refine_ops(known)["bytes"].iloc[0] == 64.0                      # known bytes are kept
+
+
+def test_gemm_k_from_the_shapes():
+    assert opdata.gemm_k("aten::conv2d", "[[1, 64, 56, 56], [128, 64, 3, 3], [128], [], [], [], []]") == 64 * 9
+    assert opdata.gemm_k("aten::conv2d", DW) == 49                                  # depthwise: weight [C, 1, 7, 7]
+    assert opdata.gemm_k("aten::conv2d", [[1, 8, 9, 9], [8, 4, 3, 3]]) == 36       # grouped: C_in / groups = weight[1]
+    assert opdata.gemm_k("aten::linear", "[[1, 50, 64], [32, 64], [32]]") == 64
+    assert opdata.gemm_k("aten::addmm", "[[32], [50, 64], [64, 32]]") == 64
+    assert opdata.gemm_k("aten::matmul", "[[1, 2, 400, 32], [1, 2, 32, 400]]") == 32
+    assert opdata.gemm_k("aten::bmm", "[[3, 5, 6], [3, 6, 7]]") == 6
+    assert opdata.gemm_k("aten::_native_multi_head_attention", "[[1, 50, 1024], [1, 50, 1024], [1, 50, 1024]]") == 1024
+    assert opdata.gemm_k("aten::scaled_dot_product_attention", "[[1, 8, 49, 32], [1, 8, 49, 32], [1, 8, 49, 32]]") == 32
+    for name, s in (("aten::einsum", "[[], [], []]"), ("aten::conv2d", ""), ("aten::relu", "[[1, 4]]"), ("aten::linear", "[[1, 4]]")):
+        assert opdata.gemm_k(name, s) == 0                                          # unknown: 0 (the caller books no output term)
+    # output elements = flops / (2K): a conv's N x C_out x H_out x W_out
+    s = "[[1, 64, 56, 56], [128, 64, 3, 3], [128], [], [], [], []]"
+    f, _, _ = opdata.op_features("aten::conv2d", s, F32, "[null, null, null, [2, 2], [1, 1], [1, 1], 1]", 1.0)
+    assert f / (2 * opdata.gemm_k("aten::conv2d", s)) == 128 * 28 * 28

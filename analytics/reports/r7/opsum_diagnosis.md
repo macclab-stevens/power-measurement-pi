@@ -175,3 +175,84 @@ V4, V5, V6 each add one efficiency feature to V3.
 Pick rule (declared): among the baseline and V1-V6, the lowest LOMO MdAPE over the 96 rows; MdAPEs equal to 0.1
 percentage point are a tie, broken by the lower MaxAPE. The pick becomes opsum-lomo's default M6OpSum params. If no
 variant meets the exit, this report says so.
+
+## 4. Results (each variant run once, after section 3 was committed in 184b967)
+
+`cli.py opsum-lomo --profiles .../r6ops_d1 --out OUT.csv --variants-out reports/r7/opsum_variants.csv`: 35 held-out models,
+the same 96 configurations for every variant (asserted by `run_variants`), 0 skipped; beta 0.75 in every fold of the picked
+variant. M4Physics is scored on the same rows and does not depend on the variant.
+
+| variant | M6 MdAPE | M6 P90 | M6 MaxAPE | worst row | M4 MdAPE | M4 MaxAPE | picked |
+|---|---|---|---|---|---|---|---|
+| baseline | 17.96 % | 52.46 % | 86.19 % | shufv2x05_224@1500/t4 | 11.11 % | 77.97 % |  |
+| V1 | 22.78 % | 38.00 % | 62.28 % | vitb32_224@1500/t4 | 11.11 % | 77.97 % |  |
+| V2 | 20.78 % | 31.80 % | 43.71 % | yolo11n_960@2400/t4 | 11.11 % | 77.97 % |  |
+| V3 | 19.45 % | 30.96 % | 41.01 % | yolo11n_960@2400/t4 | 11.11 % | 77.97 % |  |
+| V4 | 19.86 % | 29.66 % | 41.79 % | yolo11n_960@2400/t4 | 11.11 % | 77.97 % |  |
+| V5 | 19.46 % | 30.94 % | 41.01 % | yolo11n_960@2400/t4 | 11.11 % | 77.97 % |  |
+| V6 | 12.67 % | 22.81 % | 30.88 % | yolo11m_960@2400/t4 | 11.11 % | 77.97 % | yes |
+
+**Pick: V6** (weight model + clock-free twins + refined classes + output-elements term) by the declared rule: lowest
+MdAPE, 12.67 %, no tie (next: V3 19.45 %). It is `opsum_lomo.PICK` and the default of `opsum-lomo`.
+
+**Exit criterion NOT met.** V6: median 12.67 % (> 7.9 %), worst 30.88 % (> 20 %). Against M4Physics on the same rows:
+the median is still worse (12.67 vs 11.11 %), the tail much better (P90 22.8 vs 31.5 %, MaxAPE 30.9 vs 78.0 %); 33 of the
+96 rows are within 7.9 % for each of them (13 rows for both), 19 (V6) vs 21 (M4) above 20 %. By family, V6 MdAPE is 7.0 % on the classification
+models (M4 10.2 %) and 15.6 % on the YOLO models (M4 12.8 %). Three maxvit rows carry an unseen class (`matmul_opaque`, its
+einsum, present in no other model) and are flagged; without them V6 is 12.45 % / 30.88 %.
+
+So, per ruling 24 and the plan's fallback, Phase 2 ends with the op graph used for features and for the tier's op-coverage
+check (Task 15); M6OpSum is not a blind-latency candidate, and stays out of AUTO / AUTO_R6.
+
+## 5. Reading the results (post-hoc: none of this picked anything)
+
+In-sample (fit on all 88 profiles, beta by `pick_beta` on all models, each R6 row predicted from its NUC graph):
+
+| variant | in-sample MdAPE | in-sample MaxAPE | median signed error at 1500 / 2000 / 2400 MHz |
+|---|---|---|---|
+| baseline | 14.64 % | 85.16 % | +36.0 / +9.9 / -0.3 % |
+| V1 | 19.97 % | 50.62 % | -3.4 / -17.4 / -23.5 % |
+| V2 | 16.32 % | 43.47 % | -14.6 / -16.8 / -16.0 % |
+| V3 | 17.03 % | 40.76 % | -16.0 / -15.1 / -17.0 % |
+| V4 | 15.18 % | 41.39 % | -14.2 / -13.9 / -15.2 % |
+| V5 | 17.02 % | 40.76 % | -16.0 / -15.1 / -17.0 % |
+| V6 | 11.31 % | 29.36 % | -11.1 / -10.7 / -11.3 % |
+
+- **V1 (relative weighting)** removes the small-vs-large-model bias and shrinks the tail (MaxAPE 86 -> 62 %), but with every
+  term still 1/GHz the relative fit now trades the clocks the other way (in-sample -3 % at 1500, -24 % at 2400 MHz): the
+  median gets worse.
+- **V2 (clock-free twins)** makes the error flat across clocks (in-sample -15 to -17 % at every clock), as the diagnosis
+  predicted; MaxAPE 43.7 %.
+- **V3 (refined classes)** helps the classes it targets (swin, shufflenet, the SE models; MaxAPE 41.0 %).
+- **V4 (AI split at 32)** buys a little P90 (29.7 %) and costs a little median: one fixed threshold is a blunt cut.
+- **V5 (hardware roofline)** is V3 to within 0.01 point: with a ridge of 4-6.4 FLOP/byte (16 FLOP/cycle/core, 17.07 GB/s)
+  almost every conv / matmul row sits on the compute side, where the column is collinear with flops/(GHz x T^beta).
+- **V6 (output elements)** is the one large gain (MdAPE 19.45 -> 12.67 %, MaxAPE 41.0 -> 30.9 %, in-sample 17.0 -> 11.3 %):
+  the time per flop falling with the GEMM reduction length K (section 2.2) is what the a*flops + b*bytes form missed.
+
+What keeps V6 above the exit:
+
+1. **A uniform negative level bias of the relative fit.** In-sample, V6 is -11 % in the median at every clock (all
+   `weight: model` variants share it). On the training profiles themselves every class comes out slightly low (median over
+   profiles of (predicted - measured) / latency: conv_1x1 -2.4 %, dispatch -1.6 %, act -1.4 %, conv_kxk, norm, pool_window
+   a few tenths each), and the profile totals are -7.4 % in the median: least squares on individual ops, with a misspecified
+   per-op form, does not constrain the class sums the prediction adds up. LOMO, V6's median signed error is -12.1 / -13.5 /
+   -12.0 % at 1500 / 2000 / 2400 MHz and all ten worst rows are under-predictions. This alone keeps the median above 7.9 %.
+   The natural next step (not taken here: one round) is to fit on per-(profile, class) sums or to add one multiplicative
+   calibration of the totals fitted on the training profiles of each fold.
+2. **Large YOLO at 640/960 px.** yolo11m_960 -31 %, yolo11s_960 -28 %, yolo11m_640 -24 to -26 %, yolo11n_960 -26 %: the
+   largest activation maps are slower per flop than anything the features describe, on top of the missing pre/post-processing
+   (section 2.3, -1 to -9 %; its fix belongs in tools/op_graph.py).
+3. **Too few models of a kind.** maxvit (-23 %, its einsum unseen when it is held out, flagged), vitb16 (-18 to -25 %, the
+   only ViT at 197 tokens), vitl32 (-15 %).
+
+## 6. What changed in the code
+
+- `opdata.py`: `refined_class`, `refine_ops` (refined classes, cat bytes imputation), `gemm_k`, `FLOP_CLASSES`, `VIEWS`,
+  `CATS`, `GLOBAL_POOLS`. `op_class`, `op_features` and the loaders are unchanged.
+- `mode_a_models.py`, M6OpSum only: the options `weight`, `clock_free`, `refine`, `ai_split`, `roofline`, `out_term` (all off
+  by default, so `M6OpSum().fit(frame, "latency_ms", {"beta": b})` is the Task 8b model), `row_weights`, `dispatch_coef_free_`;
+  options are attributes set at fit time and read with getattr(..., off) in predict / unseen_classes, so a Task 8b pickle
+  predicts as before; an unknown option is a ValueError. GRIDS (beta only) and the AUTO lists are unchanged.
+- `opsum_lomo.py`: `VARIANTS` (as declared), `PICK = "V6"` (default of `run`), `pick_beta` and `run` take the variant
+  params, `pick_variant`, `run_variants`. `cli.py opsum-lomo`: `--variant`, `--variants-out`.

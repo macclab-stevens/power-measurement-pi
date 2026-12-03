@@ -305,6 +305,69 @@ def flops_cross_check(graph: pd.DataFrame) -> float:
 
 OP_COLUMNS = ["name", "input_shapes", "op_class", "calls", "flops", "bytes"]
 
+# ---- Task 8c: refined classes for M6OpSum's `refine` option and the GEMM reduction length for its `out_term` ------------------
+# The 8c diagnosis (reports/r7/opsum_diagnosis.md) found classes that mix different cost mechanisms: `memory` holds metadata-only
+# views (~5-15 us a call), real copies (cost per byte) and cat/stack (a TensorList input: 0 bytes known, ~0.8 ms a call), so one
+# per-call coefficient over-charges every view; `pool` holds windowed pools (k x k work per output) and the SE blocks' global
+# pools; a featureless einsum (0 flops, 0 bytes) drives matmul's per-call cost; `attention` exists in three models only and is
+# GEMM work. op_class stays as it is (8a/8b and the store use it); refine_ops maps a frame's rows to the refined classes.
+FLOP_CLASSES = ("conv_dw", "conv_1x1", "conv_kxk", "matmul", "attention")
+VIEWS = {"view", "permute", "transpose", "swapaxes", "t", "select", "slice", "narrow", "unsqueeze", "squeeze", "expand",
+         "expand_as", "alias", "flatten", "unflatten", "chunk", "split", "split_with_sizes", "dropout", "lift_fresh"}
+CATS = {"cat", "stack"}
+GLOBAL_POOLS = {"adaptive_avg_pool2d", "adaptive_max_pool2d"}
+
+
+def refined_class(name: str, op_class: str, flops: float, nbytes: float) -> str:
+    """Refined class of one op row: memory -> memory_view / memory_cat / memory_copy, pool -> pool_window / pool_global,
+    attention -> matmul, and a flop-class row with neither flops nor bytes (unrecoverable shapes) -> <class>_opaque."""
+    b = _base(name)
+    if op_class == "memory":
+        return "memory_view" if b in VIEWS else "memory_cat" if b in CATS else "memory_copy"
+    if op_class == "pool":
+        return "pool_global" if b in GLOBAL_POOLS else "pool_window"
+    if op_class in FLOP_CLASSES:
+        cls = "matmul" if op_class == "attention" else op_class
+        return f"{cls}_opaque" if flops == 0 and nbytes == 0 else cls
+    return op_class
+
+
+def refine_ops(ops: pd.DataFrame) -> pd.DataFrame:
+    """A copy of ONE frame's op rows (one profile or one op graph: name, op_class, calls, flops, bytes) with refined op_class,
+    and the unknown bytes of memory_cat rows imputed as calls x the frame's mean input bytes per call of its `act` ops (the
+    activations being concatenated are of that size), else of all its ops with bytes; 0 when the frame has none. Pi and NUC
+    rows go through this same function, so both carry identical refined features."""
+    out = ops.copy()
+    out["op_class"] = [refined_class(n, c, f, b) for n, c, f, b in zip(out["name"], out["op_class"], out["flops"], out["bytes"])]
+    cat = (out["op_class"] == "memory_cat") & (out["bytes"] == 0)
+    if cat.any():
+        has = out["bytes"] > 0
+        ref = out[has & (out["op_class"] == "act")]
+        ref = ref if ref["calls"].sum() > 0 else out[has & ~cat]
+        per_call = float(ref["bytes"].sum() / ref["calls"].sum()) if ref["calls"].sum() > 0 else 0.0
+        out.loc[cat, "bytes"] = out.loc[cat, "calls"] * per_call
+    return out
+
+
+def gemm_k(name: str, input_shapes) -> float:
+    """Reduction length K of the GEMM an op performs, from its input shapes: conv2d C_in/groups x kh x kw (= weight[1:] of the
+    weight), linear in_features, matmul / mm / bmm / addmm the inner dimension, multi-head attention the embedding dim, SDPA the
+    head dim; 0 when unknown. flops / (2K) is then the op's output elements (M6OpSum `out_term`)."""
+    b, s = _base(name), parse_json(input_shapes)
+    t = [x for x in s if isinstance(x, list) and x]
+    if b == "conv2d":
+        g = _conv_geometry(s)
+        return float(g[2] * g[3] * g[4]) if g else 0.0
+    if b == "linear" and len(t) >= 2 and len(t[1]) == 2:
+        return float(t[1][1])
+    if b == "addmm" and len(t) >= 3:
+        return float(t[1][-1])
+    if b in ("matmul", "mm", "bmm") and len(t) >= 2:
+        return float(t[0][-1])
+    if b in ("_native_multi_head_attention", "scaled_dot_product_attention") and t and len(t[0]) >= 3:
+        return float(t[0][-1])
+    return 0.0
+
 
 class OpGraphStore:
     """(base_model, imgsz, quant) -> op rows (OP_COLUMNS; no times, no dispatch row). A Pi profile is preferred over a NUC graph,

@@ -8,8 +8,15 @@ recorded in the frozen R6 manifest. Both are scored on the SAME rows (those M6Op
 configurations, not holdouts, hence exploratory=false in the output. beta of M6OpSum is chosen per fold from its grid by the MdAPE
 over the TRAINING models' own R6 rows (never the held-out model's), so no held-out number picks it.
 Exit criterion of the spec: median APE <= 7.9 %, worst APE <= 20 %.
+
+Task 8c: M6OpSum's options are run as the variants declared in reports/r7/opsum_diagnosis.md before any of them was run
+(`VARIANTS`, a ladder V1 -> V2 -> V3, then V4 / V5 / V6 each adding one efficiency feature to V3); `run_variants` scores every
+one on the same rows (-> reports/r7/opsum_variants.csv) and `pick_variant` applies the declared rule. `PICK` is the result and
+the default of `run`.
 """
 from __future__ import annotations
+
+import json
 
 import numpy as np
 import pandas as pd
@@ -18,6 +25,14 @@ import mode_a_models as mm
 import opdata
 
 MEDIAN_LIMIT, WORST_LIMIT = 0.079, 0.20
+
+# the variants as declared (opsum_diagnosis.md section 3); beta is never fixed here, pick_beta chooses it per fold
+_V1 = {"weight": "model"}
+_V2 = {**_V1, "clock_free": True}
+_V3 = {**_V2, "refine": True}
+VARIANTS: dict[str, dict] = {"baseline": {}, "V1": _V1, "V2": _V2, "V3": _V3, "V4": {**_V3, "ai_split": 32.0},
+                             "V5": {**_V3, "roofline": True}, "V6": {**_V3, "out_term": True}}
+PICK = "V6"           # the declared rule on the 96 R6 rows (reports/r7/opsum_variants.csv): lowest LOMO MdAPE
 
 
 def eval_rows(table: pd.DataFrame) -> pd.Series:
@@ -29,16 +44,17 @@ def _ape(pred, y) -> np.ndarray:
     return np.abs(np.asarray(pred, float) - np.asarray(y, float)) / np.asarray(y, float)
 
 
-def pick_beta(train_profiles: pd.DataFrame, train_rows: pd.DataFrame, store) -> tuple[float, bool]:
+def pick_beta(train_profiles: pd.DataFrame, train_rows: pd.DataFrame, store, params: dict | None = None) -> tuple[float, bool]:
     """(beta, scored). beta of the M6OpSum grid with the lowest median APE on the training models' own R6 rows whose thread count
     no training profile has (beta only matters there; at the profiled thread count it cancels into the fitted coefficient). With no
-    such row nothing can choose beta: (1.0, False). Ties keep the first grid point, so the choice is deterministic."""
+    such row nothing can choose beta: (1.0, False). Ties keep the first grid point, so the choice is deterministic. Every candidate
+    is fitted with the variant's `params` (the M6OpSum options) plus its beta."""
     rows = train_rows[~train_rows["threads"].isin(set(train_profiles["threads"]))]
     best, best_score = None, np.inf
     for g in mm.grid_for(mm.GRIDS, "M6OpSum", "latency_ms"):
         if rows.empty:
             break
-        p = mm.M6OpSum(store).fit(train_profiles, "latency_ms", g).predict(rows)
+        p = mm.M6OpSum(store).fit(train_profiles, "latency_ms", {**(params or {}), **g}).predict(rows)
         ok = np.isfinite(p)
         score = float(np.median(_ape(p[ok], rows["latency_ms"].to_numpy(float)[ok]))) if ok.any() else np.inf
         if score < best_score:
@@ -46,8 +62,11 @@ def pick_beta(train_profiles: pd.DataFrame, train_rows: pd.DataFrame, store) -> 
     return (float(best), True) if best is not None else (1.0, False)
 
 
-def run(profiles: pd.DataFrame, table: pd.DataFrame, graph_dir, m4_params: dict) -> tuple[pd.DataFrame, dict]:
-    """(per-row frame, summary). `profiles` is an opdata.load_profiles frame, `table` the R6 configuration table."""
+def run(profiles: pd.DataFrame, table: pd.DataFrame, graph_dir, m4_params: dict,
+        m6_params: dict | None = None) -> tuple[pd.DataFrame, dict]:
+    """(per-row frame, summary). `profiles` is an opdata.load_profiles frame, `table` the R6 configuration table, `m6_params` the
+    M6OpSum options of the variant (default: the picked one, VARIANTS[PICK]); beta is added per fold."""
+    m6_params = dict(VARIANTS[PICK] if m6_params is None else m6_params)
     store = opdata.OpGraphStore(graph_dir=graph_dir)
     scope = table[eval_rows(table)]
     models = sorted(set(profiles["base_model"]) & set(scope["base_model"]))
@@ -57,8 +76,8 @@ def run(profiles: pd.DataFrame, table: pd.DataFrame, graph_dir, m4_params: dict)
         if train_p.empty:
             continue
         held = scope[scope["base_model"] == m]
-        beta, scored = pick_beta(train_p, scope[scope["base_model"].isin(set(train_p["base_model"]))], store)
-        m6 = mm.M6OpSum(store).fit(train_p, "latency_ms", {"beta": beta})
+        beta, scored = pick_beta(train_p, scope[scope["base_model"].isin(set(train_p["base_model"]))], store, m6_params)
+        m6 = mm.M6OpSum(store).fit(train_p, "latency_ms", {**m6_params, "beta": beta})
         p6 = m6.predict(held)
         ok = np.isfinite(p6)
         skipped += int((~ok).sum())
@@ -82,7 +101,7 @@ def run(profiles: pd.DataFrame, table: pd.DataFrame, graph_dir, m4_params: dict)
     rows = pd.concat(out, ignore_index=True) if out else pd.DataFrame(
         columns=["base_model", "imgsz", "threads", "cpu_mhz", "latency_ms", "m6_pred_ms", "m4_pred_ms", "m6_ape", "m4_ape",
                  "m6_beta", "unseen_classes", "exploratory"])
-    s = {"n_models": len(folds), "n_rows": len(rows), "n_skipped": skipped, "betas": folds, "exploratory": False,
+    s = {"n_models": len(folds), "n_rows": len(rows), "n_skipped": skipped, "betas": folds, "exploratory": False, "m6_params": m6_params,
          "beta_default_folds": defaulted, "unseen_models": sorted(unseen_models),
          "train_models_m6_median": float(np.median(n6)) if n6 else float("nan"),
          "train_models_m4_median": float(np.median(n4)) if n4 else float("nan")}
@@ -96,3 +115,33 @@ def run(profiles: pd.DataFrame, table: pd.DataFrame, graph_dir, m4_params: dict)
         s[f"{k}_maxape_clean"] = float(clean[f"{k}_ape"].max()) if len(clean) else float("nan")
     s["criterion_met"] = bool(len(rows) and s["m6_mdape"] <= MEDIAN_LIMIT and s["m6_maxape"] <= WORST_LIMIT)
     return rows, s
+
+
+def pick_variant(summary: pd.DataFrame) -> str:
+    """The declared rule: lowest LOMO MdAPE, MdAPEs equal to 0.1 percentage point being a tie, broken by the lower MaxAPE."""
+    t = summary.assign(_md=(100 * summary["m6_mdape"]).round(1))
+    return str(t.sort_values(["_md", "m6_maxape"], kind="stable").iloc[0]["variant"])
+
+
+def run_variants(profiles: pd.DataFrame, table: pd.DataFrame, graph_dir, m4_params: dict,
+                 variants: dict[str, dict] | None = None) -> pd.DataFrame:
+    """One summary row per variant (default `VARIANTS`), every one scored by `run` on the same rows (asserted), M4Physics with
+    it: variant, params (JSON), rows / models, M6OpSum MdAPE / P90 / MaxAPE and its worst row, M4Physics MdAPE / MaxAPE, the
+    criterion verdict, and `picked` (the `pick_variant` choice)."""
+    out, keys = [], None
+    for name, params in (VARIANTS if variants is None else variants).items():
+        rows, s = run(profiles, table, graph_dir, m4_params, params)
+        k = list(zip(rows["base_model"], rows["imgsz"], rows["threads"], rows["cpu_mhz"]))
+        if keys is not None and k != keys:
+            raise RuntimeError(f"variant {name} scored other rows than the first variant")
+        keys = k
+        w = rows.loc[rows["m6_ape"].idxmax()] if len(rows) else None
+        out.append({"variant": name, "params": json.dumps(params, sort_keys=True), "n_rows": s["n_rows"], "n_models": s["n_models"],
+                    "n_skipped": s["n_skipped"], "m6_mdape": s["m6_mdape"],
+                    "m6_p90": float(rows["m6_ape"].quantile(0.9)) if len(rows) else float("nan"), "m6_maxape": s["m6_maxape"],
+                    "worst_model": "" if w is None else f"{w['base_model']}_{int(w['imgsz'])}@{int(w['cpu_mhz'])}/t{int(w['threads'])}",
+                    "worst_ape": float("nan") if w is None else float(w["m6_ape"]), "m4_mdape": s["m4_mdape"],
+                    "m4_maxape": s["m4_maxape"], "criterion_met": s["criterion_met"], "exploratory": False})
+    t = pd.DataFrame(out)
+    t["picked"] = t["variant"] == pick_variant(t) if len(t) else []
+    return t
