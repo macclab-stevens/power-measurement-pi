@@ -25,9 +25,20 @@ def blind(**kw):
     return tiers.tier_of(Request(**{"model": "resnet50", "macs": 4e9, **kw}), CTX)
 
 
-def test_calibrated_with_timing_even_fp16():
+def test_calibrated_with_timing_but_a_timed_fp16_is_refused():
     assert tiers.tier_of(Request("resnet18"), CTX).tier == "calibrated"
-    assert tiers.tier_of(Request("resnet18", quant="fp16"), CTX).tier == "calibrated"
+    t = tiers.tier_of(Request("resnet18", quant="fp16"), CTX)           # Ruling 34 (amends 28): a timing does not unlock it
+    assert t.tier == "refuse" and "precision fp16 is not a training precision" in t.reason
+    assert tiers.tier_of(Request("resnet18", quant="int8-static"), CTX).tier == "refuse"
+
+
+def test_precision_refusal_is_one_shared_rule():
+    r = tiers.precision_refusal("int8", frozenset({"fp32"}), timed=True)
+    assert r == "precision int8 is not a training precision of the frozen bundle (refuse; tiers.tier_of)"
+    assert tiers.precision_refusal("int8-static", {"fp32"}) .startswith("precision int8-static is not")
+    assert tiers.precision_refusal("fp32", {"fp32"}) is None and tiers.precision_refusal("fp16", {"fp16", "fp32"}) is None
+    assert tiers.precision_refusal("int8-dynamic", {"int8", "fp32"}) is None      # int8-* normalise to int8
+    assert tiers.tier_of(Request("resnet50", macs=4e9, quant="fp16"), CTX).reason == tiers.precision_refusal("fp16", CTX.train_precisions)
 
 
 def test_blind_supported_and_unchecked():
@@ -41,7 +52,8 @@ def test_wide_rules():
     assert blind(model="vitb16").tier == "wide"                      # family not in training
     assert blind(novel=True).tier == "wide"
     assert blind(macs=1e12).tier == "wide"
-    assert blind(macs=float("nan")).tier == "wide"
+    t = blind(macs=float("nan"))                                     # M12: not a misleading "outside the training range"
+    assert t.tier == "wide" and t.reason == "MACs unknown"
     assert blind(op_graph=graph(conv_kxk=90.0, other=10.0)).tier == "wide"
     t = blind(unseen_classes=("scan",))                              # Ruling 23
     assert t.tier == "wide" and "scan" in t.reason
@@ -103,7 +115,8 @@ def test_cli_scored_prints_four_flags(tmp_path, capsys):
 
 def test_fp16_flag_text():
     assert mission.FP16_FLAG.startswith("fp16 speed on the Pi 5 CPU is model-dependent")
-    assert "200x slower" in mission.FP16_FLAG and mission.FP16_FLAG.endswith("(calibrated tier)")
+    assert "200x slower" in mission.FP16_FLAG and mission.FP16_FLAG.endswith("(Phase 3)")
+    assert "calibrated tier" not in mission.FP16_FLAG
 
 
 # ---- fix round 1 ---------------------------------------------------------------------------------------------------------------
@@ -219,4 +232,4 @@ def test_more_tier_rules():
 
 def test_fp16_flag_full_text():
     assert mission.FP16_FLAG == ("fp16 speed on the Pi 5 CPU is model-dependent (resnet18 ran 1.6x faster, vit_b_16 about 200x "
-                                 "slower than fp32): time it (calibrated tier)")
+                                 "slower than fp32); fp16 is not quoted until fp16 power data exists (Phase 3)")

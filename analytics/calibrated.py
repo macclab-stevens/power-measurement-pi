@@ -95,6 +95,8 @@ def _record(p: Path) -> TimingRecord:
         raise ValueError(f"not a {SCHEMA} file")
     if d.get("refused"):
         raise ValueError(f"refused run ({d.get('refused_reason')})")
+    if d.get("task", "image") != "image":      # M2: LM timings (prefill / decode) get their own loader with the Phase 4 wiring
+        raise ValueError(f"task {d.get('task')!r} is not an image timing (LM timings are not read here)")
     lat = d["latency_ms_per_image"]
     clock = record_clock(d)
     t = float(lat["mean"])
@@ -121,8 +123,9 @@ def load_timing_by_clock(paths, warnings: list | None = None) -> dict:
             warnings.append(f"skipped timing file {p}: threads {r.threads} batch {r.batch} (the frozen power model covers "
                             "threads 4, batch 1 only)")
             continue
-        if r.quant != "fp32":
+        if r.quant != "fp32":       # Ruling 34: the tier label (tiers.tier_of) and the quote path agree: an untrained precision is refused
             warnings.append(f"{p}: quant {r.quant} timings are not used yet (fp32 only); {r.model} stays blind")
+            continue
         k = ((r.model, r.imgsz, r.quant), r.clock_mhz)
         if k not in best or _when(r) > _when(best[k]):
             best[k] = r

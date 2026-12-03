@@ -544,3 +544,69 @@ def test_cli_margin_and_peaks_options(frozen, tmp_path, capsys):
     assert cli.main(["mission-predict", str(p), "--battery-wh", "10", "--margin", "0.5", "--peaks", str(pm)]) == 0
     more = capsys.readouterr().out
     assert "margin 50 %" in more and req(more) == pytest.approx(req(base) * 1.5 / 1.25, rel=2e-3)
+
+
+# ------------------------------------------------------------------ final-fix round: C1 (Ruling 34) and I2 (Ruling 36)
+
+PRECISION_REASON = "precision {} is not a training precision of the frozen bundle (refuse; tiers.tier_of)"
+
+
+def _prec_prof(tmp_path):
+    p = tmp_path / "prec.json"
+    p.write_text(json.dumps({"rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [
+        {"kind": "idle", "duration_s": 30},
+        {"kind": "load", "model": "resnet18", "imgsz": 224, "quant": "int8"},
+        {"kind": "infer", "model": "resnet18", "imgsz": 224, "n_images": 5, "quant": "int8"},
+        {"kind": "load", "model": "mbv3", "imgsz": 224, "quant": "fp16"},
+        {"kind": "infer", "model": "mbv3", "imgsz": 224, "n_images": 5, "quant": "fp16"},
+        {"kind": "infer", "model": "resnet18", "imgsz": 224, "n_images": 5}]}))
+    return p
+
+
+def test_cli_refuses_untrained_precisions_and_sizes_no_battery(frozen, tmp_path, capsys):
+    p = _prec_prof(tmp_path)
+    assert cli.main(["mission-predict", str(p), "--battery-wh", "5"]) == 0
+    out = capsys.readouterr().out
+    assert PRECISION_REASON.format("int8") in out and PRECISION_REASON.format("fp16") in out
+    assert "LOWER BOUND (incomplete)" in out
+    assert "NOT SIZED" in out and "4 phase(s) not priced" in out
+    assert "required capacity:" in out and "required capacity 0" not in out and "missions per charge" not in out
+    assert "sensitivity" not in out
+    per_image = out.split("per image:")[1].split("total")[0]                         # no per-image quote for the refused keys
+    assert "resnet18" in per_image and "int8" not in per_image and "fp16" not in per_image
+
+
+def test_cli_timed_non_fp32_does_not_unlock_a_quote(frozen, tmp_path, capsys, monkeypatch):
+    import calibrated
+    monkeypatch.setattr(calibrated, "TIMING_CALIBRATION", tmp_path / "none.json")
+    p = _prec_prof(tmp_path)
+    t = tmp_path / "t.json"
+    from test_calibrated import timing_doc
+    t.write_text(json.dumps(timing_doc(mean=100.0, quant="fp16")))
+    assert cli.main(["mission-predict", str(p), "--timing", str(t)]) == 0
+    out = capsys.readouterr().out
+    assert PRECISION_REASON.format("fp16") in out and "calibrated: measured latency" not in out
+
+
+def test_fp32_missions_are_unchanged_by_the_precision_rule(frozen, tmp_path, capsys):
+    p = _cli_prof(tmp_path)
+    assert cli.main(["mission-predict", str(p), "--battery-wh", "5"]) == 0
+    out = capsys.readouterr().out
+    assert "NOT SIZED" not in out and "LOWER BOUND" not in out and "required capacity 0." in out and "missions per charge" in out
+
+
+def test_incomplete_mission_is_not_sized_and_peaks_name_the_exclusions(frozen, tmp_path, capsys):
+    assert not mission.PERIPHERAL_CSV.exists()
+    prof = {"rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [
+        {"kind": "idle", "duration_s": 60}, {"kind": "infer", "model": "resnet18", "imgsz": 224, "n_images": 5},
+        {"kind": "camera", "fps": 5, "duration_s": 60}]}
+    p = tmp_path / "cam.json"
+    p.write_text(json.dumps(prof))
+    pm = tmp_path / "pm.csv"
+    pd.DataFrame([{"family": "*", "kind": k, "r_p99_10ms": 1.1, "r_max_1ms": 1.5, "n_cells": 9} for k in ("infer", "load", "idle")]).to_csv(pm, index=False)
+    assert cli.main(["mission-predict", str(p), "--battery-wh", "10", "--peaks", str(pm)]) == 0
+    out = capsys.readouterr().out
+    assert "LOWER BOUND (incomplete)" in out
+    assert re.search(r"required capacity: NOT SIZED .* 1 phase\(s\) not priced \(.*2 camera.*no peripheral data", out)
+    assert "missions per charge" not in out and "sensitivity" not in out
+    assert "peak excludes phases 2: no peak model for kind camera" in out

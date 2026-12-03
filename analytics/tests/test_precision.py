@@ -14,8 +14,8 @@ import tables
 import test_lockbox4 as t4
 from test_mode_a_models import make_frame
 
-FP16_FLAG = ("fp16 speed on the Pi 5 CPU is model-dependent (resnet18 ran 1.6x faster, vit_b_16 about 200x slower than fp32): "
-             "time it (calibrated tier)")
+FP16_FLAG = ("fp16 speed on the Pi 5 CPU is model-dependent (resnet18 ran 1.6x faster, vit_b_16 about 200x slower than fp32); "
+             "fp16 is not quoted until fp16 power data exists (Phase 3)")
 assert FP16_FLAG == mission.FP16_FLAG      # the literal text is pinned here
 
 
@@ -158,7 +158,7 @@ def test_predict_mission_carries_quant_and_flags_fp16():
         {"kind": "infer", "model": "shufv2x05", "imgsz": 224, "n_images": 5, "quant": "fp16"},
         {"kind": "load", "model": "shufv2x05", "imgsz": 224},
         {"kind": "infer", "model": "shufv2x05", "imgsz": 224, "n_images": 5}]}
-    res = lockbox4.predict_mission(prof, t4._ctx(), t4._load_model(), t4.IDLE)
+    res = lockbox4.predict_mission(prof, t4._ctx(), t4._load_model(), t4.IDLE, train_precisions=("fp32", "fp16"))
     assert FP16_FLAG in res["flags"]
     assert set(res["per_image"]) == {("shufv2x05", 224), ("shufv2x05", 224, "fp16")}
     assert res["complete"]
@@ -223,4 +223,4 @@ def test_override_for_an_unknown_key_warns():
     stale = {("shufv2x05", 224): t4_pi(1.0)}                         # fp32 key: the phase is fp16
     with pytest.warns(UserWarning, match=r"shufv2x05"):
         lockbox5.predict_mission(prof, t4._ctx(), t4._load_model(), t4._load_model(), None, t4.IDLE,
-                                 per_image_override=stale)
+                                 per_image_override=stale, train_precisions=("fp32", "fp16"))

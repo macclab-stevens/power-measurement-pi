@@ -335,3 +335,20 @@ def test_timing_calibration_offset_and_transfer_rel_load(tmp_path):
     for bad in ({"offset_ms": 80.0}, {"offset_ms": float("nan")}, {"transfer_rel": 1.0}, {"transfer_rel": -0.1}):
         with pytest.raises(lb.LockboxError):
             calibrated.load_timing_calibration(write(tmp_path, "bad.json", {"scale": 1.0, "rel": 0.02, **bad}))
+
+
+def test_non_fp32_timings_are_dropped_so_the_tier_label_matches_the_quote_path(tmp_path):
+    """Ruling 34: an int8 / fp16 timing no longer enters the dict (tier_of would otherwise call a timed fp16 request calibrated)."""
+    write(tmp_path, "a.json", timing_doc(quant="fp16"))
+    write(tmp_path, "b.json", timing_doc(quant="fp32"))
+    warns: list = []
+    tim = calibrated.load_timing_by_clock(tmp_path, warns)
+    assert {k[0][2] for k in tim} == {"fp32"} and any("fp16" in w for w in warns)
+
+
+def test_lm_timing_files_are_not_image_records(tmp_path):
+    """M2: a task != image timing (prefill / decode of an LM) is skipped with a warning, never colliding with an image key."""
+    doc = {**timing_doc(model="hf-config:smollm2"), "task": "lm"}
+    write(tmp_path, "lm.json", doc)
+    warns: list = []
+    assert calibrated.load_timing(tmp_path, warns) == {} and any("not an image timing" in w for w in warns)

@@ -47,6 +47,7 @@ import lockbox_checks as checks
 import lockbox_score as ls
 import mission
 import mode_a
+import tiers
 import mode_a_models as mm
 import qc as qcm
 import r5
@@ -294,19 +295,24 @@ def check_offsets(profile: dict, offsets) -> None:
 
 
 def predict_mission(profile: dict, ctx: Ctx, load_model: mission.LoadModel, idle: pd.DataFrame, offsets: dict | None = None,
-                    share: dict | None = None) -> dict:
+                    share: dict | None = None, train_precisions=None) -> dict:
     """mission.compose of `profile` (analytics format; `repeat` items are expanded) with per-image predictions from `ctx`, the
-    load model and the frozen idle table. Adds profile (the expanded one), board_J and harness_share to the result."""
+    load model and the frozen idle table. Adds profile (the expanded one), board_J and harness_share to the result. A model phase
+    whose precision is not in `train_precisions` (default: the bundle's FIXED precision, fp32) is refused, not priced
+    (Ruling 34: `tiers.precision_refusal`)."""
     prof = {**profile, "phases": mission.expand_repeats(profile["phases"])}
     mission.validate_profile(prof)
     check_offsets(prof, offsets)
-    keys = sorted({mission.phase_key(p) for p in prof["phases"] if p["kind"] in ("load", "infer")})
-    pimg, feats = predict_per_image(ctx, keys, prof["cpu_mhz"], prof["rig"])
+    refuse = tiers.refused_phases(prof["phases"], {FIXED["precision"]} if train_precisions is None else train_precisions)
+    live = [p for i, p in enumerate(prof["phases"]) if i not in refuse]
+    keys = sorted({mission.phase_key(p) for p in live if p["kind"] in ("load", "infer")})
+    pimg, feats = predict_per_image(ctx, keys, prof["cpu_mhz"], prof["rig"]) if keys else ({}, pd.DataFrame())
     params = {row_key(r): (float(r.params), float(r.weight_bytes)) for r in feats.itertuples()}
     loads = {k: load_model.predict(k[0], k[1], k[2] if len(k) > 2 else "fp32", prof["cpu_mhz"], params=params[k][0],
                                    weight_bytes=params[k][1] if len(k) > 2 else None)
-             for k in sorted({mission.phase_key(p) for p in prof["phases"] if p["kind"] == "load"})}
-    res = mission.compose(prof, pimg, loads, idle_for(idle, prof, offsets), offsets if prof["fan_mode"] != "full" else None)
+             for k in sorted({mission.phase_key(p) for p in live if p["kind"] == "load"})}
+    res = mission.compose(prof, pimg, loads, idle_for(idle, prof, offsets), offsets if prof["fan_mode"] != "full" else None,
+                          refuse=refuse)
     sh = (share or {}).get(prof["rig"])
     res.update({"profile": prof, "per_image": pimg, "harness_share": sh,
                 "board_J": mission.board(res["E_J"], sh) if sh is not None else None})
@@ -326,12 +332,16 @@ def explain(res: dict, bat: dict | None = None, pk: dict | None = None, show_pea
         if (pi["tier"] == "calibrated").any() else []
     L = ["phases (J, 90 % band):", ph.to_string(index=False), "", "per image:", *note, pi.to_string(index=False), "",
          f"total {res['E_J']:.2f} J ({res['Wh']:.4f} Wh), 90 % band {res['lo_J']:.2f} - {res['hi_J']:.2f} J, "
-         f"duration {res['duration_s']:.1f} s" + ("" if res["complete"] else " (INCOMPLETE: unsupported phases left out)")]
+         f"duration {res['duration_s']:.1f} s" + ("" if res["complete"] else " LOWER BOUND (incomplete): unpriced phases are left out")]
     if res.get("board_J") is not None:
         L.append(f"board energy {res['board_J']:.2f} J = Monsoon x (1 - {res['harness_share']:.3f}); "
                  f"{mission.HARNESS_ASSUMPTION}")
     L += [f"flag: {f}" for f in res["flags"]]
-    if bat:
+    unpriced = [p for p in res["phases"] if p.get("E_J") is None]
+    if bat and unpriced:      # Ruling 36: never size a battery from an incomplete mission
+        what = "; ".join(f"{p['i']} {p['kind']}: {p.get('reason') or 'unsupported phase kind'}" for p in unpriced)
+        L += ["", f"required capacity: NOT SIZED \u2014 {len(unpriced)} phase(s) not priced ({what})"]
+    elif bat:
         L += ["", f"battery: draws {bat['battery_J']:.1f} J ({bat['battery_Wh']:.4f} Wh) per mission, "
                   f"{100 * bat['fraction_of_usable']:.2f} % of the usable {bat['usable_Wh']:.2f} Wh, "
                   f"{bat['missions_per_charge']:.1f} missions per charge"]
@@ -355,6 +365,11 @@ def explain(res: dict, bat: dict | None = None, pk: dict | None = None, show_pea
                   f"p99 over 10 ms up to {pk['p99_W']:.2f} W",
                   "load / swap phases report the same model's infer peak: they end with the first forward (via infer)",
                   "peaks are Monsoon-side values (they include the harness), which is conservative for sizing"]
+            if pk.get("excluded"):
+                by: dict = {}
+                for x in pk["excluded"]:
+                    by.setdefault(x["reason"], []).append(str(x["i"]))
+                L.append("peak excludes phases " + "; ".join(f"{', '.join(ix)}: {why}" for why, ix in by.items()))
     return "\n".join(L)
 
 

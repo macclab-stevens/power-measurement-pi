@@ -330,7 +330,8 @@ def cmd_mission_predict(args) -> int:
                                                                       calibrated.load_power_model(b["man"]))
                 cal_flags = notes["flags"] if over else []
             res = lockbox5.predict_mission(prof, b["ctx"], b["load_model"], b["swap_model"], b["idle_model"], b["idle"],
-                                           b["offsets"], b["share"], per_image_override=over)
+                                           b["offsets"], b["share"], per_image_override=over,
+                                           train_precisions={b["man"]["fixed"]["precision"]})
             res["flags"] = [*res["flags"], *cal_flags]
         else:
             if args.timing:

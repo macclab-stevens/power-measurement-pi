@@ -1,10 +1,11 @@
 """R7 support tiers and split battery-readiness flags.
 
 A request (model, imgsz, precision, threads, batch) lands in one of four tiers, in this order of precedence:
-  refuse            a rule the models cannot answer: LLM without LM training data, threads != 4, batch != 1, or (blind only) a
-                    precision outside the training precisions. The reason names the rule.
-  calibrated        a valid timing record exists for (model, imgsz, quant): energy = measured latency x predicted power. A
-                    calibrated fp16 request is allowed even though fp16 is not a training precision (Ruling 28).
+  refuse            a rule the models cannot answer: LLM without LM training data, threads != 4, batch != 1, or a precision outside
+                    the training precisions, timed or not (Ruling 34, amending 28: the power for that precision is untrained and the
+                    calibrated quote path is fp32-only). `precision_refusal` is the one rule, shared with mission-predict.
+  calibrated        a valid timing record exists for (model, imgsz, quant) at a training precision: energy = measured latency x
+                    predicted power.
   blind-supported   family in the training table (`family_of`), novelty flag false, MACs inside the training range, no op class
                     without a training coefficient (Ruling 23: `unseen_classes` non-empty -> wide) and >= 99 % of static flops in
                     op classes present in the Pi profile training set. The last criterion needs a NUC op graph; without one it is
@@ -79,6 +80,31 @@ class Tier:
     unchecked: tuple = ()
 
 
+def precision_of_quant(quant) -> str:
+    """The precision of a quant string: every int8-* variant is `int8`, anything else is itself (`fp32` when empty)."""
+    q = str(quant or "fp32")
+    return "int8" if q.startswith("int8") else q
+
+
+def precision_refusal(quant, train_precisions, timed: bool = False) -> str | None:
+    """Ruling 34: the refusal reason for a request whose precision is not a training precision of the bundle, else None. One
+    rule for `tier_of` and for the mission-predict quote path (`lockbox4/5.predict_mission`), so they cannot drift. `timed` is
+    accepted and ignored on purpose: a timing file does not unlock an untrained precision, because the power for that precision is
+    untrained and the calibrated quote path is fp32-only."""
+    if precision_of_quant(quant) in {precision_of_quant(q) for q in train_precisions}:
+        return None
+    return f"precision {quant} is not a training precision of the frozen bundle (refuse; tiers.tier_of)"
+
+
+def refused_phases(phases, train_precisions) -> dict:
+    """{phase index: reason} of the model phases (load / cold_start / swap / infer) whose `quant` is not a training precision."""
+    out = {}
+    for i, p in enumerate(phases):
+        if p["kind"] in mission.MODEL_KINDS and (r := precision_refusal(p.get("quant") or "fp32", train_precisions)):
+            out[i] = r
+    return out
+
+
 def trained_flops_fraction(graph: pd.DataFrame, trained) -> float:
     """Share of the graph's static flops in op classes of `trained`; 1.0 for a graph with no flops."""
     tot = float(graph["flops"].sum())
@@ -103,16 +129,17 @@ def tier_of(req: Request, ctx: Context) -> Tier:
         return Tier(REFUSE, f"refuse rule threads: {req.threads} threads (trained at 4 only)")
     if req.batch != 1:
         return Tier(REFUSE, f"refuse rule batch: batch {req.batch} (trained at 1 only)")
+    if (why := precision_refusal(req.quant, ctx.train_precisions, timed=(req.model, int(req.imgsz), req.quant) in ctx.timings)):
+        return Tier(REFUSE, why)          # Ruling 34: before the timing check, a timed untrained precision is refused too
     if (req.model, int(req.imgsz), req.quant) in ctx.timings:
         return Tier(CALIBRATED, "valid timing record")
-    if req.quant not in ctx.train_precisions:
-        return Tier(REFUSE, f"refuse rule precision: {req.quant} is not in the training precisions "
-                            f"({', '.join(sorted(ctx.train_precisions))}); time it for a calibrated quote")
     fam = family_of(req.model)
     if fam not in {family_of(m) for m in ctx.train_models}:
         return Tier(WIDE, f"family {fam} is not in the training table")
     if req.novel:
         return Tier(WIDE, "novelty flag set")
+    if req.macs != req.macs:      # NaN: the caller did not give the MACs (M12)
+        return Tier(WIDE, "MACs unknown")
     if not (ctx.macs_lo <= req.macs <= ctx.macs_hi):
         return Tier(WIDE, f"MACs {req.macs:.3g} outside the training range [{ctx.macs_lo:.3g}, {ctx.macs_hi:.3g}]")
     if req.unseen_classes:

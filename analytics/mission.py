@@ -86,8 +86,8 @@ GENERATE_QUANTS = ("fp32", "int8-dynamic", "bf16")   # the LM's own quant (lm.LM
 NO_LM_DATA = "no LM training data"
 LM_BAND_IN_SAMPLE = "LM band is in-sample (not validated)"
 LM_CALIBRATED_BAND = "calibrated generate: the band is the blind model's band, unchanged"
-FP16_FLAG = ("fp16 speed on the Pi 5 CPU is model-dependent (resnet18 ran 1.6x faster, vit_b_16 about 200x slower than fp32): "
-             "time it (calibrated tier)")
+FP16_FLAG = ("fp16 speed on the Pi 5 CPU is model-dependent (resnet18 ran 1.6x faster, vit_b_16 about 200x slower than fp32); "
+             "fp16 is not quoted until fp16 power data exists (Phase 3)")
 
 
 def phase_key(ph: dict) -> tuple:
@@ -313,7 +313,7 @@ def peripheral_row(table: pd.DataFrame | None, ph: dict, cpu_mhz):
 
 def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: dict | None = None,
             soak: float | None = None, swaps: dict | None = None, idle_model: "IdleModel | None" = None,
-            lm=None, peripheral: pd.DataFrame | None = None) -> dict:
+            lm=None, peripheral: pd.DataFrame | None = None, refuse: dict | None = None) -> dict:
     """Energy of the mission `profile` (see the module docstring for the interval rule).
 
     per_image {(model, imgsz): PerImage}, loads {(model, imgsz): LoadPred} for `cold_start` (and `load`) phases and swaps
@@ -323,7 +323,9 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
     steps) + R gaps at idle power, see `_generate`); without it a generate phase is unsupported with reason "no LM training
     data". `peripheral` (the peripheral_power.csv table; default: that file, read once if a camera / radio phase is present)
     prices camera and radio phases. Returns E_J, lo_J, hi_J, Wh, duration_s, complete, flags and phases ({i, kind, model,
-    E_J, lo_J, hi_J, duration_s, share_pct}); an unsupported phase has E_J None and is left out of the totals."""
+    E_J, lo_J, hi_J, duration_s, share_pct}); an unsupported phase has E_J None and is left out of the totals. `refuse`
+    ({phase index: reason}, Ruling 34: `tiers.refused_phases`) marks those phases refused (not priced, `complete` False, the reason
+    in the phase record and the flags); their predictions need not be in `per_image` / `loads` / `swaps`."""
     validate_profile(profile)
     tab = _idle_df(profile, idle, offsets)
     groups: dict = {}                     # group key -> [sum of lower deltas, sum of upper deltas]
@@ -340,6 +342,12 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
         k = ph["kind"]
         row = {"i": i, "kind": k, "model": ph.get("model")}
         key = phase_key(ph) if ph.get("imgsz") is not None else None
+        if refuse and i in refuse:
+            complete = False
+            flags.append(f"refused phase {i} ({k} {ph.get('model')}): {refuse[i]}")
+            phases.append({**row, "E_J": None, "lo_J": None, "hi_J": None, "duration_s": ph.get("duration_s"),
+                           "share_pct": None, "reason": refuse[i]})
+            continue
         if ph.get("quant") == "fp16" and k in MODEL_KINDS and FP16_FLAG not in flags:
             flags.append(FP16_FLAG)
         if k == "idle":
@@ -544,26 +552,36 @@ def mission_peaks(res: dict, model: pd.DataFrame | None) -> dict | None:
     r_max_1ms), peak_A_5V1 = peak_W / 5.1 V, the ratio family and `via`. A load phase ends with the first forward, its
     highest-power part, and its composed mean includes that forward while a load ratio is relative to the load_weights
     mean, so it reports the same model's infer peak (`via` = infer, Ruling 16); the `load` rows of the model are not used.
-    A phase without a usable per-image entry (missing, t_ms <= 0) or ratio row is skipped. Monsoon-side values: they
+    A phase without a usable per-image entry (missing, t_ms <= 0) or ratio row, a kind outside PEAK_KIND (camera, radio, generate) or an
+    unpriced phase is skipped and listed in `excluded` ({i, kind, reason}; `explain` prints "peak excludes phases ..."). Monsoon-side values: they
     include the harness, which is conservative for sizing."""
     if model is None:
         return None
     import peaks
     prof = res["profile"]["phases"]
-    out = []
+    out, excluded = [], []        # excluded: the phases the peak could not cover (Ruling 36), each with its reason
+
+    def skip(p, why):
+        excluded.append({"i": p["i"], "kind": p["kind"], "reason": why})
     for p in res["phases"]:
         kind = PEAK_KIND.get(p["kind"])
-        if kind is None or p.get("E_J") is None:
+        if kind is None:
+            skip(p, f"no peak model for kind {p['kind']}")
+            continue
+        if p.get("E_J") is None:
+            skip(p, "not priced")
             continue
         if kind == "infer":
             pi = res["per_image"].get(phase_key(prof[p["i"]]))
             if pi is None or not pi.t_ms > 0:
+                skip(p, "no per-image prediction")
                 continue
             mean = pi.e_mJ / pi.t_ms
         else:
             mean = p["E_J"] / p["duration_s"] if p["duration_s"] else float("nan")
         r = peaks.peak_ratios(model, p.get("model"), kind)
         if r is None or not np.isfinite(mean):
+            skip(p, f"no peak ratio for {p.get('model') or 'idle'} {kind}" if r is None else "no mean power")
             continue
         out.append({"i": p["i"], "kind": p["kind"], "model": p.get("model"), "mean_W": mean, "p99_W": mean * r["r_p99_10ms"],
                     "peak_W": mean * r["r_max_1ms"], "peak_A_5V1": mean * r["r_max_1ms"] / SUPPLY_V, "family": r["family"],
@@ -572,7 +590,7 @@ def mission_peaks(res: dict, model: pd.DataFrame | None) -> dict | None:
         return None
     top = max(out, key=lambda p: p["peak_W"])
     return {"phases": out, "peak_W": top["peak_W"], "p99_W": max(p["p99_W"] for p in out), "peak_A_5V1": top["peak_A_5V1"],
-            "peak_phase": top["i"]}
+            "peak_phase": top["i"], "excluded": excluded}
 
 
 # ------------------------------------------------------------------ truth from the trace
