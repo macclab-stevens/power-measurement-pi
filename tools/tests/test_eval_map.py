@@ -312,3 +312,16 @@ def test_evaluate_stops_when_projected_time_exceeds_budget(tmp_path):
                     labels_dir=str(lab_dir), log=lambda *_: None, budget_s=60, probe_images=2,
                     clock=lambda: next(clock))
     assert e.value.s_per_image == pytest.approx(1000.0)
+
+
+def test_load_job_module_int8_dynamic_quantizes_the_yolo_module(monkeypatch, tmp_path):
+    """quantize_dynamic_counted returns (module, count, skipped); the int8-dynamic job path must unpack it."""
+    import sys
+    import types
+    net = nn.Sequential(nn.Linear(4, 4), nn.ReLU(), nn.Linear(4, 2))
+    fake = types.ModuleType("ultralytics")
+    fake.YOLO = lambda path: types.SimpleNamespace(model=net)
+    monkeypatch.setitem(sys.modules, "ultralytics", fake)
+    monkeypatch.setattr(em, "ensure_weights", lambda p: None)
+    module, half, n = em.load_job_module(em.fp32_job("yolo11n.pt", 640, "int8-dynamic"))
+    assert half is False and n == 2 and module is net and not module.training
