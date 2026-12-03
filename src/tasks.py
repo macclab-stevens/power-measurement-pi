@@ -151,7 +151,8 @@ class ImageTask(TaskAdapter):
         # what run.py records in run_meta (see yolo_variants.py); quantized_modules is None
         # unless an int8 variant was loaded
         self.variant = {"quant": "fp32", "prune": None, "prune_ratio": None,
-                        "quant_weights_sha256": None, "quantized_modules": None}
+                        "quant_weights_sha256": None, "quantized_modules": None,
+                        "dynamic_skipped": []}
 
     def load(self, model: str, opt):
         self._model_name = model
@@ -249,8 +250,7 @@ class ImageTask(TaskAdapter):
             else:
                 m = getattr(tvm, m_name)(weights=None, **kw).eval()
             if quant == "int8-dynamic":
-                self.variant["dynamic_skipped"] = yv.dynamic_skipped_names(m)
-                m, n = yv.quantize_dynamic_counted(m)
+                m, n, self.variant["dynamic_skipped"] = yv.quantize_dynamic_counted(m)
                 if not n:
                     raise ValueError(f"--quant int8-dynamic quantized 0 modules in torchvision {m_name}: "
                                      "it only replaces Linear layers (use ViT/Swin)")
@@ -304,8 +304,8 @@ class ImageTask(TaskAdapter):
                 raise ValueError(f"{qweights}: artifact declares {declared} quantized compute modules "
                                  f"but {self.variant['quantized_modules']} were loaded")
         elif quant == "int8-dynamic":
-            self.variant["dynamic_skipped"] = yv.dynamic_skipped_names(self._module)
-            self._module, self.variant["quantized_modules"] = yv.quantize_dynamic_counted(self._module)
+            (self._module, self.variant["quantized_modules"],
+             self.variant["dynamic_skipped"]) = yv.quantize_dynamic_counted(self._module)
             self._module.eval()
         elif quant == "fp16":
             self._module = self._module.half()
@@ -559,7 +559,8 @@ class TokenLMTask(TaskAdapter):
         self._cache = None          # KV cache at length seq (HF decode)
         self._next = None           # token fed by the next decode step
         self.variant = {"quant": "fp32", "prune": None, "prune_ratio": None,
-                        "quant_weights_sha256": None, "quantized_modules": None}
+                        "quant_weights_sha256": None, "quantized_modules": None,
+                        "dynamic_skipped": []}
 
     def load(self, model: str, opt):
         import json
@@ -606,8 +607,7 @@ class TokenLMTask(TaskAdapter):
         self.variant["quant"] = quant
         if quant == "int8-dynamic":
             import yolo_variants as yv
-            self.variant["dynamic_skipped"] = yv.dynamic_skipped_names(self._module)
-            self._module, n = yv.quantize_dynamic_counted(self._module)
+            self._module, n, self.variant["dynamic_skipped"] = yv.quantize_dynamic_counted(self._module)
             self.variant["quantized_modules"] = n
             if not n:
                 raise ValueError("--quant int8-dynamic quantized 0 modules in the LM")

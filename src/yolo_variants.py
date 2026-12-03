@@ -6,7 +6,7 @@ the standard library; torch is imported inside the functions that need it.
 
   variant_id(model_path, quant, prune_ratio)   yolo11n | yolo11n_int8d | _int8s | _fp16 | _p30
   load_artifact(path, expected_format)         torch.load + format validation (dict artifacts)
-  quantize_dynamic_counted(module)             int8-dynamic at load, in place, with the replaced-module count
+  quantize_dynamic_counted(module)             int8-dynamic at load, in place: (module, replaced count, skipped names)
   dynamic_skipped_names(module)                Linears int8-dynamic must leave float (Swin qkv/proj)
   count_quantized_modules(module)              quantized compute modules (Conv/Linear, fused too), no stubs
   quant_count_errors(quant, n)                 acceptance: never label FP32 data INT8
@@ -240,8 +240,8 @@ _FUNCTIONAL_WEIGHT_CHILDREN = ("qkv", "proj")
 
 def dynamic_skipped_names(module) -> list[str]:
     """Names of the nn.Linear layers int8-dynamic leaves in float because their parent consumes the
-    weight functionally (qkv/proj of Swin ShiftedWindowAttention[V2]); [] for ViT, LMs, YOLO. Call it
-    BEFORE quantize_dynamic_counted (it looks for plain nn.Linear). Note: analytics.static.
+    weight functionally (qkv/proj of Swin ShiftedWindowAttention[V2]); [] for ViT, LMs, YOLO. quantize_dynamic_counted
+    calls it once, before replacing anything, and returns the list. Note: analytics.static.
     quantized_mac_share assumes every Linear is quantized, so it overstates Swin int8-dynamic; the R7
     ingest must use the `dynamic_skipped` variant field (follow-up, analytics is unchanged here)."""
     import torch.nn as nn
@@ -257,7 +257,7 @@ def dynamic_skipped_names(module) -> list[str]:
 
 
 def quantize_dynamic_counted(module):
-    """(module, replaced-module count): quantize_dynamic({nn.Linear}, qint8) on qnnpack, IN PLACE.
+    """(module, replaced-module count, skipped Linear names): quantize_dynamic({nn.Linear}, qint8) on qnnpack, IN PLACE.
 
     inplace=True: the default deep-copies the model, which OOM-killed TinyLlama-1.1B (4.4 GB fp32 on
     an 8 GB Pi). The returned object is the argument; callers replace their reference and keep no
@@ -270,7 +270,8 @@ def quantize_dynamic_counted(module):
     import torch
     import torch.nn as nn
     torch.backends.quantized.engine = "qnnpack"
-    skip = set(dynamic_skipped_names(module))
+    skipped = dynamic_skipped_names(module)      # once, before the Linears are replaced
+    skip = set(skipped)
     if skip:
         spec = {n: torch.ao.quantization.default_dynamic_qconfig
                 for n, m in module.named_modules() if type(m) is nn.Linear and n not in skip}
@@ -279,7 +280,7 @@ def quantize_dynamic_counted(module):
     with warnings.catch_warnings():   # torch.ao.quantization deprecation noise, once per load
         warnings.simplefilter("ignore")
         q = torch.ao.quantization.quantize_dynamic(module, spec, dtype=torch.qint8, inplace=True)
-    return q, count_quantized_modules(q)
+    return q, count_quantized_modules(q), skipped
 
 
 def quant_count_errors(quant: str, quantized_modules: int | None) -> list[str]:

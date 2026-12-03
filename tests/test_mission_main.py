@@ -145,3 +145,16 @@ def test_latency_is_recorded_per_mode_when_a_cell_has_two_modes(rig, monkeypatch
 def test_a_single_mode_cell_records_the_same_statistics_per_mode(rig, monkeypatch, tmp_path):
     meta = _main(monkeypatch, tmp_path, "--frames", "3", "--serve", "0")
     assert meta["latency_ms_per_mode"] == {"forward": meta["latency_ms_per_frame"]}
+
+
+def test_dynamic_skipped_reaches_run_meta(rig, monkeypatch, tmp_path):
+    monkeypatch.setattr(FakeTask, "variant", {"quant": "int8-dynamic", "prune": None, "prune_ratio": None,
+                                              "quant_weights_sha256": None, "quantized_modules": 28,
+                                              "dynamic_skipped": ["features.1.0.attn.qkv"]})
+    meta = _main(monkeypatch, tmp_path, "--frames", "3", "--serve", "2")
+    assert meta["dynamic_skipped"] == ["features.1.0.attn.qkv"]
+
+
+def test_run_meta_dynamic_skipped_defaults_to_empty(rig, monkeypatch, tmp_path):
+    meta = _main(monkeypatch, tmp_path, "--frames", "3", "--serve", "2")   # fp32 variant without the key
+    assert meta["dynamic_skipped"] == []

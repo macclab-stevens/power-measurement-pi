@@ -872,6 +872,7 @@ def main():
             "prune": variant.get("prune"),
             "quant_weights_sha256": variant.get("quant_weights_sha256"),
             "quantized_modules": variant.get("quantized_modules"),
+            "dynamic_skipped": variant.get("dynamic_skipped", []),   # Linears int8-dynamic left float (Swin qkv/proj)
             # same number: real quantized Conv/Linear modules only (no Quantize/DeQuantize stubs)
             "quantized_compute_modules": variant.get("quantized_modules"),
             "executed_dtype": executed_dtype,

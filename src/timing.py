@@ -343,7 +343,7 @@ def main(argv=None) -> int:
             op_err = f"{type(e).__name__}: {e}"
     variant = getattr(task, "variant", None) or {}
     if a.quant != "fp32":               # which int8 artifact was timed (sha256 of the file) and how much of it is quantized
-        out.update({k: variant[k] for k in ("quant_weights_sha256", "quantized_modules") if k in variant})
+        out.update({k: variant[k] for k in ("quant_weights_sha256", "quantized_modules", "dynamic_skipped") if k in variant})
     if a.task == "lm":
         out.update({"mode": mode, "seq": a.seq, "gen": a.gen})
     if op_err:

@@ -53,7 +53,7 @@ def test_variant_id_defaults_and_errors():
 # ---- int8-dynamic: replaced-module count and the 0-module acceptance failure -------------------
 def test_quantize_dynamic_replaces_linear_and_leaves_original_alone():
     m = nn.Sequential(nn.Linear(8, 4))
-    q, n = yv.quantize_dynamic_counted(m)
+    q, n, _ = yv.quantize_dynamic_counted(m)
     assert n == 1
     assert ".quantized" in type(q[0]).__module__
     assert q is m and ".quantized" in type(m[0]).__module__   # in place: no fp32 copy kept (TinyLlama OOM)
@@ -63,7 +63,7 @@ def test_quantize_dynamic_replaces_linear_and_leaves_original_alone():
 
 def test_quantize_dynamic_on_conv_only_model_is_a_noop_with_count_zero():
     m = nn.Sequential(nn.Conv2d(3, 4, 3), nn.ReLU())
-    q, n = yv.quantize_dynamic_counted(m)
+    q, n, _ = yv.quantize_dynamic_counted(m)
     assert n == 0
     assert isinstance(q[0], nn.Conv2d)
 
@@ -118,7 +118,7 @@ def test_real_quantized_conv_linear_and_fused_variants_count():
 
 
 def test_zero_quantized_modules_fails_acceptance_with_clear_message():
-    _, n = yv.quantize_dynamic_counted(nn.Sequential(nn.Conv2d(3, 4, 3)))
+    _, n, _ = yv.quantize_dynamic_counted(nn.Sequential(nn.Conv2d(3, 4, 3)))
     errs = yv.quant_count_errors("int8-dynamic", n)
     assert len(errs) == 1 and "int8-dynamic quantized 0 modules" in errs[0]
     assert "float32" in errs[0] and "INT8" in errs[0]
@@ -270,7 +270,7 @@ def test_int8_dynamic_variant_records_quantized_module_count():
 @pytest.mark.filterwarnings("ignore:TypedStorage is deprecated")
 def test_int8_static_loads_artifact_and_hashes_it(tmp_path):
     net = nn.Sequential(nn.Linear(4, 4))
-    q, _ = yv.quantize_dynamic_counted(net)       # stands in for a statically quantized module
+    q, _, _ = yv.quantize_dynamic_counted(net)       # stands in for a statically quantized module
     p = _save(tmp_path, "q.pt", {"format": yv.INT8S_FORMAT, "model": q, "base_model": "yolo11n.pt",
                                  "fp32_modules": [], "calibration": {}})
     t = _task(nn.Sequential(nn.Conv2d(3, 4, 3)), quant="int8-static", quant_weights=p)
@@ -281,7 +281,7 @@ def test_int8_static_loads_artifact_and_hashes_it(tmp_path):
 
 
 def test_int8_static_artifact_declared_count_must_match_loaded_count(tmp_path):
-    q, _ = yv.quantize_dynamic_counted(nn.Sequential(nn.Linear(4, 4)))
+    q, _, _ = yv.quantize_dynamic_counted(nn.Sequential(nn.Linear(4, 4)))
     ok = _save(tmp_path, "ok.pt", {"format": yv.INT8S_FORMAT, "model": q, "base_model": "yolo11n.pt",
                                    "quantized_compute_modules": 1})
     assert _task(nn.Sequential(nn.Conv2d(3, 4, 3)), quant="int8-static",
@@ -429,9 +429,8 @@ def _swin_t():
 
 def test_swin_t_int8_dynamic_skips_functional_qkv_proj_and_runs():
     m = _swin_t()
-    skipped = yv.dynamic_skipped_names(m)
-    assert skipped and all(n.endswith(("attn.qkv", "attn.proj")) for n in skipped)
-    q, n = yv.quantize_dynamic_counted(m)
+    q, n, skipped = yv.quantize_dynamic_counted(m)        # the skipped list is computed once, inside
+    assert skipped and all(n_.endswith(("attn.qkv", "attn.proj")) for n_ in skipped)
     assert q is m and n > 0
     mods = dict(q.named_modules())
     for name in skipped:
@@ -453,8 +452,16 @@ def test_vit_b_32_and_tiny_stack_quantize_every_linear_as_before():
     v = tvm.vit_b_32(weights=None).eval()
     assert yv.dynamic_skipped_names(v) == []
     n_lin = sum(1 for x in v.modules() if type(x) is nn.Linear)
-    _, n = yv.quantize_dynamic_counted(v)
+    _, n, sk = yv.quantize_dynamic_counted(v)
+    assert sk == []
     assert n == n_lin
     lm = nn.Sequential(nn.Embedding(10, 8), nn.Linear(8, 8), nn.Linear(8, 10))
     assert yv.dynamic_skipped_names(lm) == []
-    assert yv.quantize_dynamic_counted(lm)[1] == 2
+    assert yv.quantize_dynamic_counted(lm)[1:] == (2, [])
+
+
+def test_variant_defaults_carry_empty_dynamic_skipped():
+    from tasks import ImageTask, TokenLMTask
+    assert ImageTask().variant["dynamic_skipped"] == []
+    assert TokenLMTask().variant["dynamic_skipped"] == []
+    assert _task(nn.Sequential(nn.Linear(4, 4)), quant="int8-dynamic").variant["dynamic_skipped"] == []

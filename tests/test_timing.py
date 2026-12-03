@@ -344,6 +344,9 @@ def test_variant_fields_in_json(rig, tmp_path):
     rig.task.variant = {"quant": "int8-static", "quant_weights_sha256": "ab" * 32, "quantized_modules": 57}
     _, j = _run(tmp_path, "--quant", "int8-static", "--model", "torchvision:resnet18")
     assert j["quant_weights_sha256"] == "ab" * 32 and j["quantized_modules"] == 57
+    rig.task.variant = {"quant": "int8-dynamic", "quantized_modules": 28, "dynamic_skipped": ["features.1.0.attn.qkv"]}
+    _, j = _run(tmp_path, "--quant", "int8-dynamic", "--model", "torchvision:resnet18")
+    assert j["dynamic_skipped"] == ["features.1.0.attn.qkv"]
     rig.task.variant = {"quant": "fp32", "quant_weights_sha256": None, "quantized_modules": None}
     _, j = _run(tmp_path)
     assert "quant_weights_sha256" not in j and "quantized_modules" not in j     # fp32: schema unchanged
