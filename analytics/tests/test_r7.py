@@ -748,3 +748,128 @@ def test_real_m4_mem_terms_predicts_a_held_out_model(r7_table):
     m = mm.M4Physics().fit(t[t["base_model"] != "resnet50"].reset_index(drop=True), "mean_P_W", {"alpha": 1, "mem_terms": True})
     p = np.asarray(m.predict(test.reset_index(drop=True)), float)
     assert len(p) == len(test) > 0 and np.isfinite(p).all() and (p > 0).all()
+
+
+# ------------------------------------------------------------------ Phase 4: the LM fits
+
+def _lomo_frame(ape_by_col):
+    n = len(next(iter(ape_by_col.values())))
+    f = pd.DataFrame({"model": ["m"] * n, "quant": ["fp32"] * n, "seq": 32, "gen": 32, "cpu_mhz": 2400, "threads": 4})
+    for ph in ("decode", "prefill"):
+        for s in ("ms", "P", "mJ"):
+            f[f"ape_{ph}_{s}"] = ape_by_col.get(f"{ph}_{s}", [0.01] * n)
+    return f
+
+
+def test_pick_rule_l1_needs_more_than_a_tenth_of_a_point(monkeypatch):
+    import lm
+    cfg = lambda e: _lomo_frame({"decode_mJ": [e] * 3, "prefill_mJ": [e] * 3})        # noqa: E731
+    for l1, want in ((0.10, "L0"), (0.0995, "L0"), (0.0985, "L1"), (0.0975, "L1"), (0.20, "L0")):
+        frames = {"L0": cfg(0.10), "L1": cfg(l1)}
+        monkeypatch.setattr(lm.LMModel, "lomo", classmethod(lambda cls, t, p=None, frames=frames: frames["L1" if p.get("per_quant") else "L0"]))
+        _, pick = r7.lm_variants(pd.DataFrame({"quant": ["fp32"]}))
+        assert pick["variant"] == want, (l1, pick)
+        assert pick["params"] == r7.LM_VARIANTS[want]
+
+
+def test_lm_variants_declares_exactly_l0_and_l1():
+    assert r7.LM_VARIANTS == {"L0": {"alpha": 1.0}, "L1": {"alpha": 1.0, "per_quant": True}}
+
+
+def test_lm_calibrated_arithmetic_and_single_cell_configs():
+    key = dict(model="m", quant="fp32", seq=32, gen=32, cpu_mhz=2400, threads=4)
+    cells = pd.DataFrame([
+        {**key, "cell_id": "c0", "decode_ms_per_token": 50.0, "decode_mJ_per_token": 400.0, "prefill_ms_per_token": 10.0, "prefill_mJ_per_token": 100.0},
+        {**key, "cell_id": "c1", "decode_ms_per_token": 60.0, "decode_mJ_per_token": 450.0, "prefill_ms_per_token": 12.0, "prefill_mJ_per_token": 90.0},
+        {**{**key, "seq": 128}, "cell_id": "s0", "decode_ms_per_token": 5.0, "decode_mJ_per_token": 5.0, "prefill_ms_per_token": 5.0, "prefill_mJ_per_token": 5.0}])
+    pred = pd.DataFrame([{**key, "pred_decode_P_W": 8.0, "pred_prefill_P_W": 10.0},
+                         {**{**key, "seq": 128}, "pred_decode_P_W": 1.0, "pred_prefill_P_W": 1.0}])
+    pairs, short = r7.lm_calibrated(cells, pred)
+    assert short == [("m", "fp32", 128, 32, 2400, 4)]
+    assert len(pairs) == 4 and set(pairs["cell_i"]) == {"c0", "c1"}
+    g = pairs.set_index(["phase", "cell_i"])
+    # i = c0, j = c1: yhat = 60 ms x 8 W = 480 mJ against y = 400
+    assert g.loc[("decode", "c0"), "yhat_mJ"] == pytest.approx(480.0) and g.loc[("decode", "c0"), "ape"] == pytest.approx(0.2)
+    # i = c1, j = c0: yhat = 50 x 8 = 400 against 450
+    assert g.loc[("decode", "c1"), "ape"] == pytest.approx(abs(400.0 / 450.0 - 1))
+    assert g.loc[("prefill", "c0"), "yhat_mJ"] == pytest.approx(120.0) and g.loc[("prefill", "c1"), "yhat_mJ"] == pytest.approx(100.0)
+
+
+def test_phase4_exit_statuses_and_bounds():
+    pairs = pd.DataFrame({"phase": ["decode", "decode", "prefill", "prefill"], "ape": [0.04, 0.05, 0.06, 0.0501]})
+    f = _lomo_frame({"decode_ms": [0.10, 0.10], "decode_mJ": [0.0999, 0.0999], "prefill_ms": [0.15, 0.15], "prefill_mJ": [0.1501, 0.1501]})
+    ex = r7.phase4_exit(f, pairs, [], "L0")
+    assert list(ex.columns) == r7.EXIT_COLUMNS and list(ex["criterion_id"]) == ["P4-a", "P4-b", "P4-c"]
+    a, b, c = (r for _, r in ex.iterrows())
+    assert a["status"] == "met" and a["value_pct"] == pytest.approx(10.0)            # the larger of the two, inclusive bound
+    assert b["status"] == "not met" and b["value_pct"] == pytest.approx(15.01)
+    assert c["status"] == "not met" and "repeat-latency surrogate" in c["criterion"] and "repeat-latency surrogate" in c["note"]
+    ex2 = r7.phase4_exit(f, pairs.iloc[:0], [("m",)], "L0")
+    assert ex2.loc[2, "status"] == "not evaluable"
+
+
+def test_check_p4_counts_flags_a_difference():
+    t = pd.DataFrame({"role": ["p4"] * 50 + ["p4-bf16"] * 2, "n_cells": 2})
+    assert r7.check_p4_counts(pd.DataFrame(index=range(104)), t) == []
+    assert r7.check_p4_counts(pd.DataFrame(index=range(103)), t) != []
+    t.loc[0, "n_cells"] = 1
+    assert any("n_cells" in x for x in r7.check_p4_counts(pd.DataFrame(index=range(104)), t))
+
+
+@pytest.fixture(scope="module")
+def lm_world():
+    root = settings.data_root()
+    if not (root / "v7" / "cells").is_dir():
+        pytest.skip("real v7 dataset not present")
+    cells, table = r7.lm_record_table()
+    return cells, table
+
+
+def test_real_lm_record_table_counts(real_v7, lm_world):
+    cells, table = lm_world
+    assert len(table) == 52 and (table["n_cells"] == 2).all() and len(cells) == 104
+    assert (table["role"] == "p4").sum() == 50 and (table["role"] == "p4-bf16").sum() == 2
+    assert set(table.loc[table["role"] == "p4", "quant"]) == {"fp32", "int8-dynamic"}
+    assert r7.check_p4_counts(cells, table) == []
+    r = table[(table["model"] == "smollm2-360m") & (table["quant"] == "fp32") & (table["seq"] == 128) & (table["cpu_mhz"] == 1500)]
+    assert len(r) == 1 and r["n_cells"].iloc[0] == 2                        # Ruling 52: the _r00 cell is QC-primary
+    q = table[(table["model"] == "qwen2.5-0.5b") & (table["quant"] == "fp32") & (table["seq"] == 512) & (table["cpu_mhz"] == 2400)]
+    assert len(q) == 1
+    c = cells[(cells["model"] == "qwen2.5-0.5b") & (cells["quant"] == "fp32") & (cells["seq"] == 512) & (cells["cpu_mhz"] == 2400)]
+    assert sorted(c["cell_id"]) == ["r7lmhn_qwen2.5-0.5b_fp32_s512_2400_r00", "r7lmhn_qwen2.5-0.5b_fp32_s512_2400_r01"]
+
+
+def test_real_no_exploratory_or_excluded_cell_enters_the_lm_table(real_v7, lm_world):
+    """Ruling 53: lm.lm_table alone would take every v7 LM cell; the R7 table must hold only P0 record, primary cells."""
+    cells, _ = lm_world
+    ids = set(cells["cell_id"])
+    assert "r7lm_smollm2-360m_int8d_s512_2400_r01" not in ids and "r7lm_smollm2-360m_int8d_s512_2400_r02" in ids
+    assert "r7lmh_qwen2.5-0.5b_fp32_s512_2400_r01" not in ids
+    assert not any(i.startswith("r7lmprobe") for i in ids)
+    assert not any(i.startswith("r7lm_") and "_fp32_" in i and "_2400_" in i for i in ids)         # the hot class is r7lmh
+    allc = r7.lm_cells()
+    bad = allc[(allc["status"] != "record") & allc["cell_id"].isin(ids)]
+    assert len(bad) == 0
+    assert set(allc.loc[allc["status"] != "record", "cell_id"]) - ids      # such cells exist in the full cell table
+    assert set(allc.loc[allc["status"] == "record", "cell_id"]) >= ids
+
+
+def test_real_lm_cli_writes_the_outputs(real_v7, tmp_path, monkeypatch):
+    import lm
+    (tmp_path / "qc_v7.csv").write_bytes((r7.OUT / "qc_v7.csv").read_bytes())          # the committed QC flags, read from OUT
+    monkeypatch.setattr(r7, "OUT", tmp_path)
+    assert r7.main(["lm"]) == 0
+    for f in ("lm_table.csv", "lm_lomo.csv", "lm_calibrated.csv", "lm_model.json", "lm_exploratory.csv", "phase4_exit.csv", "phase4_exit.md"):
+        assert (tmp_path / f).is_file(), f
+    assert (tmp_path / "phase4_exit.md").read_text().startswith("protocol_commit " + r7.PROTOCOL_COMMIT)
+    ex = pd.read_csv(tmp_path / "phase4_exit.csv")
+    assert list(ex.columns) == r7.EXIT_COLUMNS and list(ex["criterion_id"]) == ["P4-a", "P4-b", "P4-c"]
+    t = pd.read_csv(tmp_path / "lm_table.csv")
+    assert len(t) == 52 and "role" in t.columns
+    meta = json.loads((tmp_path / "lm_model.json").read_text())
+    assert meta["protocol_commit"] == r7.PROTOCOL_COMMIT and meta["phase4"] == dict(zip(ex["criterion_id"], ex["status"]))
+    assert meta["calibrated_ok"] == (meta["phase4"]["P4-c"] == "met")
+    m = lm.load_r7_lm(tmp_path / "lm_model.json")
+    assert m.band_source_ == "lomo"
+    lo = pd.read_csv(tmp_path / "lm_lomo.csv")
+    assert set(lo["variant"]) == {"L0", "L1"} and (lo.groupby("variant").size() == 50).all()

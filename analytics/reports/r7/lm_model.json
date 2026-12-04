@@ -1,0 +1,24 @@
+{
+  "schema": "r7-lm-1",
+  "variant": "L1",
+  "params": {
+    "alpha": 1.0,
+    "per_quant": true
+  },
+  "band": 0.2648775530800947,
+  "band_source": "lomo",
+  "threads": 4,
+  "gated_quants": [
+    "fp32",
+    "int8-dynamic"
+  ],
+  "lm_table": "lm_table.csv",
+  "lm_table_sha256": "c49cac31de7741a1e12387f480869a0417bd942636ae3926d9e9f0f57184a3a3",
+  "phase4": {
+    "P4-a": "not met",
+    "P4-b": "met",
+    "P4-c": "met"
+  },
+  "calibrated_ok": true,
+  "protocol_commit": "58d64e524279359f3f97f787b9f9abdea850008f"
+}

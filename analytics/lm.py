@@ -34,7 +34,11 @@ the lomo 90th percentile (source "lomo").
 Open until real LM cells exist: one MAC coefficient d for every quant (M4Physics has one per precision) and no thread term (fit
 requires one thread count); both are to be decided at fit time on data.
 """
+import dataclasses
+import datetime as dt
+import hashlib
 import json
+import math
 import warnings
 from functools import lru_cache
 from pathlib import Path
@@ -48,6 +52,7 @@ from sklearn.preprocessing import StandardScaler
 
 import data
 import mode_a_models as mam
+import settings
 import tables
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "data" / "hf_configs"
@@ -64,6 +69,9 @@ MEASURE_COLUMNS = ["n_cells", "prefill_ms_per_token", "prefill_mJ_per_token", "p
                    "decode_ms_per_token", "decode_mJ_per_token", "decode_P_W"]
 TABLE_COLUMNS = DESCRIPTOR_COLUMNS + MEASURE_COLUMNS
 CONFIG_KEY = ["model", "quant", "seq", "gen", "cpu_mhz", "threads"]
+R7_LM_JSON = settings.HERE / "reports" / "r7" / "lm_model.json"     # the R7 quote-path LM (Task 4); read at call time
+GATED_QUANTS = ["fp32", "int8-dynamic"]                              # protocol P4: bf16 is exploratory, in no fit
+R7_LM_SCHEMA = "r7-lm-1"
 
 
 # ------------------------------------------------------------------ descriptors
@@ -170,12 +178,17 @@ def table_row(model: str, quant: str, seq: int, gen: int, cpu_mhz, threads) -> d
 
 # ------------------------------------------------------------------ the table of measured cells
 
-def lm_table(cat: pd.DataFrame, derived: pd.DataFrame) -> pd.DataFrame:
-    """One row per LM configuration (model, quant, seq, gen, cpu_mhz, threads) from the `lm` cells of `cat` (holdout
-    sources excluded), averaging repeats: per-token prefill / decode latency (run_meta latency_ms_per_mode mean; prefill / seq),
-    energy (derived energy_mJ_per_image; prefill / seq) and mean power per phase, plus the descriptors. Cells without
-    `latency_ms_per_mode` (the old-rig minigpt cells), with a model that has no config in data/hf_configs, or without both
-    modes in `derived` are left out, counted in a UserWarning. Columns: TABLE_COLUMNS (empty frame when nothing is left)."""
+MEASURES = ["prefill_ms_per_token", "prefill_mJ_per_token", "prefill_P_W", "decode_ms_per_token", "decode_mJ_per_token", "decode_P_W"]
+CELL_COLUMNS = ["cell_id", "repeat"] + DESCRIPTOR_COLUMNS + MEASURES
+
+
+def lm_cell_table(cat: pd.DataFrame, derived: pd.DataFrame) -> pd.DataFrame:
+    """One row per LM cell of `cat` (holdout sources excluded by `data.training_cells`): the rows `lm_table` averages, before
+    averaging. Columns CELL_COLUMNS: cell_id, repeat, the descriptors and the six per-token measurements (run_meta
+    latency_ms_per_mode mean, prefill / seq; derived energy_mJ_per_image, prefill / seq; mean power per phase). Cells without
+    `latency_ms_per_mode` (the old-rig minigpt cells), with a model that has no config in data/hf_configs, or without both modes
+    in `derived` are left out, counted in a UserWarning. R7 callers pass the P0 record, QC-primary cells only (Ruling 53:
+    this function filters on source and task alone, so it sees every v7 LM cell it is given)."""
     cells = data.training_cells(cat)
     cells = cells[cells["task"] == "lm"]
     der = derived.set_index(["cell_id", "mode"]) if len(derived) else derived
@@ -202,7 +215,8 @@ def lm_table(cat: pd.DataFrame, derived: pd.DataFrame) -> pd.DataFrame:
         if not np.all(np.isfinite(vals)):
             skipped["mode missing or empty"] += 1
             continue
-        rows.append({**table_row(name, c.quant, seq, meta.get("gen_tokens") or 0, c.cpu_mhz, c.threads),
+        rows.append({"cell_id": c.cell_id, "repeat": int(c.repeat) if pd.notna(c.repeat) else 0,
+                     **table_row(name, c.quant, seq, meta.get("gen_tokens") or 0, c.cpu_mhz, c.threads),
                      "prefill_ms_per_token": float(lat["prefill"]["mean"]) / seq,
                      "prefill_mJ_per_token": float(pre["energy_mJ_per_image"]) / seq, "prefill_P_W": float(pre["mean_P_W"]),
                      "decode_ms_per_token": float(lat["decode"]["mean"]),
@@ -211,12 +225,21 @@ def lm_table(cat: pd.DataFrame, derived: pd.DataFrame) -> pd.DataFrame:
         why = ", ".join(f"{n} {k}" for k, n in skipped.items() if n)
         warnings.warn(f"lm_table: {sum(skipped.values())} LM cell(s) left out ({why}); the old-rig minigpt cells have no "
                       "latency_ms_per_mode", UserWarning, stacklevel=2)
-    if not rows:
+    return pd.DataFrame(rows, columns=CELL_COLUMNS) if rows else pd.DataFrame(columns=CELL_COLUMNS)
+
+
+def lm_table(cat: pd.DataFrame, derived: pd.DataFrame) -> pd.DataFrame:
+    """One row per LM configuration (model, quant, seq, gen, cpu_mhz, threads): `lm_cell_table` averaged over repeats
+    (n_cells counts them), plus the descriptors. Columns: TABLE_COLUMNS (empty frame when nothing is left)."""
+    df = lm_cell_table(cat, derived)
+    if not len(df):
         return pd.DataFrame(columns=TABLE_COLUMNS)
-    df = pd.DataFrame(rows)
-    meas = ["prefill_ms_per_token", "prefill_mJ_per_token", "prefill_P_W", "decode_ms_per_token", "decode_mJ_per_token", "decode_P_W"]
+    return _aggregate(df)
+
+
+def _aggregate(df: pd.DataFrame) -> pd.DataFrame:
     g = df.groupby(CONFIG_KEY, sort=True, as_index=False)
-    out = g.agg({**{c: "first" for c in DESCRIPTOR_COLUMNS if c not in CONFIG_KEY}, **{c: "mean" for c in meas}})
+    out = g.agg({**{c: "first" for c in DESCRIPTOR_COLUMNS if c not in CONFIG_KEY}, **{c: "mean" for c in MEASURES}})
     out["n_cells"] = g.size()["size"].to_numpy()
     return out[TABLE_COLUMNS].reset_index(drop=True)
 
@@ -254,6 +277,21 @@ class LMModel:
             raise ValueError(f"{col} must be finite and positive on the training set")
         return y
 
+    def _lat_design(self, design):
+        """`design` as is (L0), or with one coefficient block per quant: every column times the row's quant indicator (L1).
+        Read with getattr so an object pickled before L1 existed predicts as L0."""
+        if not getattr(self, "per_quant_", False):
+            return design
+        quants = self.quants_
+
+        def blocked(df):
+            q = df["quant"].to_numpy().astype(str)
+            unknown = sorted(set(q) - set(quants))
+            if unknown:
+                raise ValueError(f"LMModel (per-quant) was fitted on quants {quants}, asked for {unknown}")
+            return np.hstack([design(df) * (q == k)[:, None] for k in quants])
+        return blocked
+
     def _nnls(self, train, col, design):
         y = self._positive(train, col)
         w = mam._row_weights(train, y)
@@ -274,8 +312,10 @@ class LMModel:
             train["base_model"] = train["model"]
         self.threads_ = threads[0]
         self.alpha_ = float(params.get("alpha", 1.0))
-        self.decode_coef_ = self._nnls(train, "decode_ms_per_token", self.decode_design)
-        self.prefill_coef_ = self._nnls(train, "prefill_ms_per_token", self.prefill_design)
+        self.per_quant_ = bool(params.get("per_quant", False))       # L1 (R7 P4): separate latency coefficients per quant
+        self.quants_ = sorted(set(str(q) for q in train["quant"]))
+        self.decode_coef_ = self._nnls(train, "decode_ms_per_token", self._lat_design(self.decode_design))
+        self.prefill_coef_ = self._nnls(train, "prefill_ms_per_token", self._lat_design(self.prefill_design))
         self.power_ = {}
         for ph, (col, macs) in self.POWER_TARGETS.items():
             y = self._positive(train, col)
@@ -310,14 +350,17 @@ class LMModel:
 
     def coefficients(self) -> dict:
         mam._need_fit(self)
-        return {**dict(zip(self.LAT_DECODE, self.decode_coef_)), **dict(zip(self.LAT_PREFILL, self.prefill_coef_))}
+        if not getattr(self, "per_quant_", False):
+            return {**dict(zip(self.LAT_DECODE, self.decode_coef_)), **dict(zip(self.LAT_PREFILL, self.prefill_coef_))}
+        names = lambda keys: [f"{k}[{q}]" for q in self.quants_ for k in keys]      # noqa: E731
+        return {**dict(zip(names(self.LAT_DECODE), self.decode_coef_)), **dict(zip(names(self.LAT_PREFILL), self.prefill_coef_))}
 
     def predict_table(self, df: pd.DataFrame) -> pd.DataFrame:
         """Per-token predictions for the descriptor rows of `df` (columns: the six measured ones, same names)."""
         mam._need_fit(self)
         out = pd.DataFrame(index=df.index)
-        out["decode_ms_per_token"] = np.maximum(self.decode_design(df) @ self.decode_coef_, FLOOR)
-        out["prefill_ms_per_token"] = np.maximum(self.prefill_design(df) @ self.prefill_coef_, FLOOR)
+        out["decode_ms_per_token"] = np.maximum(self._lat_design(self.decode_design)(df) @ self.decode_coef_, FLOOR)
+        out["prefill_ms_per_token"] = np.maximum(self._lat_design(self.prefill_design)(df) @ self.prefill_coef_, FLOOR)
         for ph, (col, macs) in self.POWER_TARGETS.items():
             out[col] = np.maximum(self.power_[ph].predict(self.power_design(df, macs)), FLOOR)
             out[f"{ph}_mJ_per_token"] = out[f"{ph}_ms_per_token"] * out[col]     # ms x W = mJ
@@ -335,7 +378,8 @@ class LMModel:
     @classmethod
     def lomo(cls, table: pd.DataFrame, params: dict | None = None) -> pd.DataFrame:
         """Leave-one-model-out: fit on the other models, predict the held-out one. One row per held-out configuration with
-        `ape_<target>` (absolute percentage error, fraction) for prefill / decode ms, power and energy."""
+        `ape_<target>` (absolute percentage error, fraction) for prefill / decode ms, power and energy, and `pred_<target>` with
+        the held-out fold's prediction itself (pred_{prefill,decode}_{ms_per_token,P_W,mJ_per_token}), so ape = |pred / y - 1|."""
         models = sorted(set(table["model"]))
         if len(models) < 2:
             raise ValueError("lomo needs at least two models")
@@ -347,6 +391,9 @@ class LMModel:
             for ph in ("prefill", "decode"):
                 for short, col in (("ms", f"{ph}_ms_per_token"), ("P", f"{ph}_P_W"), ("mJ", f"{ph}_mJ_per_token")):
                     o[f"ape_{ph}_{short}"] = (p[col] / test[col] - 1.0).abs()
+            for ph in ("prefill", "decode"):
+                for col in (f"{ph}_ms_per_token", f"{ph}_P_W", f"{ph}_mJ_per_token"):
+                    o[f"pred_{col}"] = p[col].to_numpy()
             outs.append(o)
         return pd.concat(outs, ignore_index=True)
 
@@ -355,3 +402,121 @@ def decode_context(prompt_tokens: int, new_tokens: int) -> int:
     """KV context at which one decode step stands in for all `new_tokens` of a generation: the mean over the steps
     (prompt_tokens, ..., prompt_tokens + new_tokens - 1), rounded (exact for the linear terms of a full-attention model)."""
     return int(round(prompt_tokens + (new_tokens - 1) / 2.0))
+
+
+# ------------------------------------------------------------------ the R7 quote-path model (protocol P4)
+
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def write_lm_model(table_path, variant: str, params: dict, band: float, phase4: dict, protocol_commit: str, out=None) -> Path:
+    """Write `lm_model.json` (schema r7-lm-1): the picked variant, its params, the leave-one-LM-out band, the sha256 of the
+    committed `lm_table.csv` it is fitted on, the Phase 4 statuses and `calibrated_ok` (P4-c met). `protocol_commit` is a
+    parameter because r7 imports this module. `out=None` resolves to `R7_LM_JSON` when called, so a monkeypatched path holds."""
+    out = Path(R7_LM_JSON if out is None else out)
+    table_path = Path(table_path)
+    doc = {"schema": R7_LM_SCHEMA, "variant": variant, "params": dict(params), "band": float(band), "band_source": "lomo",
+           "threads": 4, "gated_quants": list(GATED_QUANTS), "lm_table": table_path.name,
+           "lm_table_sha256": _file_sha256(table_path), "phase4": dict(phase4),
+           "calibrated_ok": phase4.get("P4-c") == "met", "protocol_commit": protocol_commit}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(doc, indent=2) + "\n")
+    return out
+
+
+def load_r7_lm(path=None) -> "LMModel | None":
+    """The R7 LM: None when the JSON is missing, else the picked variant refitted deterministically on the gated rows of the
+    committed `lm_table.csv` (next to the JSON; its sha256 must match, else ValueError), with the lomo band and the JSON as
+    `model.r7_meta_`. `path=None` resolves to `R7_LM_JSON` when called. A refit of the same rows, not a new fit."""
+    path = Path(R7_LM_JSON if path is None else path)
+    if not path.is_file():
+        return None
+    meta = json.loads(path.read_text())
+    table = path.parent / meta["lm_table"]
+    if not table.is_file():
+        raise ValueError(f"{path}: lm_table {table} is missing")
+    got = _file_sha256(table)
+    if got != meta["lm_table_sha256"]:
+        raise ValueError(f"{table}: sha256 {got} differs from the {meta['lm_table_sha256']} that {path.name} was written for")
+    t = pd.read_csv(table)
+    t = t[t["quant"].isin(meta["gated_quants"])].reset_index(drop=True)
+    model = LMModel().fit(t, meta["params"]).set_band(meta["band"], meta["band_source"])
+    model.r7_meta_ = meta
+    return model
+
+
+# ------------------------------------------------------------------ LM timing records (src/timing.py --task lm)
+
+@dataclasses.dataclass(frozen=True)
+class LMTiming:
+    """Measured per-token latency of one LM configuration at one clock, from `r7-timing-1` files: prefill (mean / seq) and
+    decode (mean) in ms per token; a mode without a usable file is None. `sources` are the files used, `started_utc` the latest."""
+    model: str
+    seq: int
+    quant: str
+    clock_mhz: int
+    prefill_ms_per_token: float | None
+    decode_ms_per_token: float | None
+    sources: tuple
+    started_utc: str
+
+    @property
+    def complete(self) -> bool:
+        """Both phases timed: the only case in which a calibrated `generate` phase may use the record."""
+        return self.prefill_ms_per_token is not None and self.decode_ms_per_token is not None
+
+
+def _utc(text: str) -> dt.datetime:
+    t = dt.datetime.fromisoformat(str(text))
+    return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
+
+
+def load_lm_timing(paths, warnings: list | None = None) -> dict:
+    """{(model, seq, quant, clock_mhz): LMTiming} from LM `r7-timing-1` files (a path, a directory of *.json or a list). The
+    latest `started_utc` wins per key and mode; prefill and decode of a key are paired. A missing path raises LockboxError (as
+    `--timing` does). Skipped with a line in `warnings`: unreadable files, other schemas and image tasks, refused runs, threads
+    != 4 or batch != 1, a quant outside GATED_QUANTS, an unknown mode, a non-positive latency."""
+    import calibrated                                    # lazy: calibrated imports mission, which imports this module
+    warnings = [] if warnings is None else warnings
+    best: dict = {}                                       # (model, seq, quant, clock, mode) -> (when, ms per token, path, started)
+    for p in calibrated._files(paths):
+        try:
+            d = json.loads(Path(p).read_text())
+            if not isinstance(d, dict) or d.get("schema") != calibrated.SCHEMA:
+                warnings.append(f"skipped timing file {p}: not a {calibrated.SCHEMA} file")
+                continue
+            if d.get("task", "image") != "lm":
+                warnings.append(f"skipped timing file {p}: task {d.get('task')!r} is not an LM timing")
+                continue
+            if d.get("refused"):
+                warnings.append(f"skipped timing file {p}: refused run ({d.get('refused_reason')})")
+                continue
+            if int(d["threads"]) != 4 or int(d["batch"]) != 1:
+                warnings.append(f"skipped timing file {p}: threads {d['threads']} batch {d['batch']} (LM fits cover threads 4, batch 1)")
+                continue
+            quant, mode = str(d["quant"]), str(d.get("mode"))
+            if quant not in GATED_QUANTS:
+                warnings.append(f"skipped timing file {p}: quant {quant} is not one of {GATED_QUANTS}")
+                continue
+            if mode not in ("prefill", "decode"):
+                warnings.append(f"skipped timing file {p}: unknown mode {mode!r}")
+                continue
+            seq, mean = int(d["seq"]), float(d["latency_ms_per_frame"]["mean"])
+            if not math.isfinite(mean) or mean <= 0 or seq < 1:
+                raise ValueError(f"latency mean {mean!r} / seq {seq} is not usable")
+            when, key = _utc(d["started_utc"]), (bare_name(d["model"]), seq, quant, calibrated.record_clock(d), mode)
+        except (ValueError, KeyError, TypeError, OSError, json.JSONDecodeError) as exc:
+            warnings.append(f"skipped timing file {p}: {exc}")
+            continue
+        per_token = mean / seq if mode == "prefill" else mean
+        if key not in best or when > best[key][0]:
+            best[key] = (when, per_token, str(p), str(d["started_utc"]))
+    out = {}
+    for (model, seq, quant, clock, mode) in sorted(best):
+        k = (model, seq, quant, clock)
+        pre, dec = best.get((*k, "prefill")), best.get((*k, "decode"))
+        used = [x for x in (pre, dec) if x is not None]
+        out[k] = LMTiming(model, seq, quant, clock, pre[1] if pre else None, dec[1] if dec else None,
+                          tuple(x[2] for x in used), max(used, key=lambda x: x[0])[3])
+    return out

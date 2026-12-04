@@ -1,5 +1,6 @@
 """Language-model analytics (lm.py): config descriptors, lm_table from synthetic LM cells, the LMModel fit on
 synthetic cells with known coefficients, the `generate` mission phase and its unsupported path."""
+import json
 import math
 import warnings
 
@@ -351,3 +352,153 @@ def test_lm_table_duplicate_cell_mode_raises(tmp_path):
     dup = pd.concat([der, der[der["mode"] == "decode"]], ignore_index=True)
     with pytest.raises(ValueError, match="duplicate"):
         lm.lm_table(cat, dup)
+
+
+# ------------------------------------------------------------------ R7 Task 4: cell table, L1, lomo predictions, model file, timing
+
+def test_lm_cell_table_aggregates_to_lm_table(tmp_path):
+    _cell(tmp_path, "a0", pre=(4000.0, 800.0), dec=(300.0, 50.0), repeat=0)
+    _cell(tmp_path, "a1", pre=(4400.0, 880.0), dec=(320.0, 60.0), repeat=1)
+    _cell(tmp_path, "b0", quant="bf16", mhz=1500, repeat=0)
+    cat, der = _catalogue(tmp_path)
+    c = lm.lm_cell_table(cat, der)
+    assert list(c.columns) == lm.CELL_COLUMNS and len(c) == 3
+    assert sorted(c["cell_id"]) == ["a0", "a1", "b0"] and sorted(c["repeat"]) == [0, 0, 1]
+    pd.testing.assert_frame_equal(lm._aggregate(c), lm.lm_table(cat, der))
+
+
+def test_lomo_pred_columns_reproduce_the_ape_columns():
+    t = _synthetic_table(models=("smollm2-135m", "smollm2-360m", "qwen2.5-0.5b", "tinyllama-1.1b"))
+    t["decode_ms_per_token"] *= 1.0 + 0.05 * np.sin(np.arange(len(t)))           # noise, so the APEs are not ~0
+    r = lm.LMModel.lomo(t, params={"alpha": 1.0})
+    j = r.merge(t, on=lm.CONFIG_KEY, suffixes=("", "_y"), validate="one_to_one")
+    for ph in ("prefill", "decode"):
+        for short, col in (("ms", f"{ph}_ms_per_token"), ("P", f"{ph}_P_W"), ("mJ", f"{ph}_mJ_per_token")):
+            np.testing.assert_allclose(j[f"ape_{ph}_{short}"], (j[f"pred_{col}"] / j[col] - 1).abs(), rtol=1e-12)
+    assert r["ape_decode_ms"].max() > 0.01
+
+
+def _per_quant_table():
+    t = _synthetic_table(quants=("fp32", "int8-dynamic"))
+    other = {"a": 1.0e-9, "b": 7.0e-9, "c": 5.0, "d": 2.0e-9, "e": 9.0e-4, "f": 1.0}
+    ghz = t["cpu_ghz"]
+    i8 = t["quant"] == "int8-dynamic"
+    t["decode_ms_per_token"] = np.where(i8, other["a"] * t["weight_bytes"] / ghz + other["b"] * t["kv_bytes"] / ghz + other["c"],
+                                        t["decode_ms_per_token"])
+    t["prefill_ms_per_token"] = np.where(i8, other["d"] * t["macs_per_token"] / ghz + other["e"] * t["attn_term"] / ghz + other["f"],
+                                         t["prefill_ms_per_token"])
+    return t, other
+
+
+def test_l1_recovers_per_quant_coefficients_and_l0_is_unchanged():
+    t, other = _per_quant_table()
+    m = lm.LMModel().fit(t, {"alpha": 1e-9, "per_quant": True})
+    assert m.per_quant_ and m.quants_ == ["fp32", "int8-dynamic"]
+    got = m.coefficients()
+    for k, v in TRUE.items():
+        assert got[f"{k}[fp32]"] == pytest.approx(v, rel=1e-4), k
+    for k, v in other.items():
+        assert got[f"{k}[int8-dynamic]"] == pytest.approx(v, rel=1e-4), k
+    np.testing.assert_allclose(m.predict_table(t)["decode_ms_per_token"], t["decode_ms_per_token"], rtol=1e-3)
+    l0 = lm.LMModel().fit(t, {"alpha": 1e-9})
+    assert not l0.per_quant_ and set(l0.coefficients()) == set(TRUE)
+    t0 = _synthetic_table(quants=("fp32", "int8-dynamic"))
+    a, b = lm.LMModel().fit(t0, {"alpha": 1.0}), lm.LMModel().fit(t0)
+    np.testing.assert_array_equal(a.decode_coef_, b.decode_coef_)
+    # an object without per_quant_ (fitted before L1) predicts as L0
+    del l0.per_quant_
+    np.testing.assert_array_equal(l0.predict_table(t)["decode_ms_per_token"],
+                                  lm.LMModel().fit(t, {"alpha": 1e-9}).predict_table(t)["decode_ms_per_token"])
+    with pytest.raises(ValueError, match="quants"):
+        m.predict_table(_synthetic_table(quants=("bf16",)))
+
+
+def test_write_and_load_r7_lm_round_trip(tmp_path, monkeypatch):
+    t = _synthetic_table(quants=("fp32", "int8-dynamic", "bf16"))
+    t["n_cells"] = 2
+    t["role"] = np.where(t["quant"] == "bf16", "p4-bf16", "p4")
+    tp = tmp_path / "lm_table.csv"
+    t.to_csv(tp, index=False)
+    phase4 = {"P4-a": "met", "P4-b": "not met", "P4-c": "met"}
+    out = lm.write_lm_model(tp, "L0", {"alpha": 1.0}, 0.21, phase4, "abc123", out=tmp_path / "lm_model.json")
+    meta = json.loads(out.read_text())
+    assert meta["schema"] == "r7-lm-1" and meta["protocol_commit"] == "abc123" and meta["phase4"] == phase4
+    assert meta["calibrated_ok"] is True and meta["gated_quants"] == ["fp32", "int8-dynamic"] and meta["threads"] == 4
+    assert meta["band_source"] == "lomo" and meta["lm_table"] == "lm_table.csv" and len(meta["lm_table_sha256"]) == 64
+    m = lm.load_r7_lm(out)
+    assert m.band_ == 0.21 and m.band_source_ == "lomo" and m.r7_meta_["variant"] == "L0"
+    g = pd.read_csv(tp)
+    g = g[g["quant"] != "bf16"]
+    ref = lm.LMModel().fit(g, {"alpha": 1.0})
+    np.testing.assert_allclose(m.decode_coef_, ref.decode_coef_)
+    assert m.seen_ == ref.seen_ and not any(q == "bf16" for _, q in m.seen_)       # the refit used the gated rows only
+    assert lm.write_lm_model(tp, "L1", {"alpha": 1.0, "per_quant": True}, 0.2, {**phase4, "P4-c": "not met"}, "x",
+                             out=tmp_path / "l1.json").exists()
+    assert json.loads((tmp_path / "l1.json").read_text())["calibrated_ok"] is False
+    assert lm.load_r7_lm(tmp_path / "l1.json").per_quant_
+    assert lm.load_r7_lm(tmp_path / "missing.json") is None
+    # the default path is read at call time
+    monkeypatch.setattr(lm, "R7_LM_JSON", tmp_path / "dflt" / "lm_model.json")
+    assert lm.load_r7_lm() is None
+    (tmp_path / "dflt").mkdir()
+    (tmp_path / "dflt" / "lm_table.csv").write_text(tp.read_text())
+    assert lm.write_lm_model(tmp_path / "dflt" / "lm_table.csv", "L0", {"alpha": 1.0}, 0.2, phase4, "z") == lm.R7_LM_JSON
+    assert lm.load_r7_lm().r7_meta_["protocol_commit"] == "z"
+    # a changed table is refused
+    tp2 = tmp_path / "dflt" / "lm_table.csv"
+    tp2.write_text(tp2.read_text() + "\n")
+    with pytest.raises(ValueError, match="sha256"):
+        lm.load_r7_lm()
+
+
+def _timing(tmp_path, name, mode="decode", seq=128, quant="fp32", mean=50.0, started="2026-12-04T10:00:00+00:00", **kw):
+    d = {"schema": "r7-timing-1", "model": "hf-config:smollm2-135m", "task": "lm", "mode": mode, "seq": seq, "quant": quant,
+         "threads": 4, "batch": 1, "cpu_mhz_requested": 2400, "arm_mhz_max": 2400, "refused": False,
+         "latency_ms_per_frame": {"mean": mean, "median": mean, "n": 5}, "started_utc": started, **kw}
+    p = tmp_path / name
+    p.write_text(json.dumps(d))
+    return p
+
+
+def test_load_lm_timing_pairs_and_per_token_arithmetic(tmp_path):
+    _timing(tmp_path, "d.json", "decode", mean=50.0)
+    _timing(tmp_path, "p.json", "prefill", mean=1280.0)                    # seq 128 -> 10 ms per token
+    _timing(tmp_path, "d2.json", "decode", seq=512, mean=70.0)             # a key with one mode
+    w = []
+    t = lm.load_lm_timing(tmp_path, w)
+    r = t[("smollm2-135m", 128, "fp32", 2400)]
+    assert (r.prefill_ms_per_token, r.decode_ms_per_token) == (10.0, 50.0) and r.complete
+    assert len(r.sources) == 2 and r.started_utc.startswith("2026-12-04")
+    h = t[("smollm2-135m", 512, "fp32", 2400)]
+    assert h.prefill_ms_per_token is None and h.decode_ms_per_token == 70.0 and not h.complete and w == []
+
+
+def test_load_lm_timing_skips_with_a_warning_each(tmp_path):
+    _timing(tmp_path, "ok.json")
+    _timing(tmp_path, "refused.json", refused=True, refused_reason="throttled")
+    _timing(tmp_path, "schema.json", schema="r7-timing-9")
+    _timing(tmp_path, "image.json", task="image")
+    _timing(tmp_path, "thr.json", threads=2)
+    _timing(tmp_path, "batch.json", batch=2)
+    _timing(tmp_path, "bf16.json", quant="bf16")
+    _timing(tmp_path, "mode.json", mode="warm")
+    (tmp_path / "bad.json").write_text("{nope")
+    w = []
+    t = lm.load_lm_timing(tmp_path, w)
+    assert list(t) == [("smollm2-135m", 128, "fp32", 2400)]
+    assert len(w) == 8
+    for name, why in (("refused", "refused"), ("schema", "not a"), ("image", "task"), ("thr", "threads 2"), ("batch", "batch 2"),
+                      ("bf16", "quant bf16"), ("mode", "unknown mode"), ("bad", "skipped")):
+        assert any(f"{name}.json" in x and why in x for x in w), name
+
+
+def test_load_lm_timing_latest_wins_and_missing_path_raises(tmp_path):
+    _timing(tmp_path, "old.json", mean=50.0, started="2026-12-04T10:00:00+00:00")
+    _timing(tmp_path, "new.json", mean=40.0, started="2026-12-05T10:00:00+00:00")
+    _timing(tmp_path, "mhz.json", mean=30.0, cpu_mhz_requested=1500)
+    t = lm.load_lm_timing(tmp_path)
+    assert t[("smollm2-135m", 128, "fp32", 2400)].decode_ms_per_token == 40.0
+    assert t[("smollm2-135m", 128, "fp32", 1500)].decode_ms_per_token == 30.0
+    import lockbox
+    with pytest.raises(lockbox.LockboxError):
+        lm.load_lm_timing(tmp_path / "nope")

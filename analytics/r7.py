@@ -14,6 +14,9 @@ nor Mode L eligible, see data.R7_SOURCES). This module fits nothing.
   python r7.py mode-a --split S --target T --grids {r7,r6} [--n-jobs N]
                              one Phase 3 Mode A run (protocol P3 "Runs") on the committed R7 table: parquet under
                              derived/mode_a_r7/, a runs.jsonl line (command "mode-a-r7"). Hours long: run it in the background.
+  python r7.py lm            Phase 4 (protocol P4): the LM table of the P0 record, QC-primary cells, leave-one-LM-out for L0 and L1,
+                             the pick, P4-a / P4-b / P4-c; writes reports/r7/{lm_table,lm_lomo,lm_calibrated,lm_exploratory}.csv,
+                             lm_model.json and phase4_exit.{csv,md}
   python r7.py phase3        refuse unless all eight runs exist for the current table sha, then score P3-a and P3-b and write
                              reports/r7/{phase3_scores,phase3_rows,phase3_exit}.csv and phase3_exit.md
 """
@@ -24,6 +27,7 @@ import json
 import sys
 import time
 import uuid
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -649,6 +653,340 @@ def cmd_phase3(a) -> int:
     return 0
 
 
+# ------------------------------------------------------------------ Phase 4: the LM fits (protocol P4)
+
+LM_VARIANTS = {"L0": {"alpha": 1.0}, "L1": {"alpha": 1.0, "per_quant": True}}    # the two declared variants, nothing else
+PICK_MARGIN_PT = 0.1                                     # L1 must beat L0 by more than this many points of mean energy MdAPE
+P4_EXPECTED = {"configs": 52, "gated": 50, "bf16": 2, "cells_per_config": 2}
+P4A = {"id": "P4-a", "phase": "decode", "bound": 10.0, "what": "decode per token, leave-one-LM-out"}
+P4B = {"id": "P4-b", "phase": "prefill", "bound": 15.0, "what": "prefill per token, leave-one-LM-out"}
+P4C_BOUND = 5.0
+P4C_LABEL = "calibrated (repeat-latency surrogate)"      # no LM timing.py records exist: every output carries this label
+LM_CELL_MEASURES = lm.MEASURES
+
+
+def lm_cells(inputs: tuple | None = None) -> pd.DataFrame:
+    """Every v7 LM cell that `lm.lm_cell_table` reads, with its P0 `status` / `role` (the ledger rules, `record_status`) and its
+    QC `primary` flag (reports/r7/qc_v7.csv). Not a fit input by itself: `lm_record_table` keeps the record, primary rows, and the
+    exploratory report reads the others (Ruling 53: lm_table filters on source and task only, so it must never see this frame)."""
+    check_pins()
+    cat, der = inputs if inputs else _inputs()
+    v = v7_cells(cat)
+    v = v[v["task"] == "lm"].reset_index(drop=True)
+    st = record_status(v, load_exclusions()).set_index("cell_id")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        cells = lm.lm_cell_table(v, der[der["cell_id"].isin(set(v["cell_id"]))])
+    cells["status"] = cells["cell_id"].map(st["status"])
+    cells["role"] = cells["cell_id"].map(st["role"])
+    cells["group"] = cells["cell_id"].map(group_of)
+    cells["primary"] = cells["cell_id"].isin(qc_primary_v7())
+    return cells
+
+
+def lm_record_table(inputs: tuple | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(per-cell rows, aggregated table) of the P0 record LM cells that are QC-primary, each with a `role` column (`p4` gated,
+    `p4-bf16` exploratory). The aggregated frame is `lm.lm_table` run on exactly those cells (Ruling 53). A record cell that is not
+    primary is dropped, never replaced by an exploratory one; a configuration left with one cell keeps it (n_cells 1)."""
+    check_pins()
+    cat, der = inputs if inputs else _inputs()
+    allc = lm_cells((cat, der))
+    keep = allc[(allc["status"] == "record") & allc["role"].isin(["p4", "p4-bf16"]) & allc["primary"]].reset_index(drop=True)
+    sub = cat[cat["cell_id"].isin(set(keep["cell_id"]))]
+    table = lm.lm_table(sub, der[der["cell_id"].isin(set(keep["cell_id"]))])
+    role = keep.drop_duplicates(lm.CONFIG_KEY).set_index(lm.CONFIG_KEY)["role"]
+    table["role"] = [role[tuple(k)] for k in table[lm.CONFIG_KEY].itertuples(index=False)]
+    return keep.drop(columns=["status", "group", "primary"]), table
+
+
+def check_p4_counts(cells: pd.DataFrame, table: pd.DataFrame) -> list[str]:
+    """The protocol's expected counts (P0 / P4); returns the mismatches (empty when all hold)."""
+    bad = []
+    g = table[table["role"] == "p4"]
+    for what, got, want in (("configurations", len(table), P4_EXPECTED["configs"]), ("gated", len(g), P4_EXPECTED["gated"]),
+                            ("bf16", int((table["role"] == "p4-bf16").sum()), P4_EXPECTED["bf16"]),
+                            ("cells", len(cells), 2 * P4_EXPECTED["configs"])):
+        if got != want:
+            bad.append(f"{what}: {got}, expected {want}")
+    if not (table["n_cells"] == P4_EXPECTED["cells_per_config"]).all():
+        bad.append(f"configurations without n_cells 2: {int((table['n_cells'] != 2).sum())}")
+    return bad
+
+
+def _mdape(ape) -> float:
+    return float(100 * np.median(ape))
+
+
+def _energy_pick_score(frame: pd.DataFrame) -> float:
+    """The pick rule's statistic: the mean of the decode and prefill energy MdAPE (percent) of a lomo frame."""
+    return (_mdape(frame["ape_decode_mJ"]) + _mdape(frame["ape_prefill_mJ"])) / 2
+
+
+def lm_variants(table: pd.DataFrame) -> tuple[dict, dict]:
+    """Leave-one-LM-out for L0 and L1 (`LM_VARIANTS`) on the gated rows of `table` (quant fp32 / int8-dynamic), then the P4 pick:
+    the lower mean of (decode, prefill) energy MdAPE; L1 wins only when lower by more than PICK_MARGIN_PT, otherwise L0. Returns
+    ({variant: lomo frame with the pred_* columns}, {variant, params, scores, margin_pt})."""
+    g = table[table["quant"].isin(lm.GATED_QUANTS)].reset_index(drop=True)
+    frames = {v: lm.LMModel.lomo(g, p) for v, p in LM_VARIANTS.items()}
+    scores = {v: _energy_pick_score(f) for v, f in frames.items()}
+    best = "L1" if scores["L0"] - scores["L1"] > PICK_MARGIN_PT else "L0"
+    return frames, {"variant": best, "params": dict(LM_VARIANTS[best]), "scores": scores, "margin_pt": PICK_MARGIN_PT}
+
+
+def lm_calibrated(cells: pd.DataFrame, lomo_pred: pd.DataFrame) -> tuple[pd.DataFrame, list]:
+    """P4-c on the pairs (i, j) of each gated configuration: yhat_i = j's measured ms per token x the configuration's leave-one-LM-out
+    `pred_<phase>_P_W` (`lomo_pred` is the picked variant's lomo frame), y_i = i's measured mJ per token; APE = |yhat / y - 1|.
+    `cells` is the per-cell frame (`lm.lm_cell_table` columns). Returns (one row per pair and phase, the configurations with
+    fewer than two cells: not evaluable, as key tuples)."""
+    key = lm.CONFIG_KEY
+    pred = lomo_pred.set_index(key)
+    rows, short = [], []
+    for k, grp in cells.groupby(key, sort=True):
+        if len(grp) < 2:
+            short.append(tuple(k))
+            continue
+        for i in grp.index:
+            for j in grp.index:
+                if i == j:
+                    continue
+                for ph in ("decode", "prefill"):
+                    yhat = float(grp.loc[j, f"{ph}_ms_per_token"]) * float(pred.loc[k, f"pred_{ph}_P_W"])
+                    y = float(grp.loc[i, f"{ph}_mJ_per_token"])
+                    rows.append({**dict(zip(key, k)), "phase": ph, "cell_i": grp.loc[i, "cell_id"], "cell_j": grp.loc[j, "cell_id"],
+                                 "y_mJ": y, "yhat_mJ": yhat, "ape": abs(yhat / y - 1.0)})
+    cols = key + ["phase", "cell_i", "cell_j", "y_mJ", "yhat_mJ", "ape"]
+    return pd.DataFrame(rows, columns=cols), short
+
+
+def _bound_status(value: float, bound: float) -> str:
+    return "not evaluable" if not np.isfinite(value) else ("met" if value <= bound else "not met")
+
+
+def phase4_exit(frame: pd.DataFrame, pairs: pd.DataFrame, short: list, variant: str) -> pd.DataFrame:
+    """P4-a, P4-b and P4-c rows (unrounded, inclusive bounds). P4-a / P4-b: the larger of the ms and mJ leave-one-LM-out MdAPE of
+    the phase, both in the note. P4-c: the larger of the decode and prefill MdAPE over the pairs, labelled as a surrogate."""
+    out = []
+    for c in (P4A, P4B):
+        ph = c["phase"]
+        ms, mj = _mdape(frame[f"ape_{ph}_ms"]), _mdape(frame[f"ape_{ph}_mJ"])
+        val = max(ms, mj)
+        out.append(exit_row(criterion_id=c["id"], phase="4", criterion=c["what"], statistic=f"MdAPE max(ms, mJ per token) {variant}",
+                            value_pct=val, bound_pct=c["bound"], status=_bound_status(val, c["bound"]), n=len(frame),
+                            protocol_ref=f"{c['id']} (protocol P4 Metrics)", evidence=f"lm_lomo.csv variant {variant}",
+                            note=f"{ph} ms per token {ms:.4f} %, mJ per token {mj:.4f} %; both must be <= {c['bound']} %"))
+    per = {ph: _mdape(pairs.loc[pairs["phase"] == ph, "ape"]) if (pairs["phase"] == ph).any() else float("nan")
+           for ph in ("decode", "prefill")}
+    val = max(per.values()) if all(np.isfinite(list(per.values()))) else float("nan")
+    n = int((pairs["phase"] == "decode").sum())
+    note = (f"{P4C_LABEL}; decode {per['decode']:.4f} %, prefill {per['prefill']:.4f} %; each must be <= {P4C_BOUND} %; "
+            f"{n} pairs per phase; {len(short)} configuration(s) with fewer than two cells not evaluable")
+    out.append(exit_row(criterion_id="P4-c", phase="4", criterion=f"{P4C_LABEL} LLM energy per token",
+                        statistic=f"MdAPE max(decode, prefill) {variant}", value_pct=val, bound_pct=P4C_BOUND,
+                        status=_bound_status(val, P4C_BOUND), n=n, protocol_ref="P4-c (protocol P4 Metrics)",
+                        evidence="lm_calibrated.csv", note=note))
+    return pd.DataFrame(out, columns=EXIT_COLUMNS)
+
+
+def _breakdown(frame: pd.DataFrame, by: str) -> pd.DataFrame:
+    """Per value of `by`: n and MdAPE / MaxAPE (percent) of the ms and mJ per token of both phases and of the power."""
+    rows = []
+    for v, g in frame.groupby(by, sort=True):
+        r = {by: v, "n": len(g)}
+        for ph in ("decode", "prefill"):
+            for short, name in (("ms", "ms"), ("mJ", "mJ"), ("P", "P")):
+                r[f"{ph}_{name}_md"] = _mdape(g[f"ape_{ph}_{short}"])
+            r[f"{ph}_mJ_max"] = 100 * float(g[f"ape_{ph}_mJ"].max())
+        rows.append(r)
+    return pd.DataFrame(rows)
+
+
+def _pairs_breakdown(pairs: pd.DataFrame, by: str) -> pd.DataFrame:
+    rows = []
+    for (v, ph), g in pairs.groupby([by, "phase"], sort=True):
+        rows.append({by: v, "phase": ph, "n": len(g), "mdape_pct": _mdape(g["ape"]), "maxape_pct": 100 * float(g["ape"].max())})
+    return pd.DataFrame(rows)
+
+
+def _phase_stats(frame: pd.DataFrame, label: str) -> pd.DataFrame:
+    rows = []
+    for ph in ("decode", "prefill"):
+        for short in ("ms", "P", "mJ"):
+            a = frame[f"ape_{ph}_{short}"]
+            rows.append({"set": label, "phase": ph, "target": short, "n": len(a), "mdape_pct": _mdape(a), "maxape_pct": 100 * float(a.max())})
+    return pd.DataFrame(rows)
+
+
+def in_sample_frame(table: pd.DataFrame, params: dict) -> pd.DataFrame:
+    """The picked variant fitted on all gated rows and scored on them: the ape_* columns, as `lomo`'s (in-sample, optimistic)."""
+    g = table[table["quant"].isin(lm.GATED_QUANTS)].reset_index(drop=True)
+    p = lm.LMModel().fit(g, params).predict_table(g)
+    o = g[lm.CONFIG_KEY].copy()
+    for ph in ("prefill", "decode"):
+        for short, col in (("ms", f"{ph}_ms_per_token"), ("P", f"{ph}_P_W"), ("mJ", f"{ph}_mJ_per_token")):
+            o[f"ape_{ph}_{short}"] = (p[col] / g[col] - 1.0).abs()
+    return o
+
+
+def lm_band(frame: pd.DataFrame) -> float:
+    """`LMModel.calibrate_band`'s number: the 90th percentile of the leave-one-LM-out energy APE over both phases."""
+    return float(np.quantile(np.concatenate([frame["ape_prefill_mJ"].to_numpy(float), frame["ape_decode_mJ"].to_numpy(float)]), 0.9))
+
+
+def _rel_rows(section: str, unit: str, cell: str, ref: str, value: pd.Series, ref_value: pd.Series, **extra) -> list[dict]:
+    return [{"section": section, "unit": unit, "cell_id": cell, "ref": ref, "measure": m, "value": float(value[m]),
+             "ref_value": float(ref_value[m]), "diff": float(value[m] - ref_value[m]), "rel_diff": float(value[m] / ref_value[m] - 1.0),
+             **extra} for m in LM_CELL_MEASURES]
+
+
+def _unit_str(r) -> str:
+    return f"{r['model']} {r['quant']} s{int(r['seq'])} {int(r['cpu_mhz'])}"
+
+
+def lm_exploratory(allc: pd.DataFrame, record: pd.DataFrame, table: pd.DataFrame, picked_variant: str, params: dict) -> pd.DataFrame:
+    """The exploratory comparisons (long format: one row per cell and per-token measure; `value` is the exploratory cell's, `ref_value`
+    the reference's, rel_diff = value / ref - 1). Nothing here enters a fit or a gated statistic. Sections:
+      hot-r7lm-vs-r7lmh   each kept hot-class r7lm cell against the mean of the unit's record cells (Ruling 43)
+      r01-vs-r02          the excluded smollm2-360m int8d s512 2400 _r01 against _r02 (Ruling 47)
+      r7lmh-r01-vs-r7lmhn the Ruling 48 exploratory r7lmh cell against the mean of the two r7lmhn record cells
+      probe-vs-record     the probe cell against the mean of the record r7lm cells of its configuration
+      bf16-prediction     the bf16 record configurations: measured against the picked gated fit (n/a under L1)."""
+    rows = []
+    mean = lambda df: df[LM_CELL_MEASURES].mean()                           # noqa: E731
+    rec = allc[(allc["status"] == "record") & allc["primary"]]
+    unit_cols = ["model", "quant", "seq", "cpu_mhz"]
+
+    def rec_of(r, groups=None):
+        m = (rec[unit_cols].apply(tuple, axis=1) == tuple(r[unit_cols]))
+        if groups:
+            m &= rec["group"].isin(groups)
+        return rec[m]
+    for _, r in allc[(allc["status"] == "exploratory") & (allc["group"] == "r7lm")].iterrows():
+        ref = rec_of(r)
+        if len(ref):
+            rows += _rel_rows("hot-r7lm-vs-r7lmh", _unit_str(r), r["cell_id"], ";".join(ref["cell_id"]), r, mean(ref), primary=bool(r["primary"]))
+    for _, r in allc[allc["status"] == "excluded"].iterrows():
+        ref = allc[allc["cell_id"] == r["cell_id"].rsplit("_r", 1)[0] + "_r02"]
+        if len(ref):
+            rows += _rel_rows("r01-vs-r02", _unit_str(r), r["cell_id"], ref["cell_id"].iloc[0], r, ref.iloc[0], primary=bool(r["primary"]))
+    for _, r in allc[(allc["status"] == "exploratory") & (allc["group"] == "r7lmh")].iterrows():
+        ref = rec_of(r, ["r7lmhn"])
+        if len(ref):
+            rows += _rel_rows("r7lmh-r01-vs-r7lmhn", _unit_str(r), r["cell_id"], ";".join(ref["cell_id"]), r, mean(ref), primary=bool(r["primary"]))
+    for _, r in allc[allc["group"] == "r7lmprobe"].iterrows():
+        ref = rec_of(r, ["r7lm"])
+        if len(ref):
+            rows += _rel_rows("probe-vs-record", _unit_str(r), r["cell_id"], ";".join(ref["cell_id"]), r, mean(ref), primary=bool(r["primary"]))
+    b = table[table["role"] == "p4-bf16"]
+    if len(b) and not params.get("per_quant"):
+        g = table[table["quant"].isin(lm.GATED_QUANTS)].reset_index(drop=True)
+        pred = lm.LMModel().fit(g, params).predict_table(b)
+        for i, r in b.iterrows():
+            rows += _rel_rows("bf16-prediction", _unit_str(r), f"{r['model']}_bf16_s{int(r['seq'])}_{int(r['cpu_mhz'])}",
+                              f"picked fit {picked_variant}", r, pred.loc[i], primary=True)
+    elif len(b):
+        for _, r in b.iterrows():
+            rows.append({"section": "bf16-prediction", "unit": _unit_str(r), "cell_id": "", "ref": f"picked fit {picked_variant}: n/a under L1",
+                         "measure": "n/a", "value": np.nan, "ref_value": np.nan, "diff": np.nan, "rel_diff": np.nan, "primary": True})
+    cols = ["section", "unit", "cell_id", "ref", "measure", "value", "ref_value", "diff", "rel_diff", "primary"]
+    return pd.DataFrame(rows, columns=cols)
+
+
+def phase4_md(ex: pd.DataFrame, pick: dict, frames: dict, picked: pd.DataFrame, insample: pd.DataFrame, pairs: pd.DataFrame, short: list,
+              band: float, table: pd.DataFrame, dropped: list, expl: pd.DataFrame, coefs: dict, bf16: pd.DataFrame, sha: str) -> str:
+    v = pick["variant"]
+    L = [header_line(), "", "# Phase 4 exit report (protocol P4): LLMs", "",
+         "pins OK (`check_pins()`). Files: `lm_table.csv` (52 record configurations, with `role`), `lm_lomo.csv` (both variants), "
+         "`lm_calibrated.csv` (the P4-c pairs), `lm_model.json`, `lm_exploratory.csv` (exploratory), `phase4_exit.csv`.", "",
+         f"`lm_table.csv` sha256 `{sha}`. Rows: the P0 record LM cells that are QC-primary; {int(table['n_cells'].sum())} cells, "
+         f"{len(table)} configurations ({int((table['role'] == 'p4').sum())} gated, {int((table['role'] == 'p4-bf16').sum())} bf16). "
+         f"Record cells dropped as not QC-primary: {len(dropped)}" + "".join(f" {d}" for d in dropped) + ".", "",
+         "## The three criteria", "",
+         f"Picked variant **{v}**, leave-one-LM-out on the 50 gated configurations (fp32 and int8-dynamic, threads 4). A criterion is met "
+         "when its unrounded value is <= its bound. Blind LLM quotes stay refused (Ruling 33) whatever the result.", "",
+         _md_table(ex[["criterion_id", "criterion", "statistic", "value_pct", "bound_pct", "status", "n"]], "{:.4f}"), ""]
+    for _, r in ex.iterrows():
+        L.append(f"- {r['criterion_id']}: {r['value_pct']:.4f} % against {r['bound_pct']} %, **{r['status']}**. {r['note']}")
+    L += ["", f"P4-c is the {P4C_LABEL}: no LM `timing.py` record exists, and the offset between LM timing runs and trace latency is "
+          "unmeasured. Its latency is the other repeat's trace latency.", "",
+          "## The two variants (leave-one-LM-out, gated rows)", "",
+          _md_table(pd.DataFrame([{"variant": k, "params": json.dumps(LM_VARIANTS[k]), "pick_score": pick["scores"][k],
+                                   "decode_ms_md": _mdape(f["ape_decode_ms"]), "decode_mJ_md": _mdape(f["ape_decode_mJ"]),
+                                   "prefill_ms_md": _mdape(f["ape_prefill_ms"]), "prefill_mJ_md": _mdape(f["ape_prefill_mJ"]),
+                                   "decode_mJ_max": 100 * f["ape_decode_mJ"].max(), "prefill_mJ_max": 100 * f["ape_prefill_mJ"].max()}
+                                  for k, f in frames.items()]), "{:.3f}"), "",
+         f"Pick rule: the lower mean of (decode energy MdAPE, prefill energy MdAPE); L1 wins only when lower by more than "
+         f"{PICK_MARGIN_PT} point, a tie gives L0. L0 {pick['scores']['L0']:.4f}, L1 {pick['scores']['L1']:.4f}, difference "
+         f"{pick['scores']['L0'] - pick['scores']['L1']:+.4f}: **{v}**.", "",
+         f"## The picked variant {v}: errors", "",
+         _md_table(pd.concat([_phase_stats(picked, "leave-one-LM-out"), _phase_stats(insample, "in-sample")], ignore_index=True)), "",
+         "## Band", "", f"`band` {band:.6f} (90th percentile of the leave-one-LM-out energy APE over both phases), `band_source` \"lomo\". "
+         "The in-sample band is not used.", "", "## Coefficients of the final fit (all 50 gated configurations)", "",
+         "```", "\n".join(f"{k} {c:.6g}" for k, c in coefs.items()), "```", ""]
+    for by in ("quant", "seq", "cpu_mhz"):
+        L += [f"## Breakdown by {by} (leave-one-LM-out, {v}; MdAPE and MaxAPE in percent)", "", _md_table(_breakdown(picked, by)), ""]
+    for by in ("quant", "seq", "cpu_mhz"):
+        L += [f"## P4-c pairs by {by} ({P4C_LABEL})", "", _md_table(_pairs_breakdown(pairs, by)), ""]
+    if short:
+        L += ["Configurations with fewer than two primary cells (not evaluable for P4-c): " + "; ".join(map(str, short)), ""]
+    held = picked.groupby("model")[["ape_decode_mJ", "ape_prefill_mJ"]].median().mul(100).reset_index()
+    L += ["## Per held-out LM (median energy APE, percent)", "", _md_table(held), ""]
+    L += ["## Exploratory: bf16 configurations (measured against the picked gated fit)", ""]
+    if len(bf16) and (bf16["measure"] != "n/a").any():
+        L += [_md_table(bf16), ""]
+    else:
+        L += [f"n/a under {v} (bf16 is not a fitted quant)." if v == "L1" else "no bf16 rows.", ""]
+    L += ["## Exploratory comparisons (`lm_exploratory.csv`; none enters a fit or a statistic)", ""]
+    for sec, g in expl.groupby("section", sort=False):
+        d = g[g["measure"].isin(["decode_ms_per_token", "decode_mJ_per_token", "prefill_ms_per_token", "prefill_mJ_per_token"])]
+        if not len(d):
+            L.append(f"- {sec}: {g['ref'].iloc[0]}")
+            continue
+        L.append(f"- {sec}: {d['cell_id'].nunique()} cell(s); median relative difference of the per-token measures "
+                 + ", ".join(f"{m} {100 * x:+.2f} %" for m, x in d.groupby("measure")["rel_diff"].median().items())
+                 + f"; largest |difference| {100 * d['rel_diff'].abs().max():.2f} %.")
+    return "\n".join(L) + "\n"
+
+
+def cmd_lm(a) -> int:
+    cat, der = _inputs()
+    allc = lm_cells((cat, der))
+    cells, table = lm_record_table((cat, der))
+    bad = check_p4_counts(cells, table)
+    if bad:
+        print("lm refuses: the counts differ from the protocol's (P0, P4): " + "; ".join(bad))
+        return 1
+    dropped = sorted(allc.loc[(allc["status"] == "record") & allc["role"].isin(["p4", "p4-bf16"]) & ~allc["primary"], "cell_id"])
+    gated = table[table["role"] == "p4"].reset_index(drop=True)
+    gcells = cells[cells["role"] == "p4"].reset_index(drop=True)
+    frames, pick = lm_variants(gated)
+    v, params = pick["variant"], pick["params"]
+    picked = frames[v]
+    pairs, short = lm_calibrated(gcells, picked)
+    ex = phase4_exit(picked, pairs, short, v)
+    ins = in_sample_frame(gated, params)
+    band = lm_band(picked)
+    model = lm.LMModel().fit(gated, params).set_band(band, "lomo")
+    expl = lm_exploratory(allc, cells, table, v, params)
+    bf16 = expl[expl["section"] == "bf16-prediction"][["unit", "measure", "value", "ref_value", "rel_diff"]]
+    OUT.mkdir(parents=True, exist_ok=True)
+    table.to_csv(OUT / "lm_table.csv", index=False)
+    pd.concat([f.assign(variant=k) for k, f in frames.items()], ignore_index=True)[["variant"] + list(picked.columns)].to_csv(
+        OUT / "lm_lomo.csv", index=False)
+    pairs.to_csv(OUT / "lm_calibrated.csv", index=False)
+    expl.to_csv(OUT / "lm_exploratory.csv", index=False)
+    ex.to_csv(OUT / "phase4_exit.csv", index=False)
+    phase4 = dict(zip(ex["criterion_id"], ex["status"]))
+    lm.write_lm_model(OUT / "lm_table.csv", v, params, band, phase4, PROTOCOL_COMMIT, out=OUT / "lm_model.json")
+    sha = lm._file_sha256(OUT / "lm_table.csv")
+    (OUT / "phase4_exit.md").write_text(phase4_md(ex, pick, frames, picked, ins, pairs, short, band, table, dropped, expl,
+                                                  model.coefficients(), bf16, sha))
+    print(f"{len(table)} configurations ({len(gated)} gated), {len(cells)} cells; dropped not-primary record cells: {len(dropped)}")
+    print("pick scores: " + ", ".join(f"{k} {x:.4f}" for k, x in pick["scores"].items()) + f" -> {v}")
+    print(ex[["criterion_id", "value_pct", "bound_pct", "status", "n"]].to_string(index=False))
+    print(f"band {band:.4f}; -> {OUT}")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -660,8 +998,9 @@ def main(argv=None) -> int:
     p.add_argument("--grids", choices=sorted(GRIDS), required=True)
     p.add_argument("--n-jobs", type=int, default=4)
     sub.add_parser("phase3")
+    sub.add_parser("lm")
     a = ap.parse_args(argv)
-    return {"ingest": cmd_ingest, "table": cmd_table, "mode-a": cmd_mode_a, "phase3": cmd_phase3}[a.cmd](a)
+    return {"ingest": cmd_ingest, "table": cmd_table, "mode-a": cmd_mode_a, "phase3": cmd_phase3, "lm": cmd_lm}[a.cmd](a)
 
 
 if __name__ == "__main__":
