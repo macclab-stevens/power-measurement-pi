@@ -1,0 +1,55 @@
+{
+ "name": "M3B",
+ "phases": [
+  {
+   "kind": "idle",
+   "duration_s": 120
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:swin_t",
+   "imgsz": 224
+  },
+  {
+   "kind": "repeat",
+   "times": 10,
+   "phases": [
+    {
+     "kind": "infer",
+     "model": "torchvision:swin_t",
+     "n_images": 60,
+     "gap_s": 0.0
+    },
+    {
+     "kind": "idle",
+     "duration_s": 120
+    }
+   ]
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:vit_b_16",
+   "imgsz": 224
+  },
+  {
+   "kind": "repeat",
+   "times": 6,
+   "phases": [
+    {
+     "kind": "infer",
+     "model": "torchvision:vit_b_16",
+     "n_images": 20,
+     "gap_s": 0.5
+    },
+    {
+     "kind": "idle",
+     "duration_s": 60
+    }
+   ]
+  },
+  {
+   "kind": "idle",
+   "duration_s": 120
+  }
+ ]
+}

@@ -1,0 +1,30 @@
+{
+ "name": "G1",
+ "phases": [
+  {
+   "kind": "idle",
+   "duration_s": 60
+  },
+  {
+   "kind": "repeat",
+   "times": 6,
+   "phases": [
+    {
+     "kind": "generate",
+     "model": "hf-config:danube3-500m",
+     "prompt_tokens": 256,
+     "new_tokens": 64,
+     "requests": 1
+    },
+    {
+     "kind": "idle",
+     "duration_s": 20
+    }
+   ]
+  },
+  {
+   "kind": "idle",
+   "duration_s": 60
+  }
+ ]
+}

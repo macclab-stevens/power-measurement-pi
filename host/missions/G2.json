@@ -1,0 +1,30 @@
+{
+ "name": "G2",
+ "phases": [
+  {
+   "kind": "idle",
+   "duration_s": 30
+  },
+  {
+   "kind": "repeat",
+   "times": 3,
+   "phases": [
+    {
+     "kind": "generate",
+     "model": "hf-config:gemma-3-1b",
+     "prompt_tokens": 128,
+     "new_tokens": 32,
+     "requests": 1
+    },
+    {
+     "kind": "idle",
+     "duration_s": 30
+    }
+   ]
+  },
+  {
+   "kind": "idle",
+   "duration_s": 120
+  }
+ ]
+}
