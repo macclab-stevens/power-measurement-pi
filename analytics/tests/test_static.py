@@ -288,3 +288,30 @@ def test_real_params_file_covers_every_r7_config_and_vit_counts():
     t = pd.read_csv(Path(static.__file__).parent / "reports" / "r7" / "mode_a_configs_r7.csv")
     assert set(zip(t["base_model"], t["imgsz"])) <= set(pt.index)
     assert pt[("vitb16", 224)] == 86_567_656 and pt[("vitb16", 384)] > pt[("vitb16", 288)] > pt[("vitb16", 224)]
+
+
+# Ruling 55 (whole-model count, fix 1) values; Ruling 55c (parameters the forward reads) moves googlenet only
+FIX1_PARAMS = {
+    ("convnexts", 224): 50223688, ("convnextt", 224): 28589128, ("convnextt", 320): 28589128,
+    ("densenet121", 224): 7978856, ("effb0", 224): 5288548, ("effb0", 320): 5288548, ("effb1", 224): 7794184,
+    ("effb2", 224): 9109994, ("maxvitt", 224): 30919624, ("mbv2", 224): 3504872, ("mbv3", 224): 2542856,
+    ("mbv3", 320): 2542856, ("mbv3l", 224): 5483032, ("mnasnet10", 224): 4383312, ("regnetx400", 224): 5495976,
+    ("regnety800", 224): 6432512, ("resnet18", 224): 11689512, ("resnet18", 320): 11689512, ("resnet34", 224): 21797672,
+    ("resnet50", 224): 25557032, ("shufv2", 224): 2278604, ("shufv2x05", 224): 1366792, ("shufv2x15", 224): 3503624,
+    ("squeezenet11", 224): 1235496, ("swins", 224): 49606258, ("swint", 224): 28288354, ("swint", 288): 28288354,
+    ("vitb16", 224): 86567656, ("vitb16", 288): 86665960, ("vitb16", 384): 86859496, ("vitb32", 224): 88224232,
+    ("vitl32", 224): 306535400, ("yolo11m", 320): 20114688, ("yolo11m", 480): 20114688, ("yolo11m", 640): 20114688,
+    ("yolo11m", 960): 20114688, ("yolo11n", 320): 2624080, ("yolo11n", 480): 2624080, ("yolo11n", 640): 2624080,
+    ("yolo11n", 960): 2624080, ("yolo11s", 320): 9458752, ("yolo11s", 480): 9458752, ("yolo11s", 640): 9458752,
+    ("yolo11s", 960): 9458752, ("yolo12m", 640): 20201216, ("yolo12n", 320): 2603056, ("yolo12n", 640): 2603056,
+    ("yolo12s", 640): 9285632, ("yolov8m", 640): 25902640, ("yolov8n", 320): 3157200, ("yolov8n", 480): 3157200,
+    ("yolov8n", 640): 3157200, ("yolov8n", 960): 3157200, ("yolov8s", 640): 11166560,
+}
+
+
+def test_params_total_googlenet_vit_and_every_other_base_equal_fix_1():
+    pt = pd.read_csv(static.PARAMS_R7_CSV).set_index(["base_model", "imgsz"])["params_total"]
+    assert pt[("googlenet", 224)] == 6_624_904          # aux1 / aux2 (6,379,984) are never read in eval
+    assert pt[("vitb16", 224)] == 86_567_656
+    assert len(pt) == 55 and len(FIX1_PARAMS) == 54
+    assert {k: int(v) for k, v in pt.items() if k[0] != "googlenet"} == FIX1_PARAMS
