@@ -15,8 +15,10 @@ SOURCES = ("v1", "v2", "v3", "v4", "lockbox", "lockbox2", "lockbox3", "v5", "loc
 # lockbox4 and mission are R5's holdouts. R6 (r6.py) trains on lockbox 4 too; lockbox5 and mission2 are R6's holdouts (v6 is
 # the R6 training missions: mission cells, never Mode A rows).
 HOLDOUT_SOURCES = ("lockbox", "lockbox2", "lockbox3", "lockbox4", "mission", "lockbox5", "mission2")
-# R7 (r7.py): the v7 cells are selected by r7.py's own rules (protocol P0), so _row marks them neither Mode A nor Mode L
-# eligible and no R1-R6 builder (training_cells, Mode L windows, static_table) ever sees a v7 cell.
+# R7 (r7.py): v7 cells are selected by r7.py's own rules (protocol P0). v7 is not a holdout source, so training_cells keeps
+# its rows: _row marks them neither Mode A nor Mode L eligible, which gates the Mode A / Mode L tables and static_table, but
+# lm.lm_table and the other training_cells readers do see them. R7 code must hand lm_table (and any ungated builder) the
+# P0 record-filtered catalogue; r6_cells (cli.py qc, deploy._primary) drops v7 for the R6 reports.
 R7_SOURCES = ("v7",)
 VISION_MODELS = ["yolov8n", "yolov8s", "yolov8m", "yolo11n", "yolo11s", "yolo11m",
                  "effb0", "mbv3", "resnet18",
@@ -173,3 +175,10 @@ def catalogue(root=None) -> pd.DataFrame:
             raise KeyError(f"cell {cell.name} ({src}) is missing from {src}/dataset_index.csv")
         rows.append(_row(cell, src, table.loc[cell.name], read_meta(cell)))
     return pd.DataFrame(rows, columns=CATALOGUE_COLUMNS)
+
+
+def r6_cells(cat: pd.DataFrame) -> pd.DataFrame:
+    """training_cells minus the R7 sources: the cells of the R1-R6 QC report (`cli.py qc`) and of deploy's tables, so that
+    regenerating them gives the rows it gave before v7 was catalogued (v7 has its own QC, reports/r7/qc_v7.*)."""
+    c = training_cells(cat)
+    return c[~c["source"].isin(R7_SOURCES)].reset_index(drop=True) if "source" in c.columns else c

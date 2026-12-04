@@ -65,7 +65,7 @@ def cmd_qc(args) -> int:
     t0 = time.perf_counter()
     cat = data.catalogue()
     der = derive.derive_all(cat, cache=True)       # the full catalogue (the derive cache holds every source)
-    cat = data.training_cells(cat)                 # QC, qc.md and qc_cells.csv cover training cells only
+    cat = data.r6_cells(cat)                       # QC, qc.md and qc_cells.csv cover the R1-R6 training cells (no v7: r7.py ingest)
     bounds = qc.bounds_from_cfg()
     df = qc.run_qc(cat, der, bounds)
     REPORTS.mkdir(exist_ok=True)

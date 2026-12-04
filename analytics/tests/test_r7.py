@@ -162,9 +162,59 @@ def test_derive_check_compares_raw_with_derived_json(tmp_path):
                         "n_frames": [3, 6], "energy_mJ_per_image_raw": [100.01, 50.0],
                         "latency_ms_per_image_raw": [10.0, 5.0], "energy_mJ_per_image": [101.0, 50.0]})
     chk = r7.derive_check(cells, der).set_index("mode")
+    assert not chk["missing"].any()
     assert chk.loc["prefill", "energy_rel_diff"] == pytest.approx(1e-4, rel=1e-3)
     assert chk.loc["decode", "energy_rel_diff"] == 0 and chk.loc["decode", "latency_rel_diff"] == 0
     assert chk.loc["prefill", "energy_excl_rel_diff"] == pytest.approx(0.01, rel=1e-6)
+
+
+def test_derive_check_flags_a_missing_derive_row(tmp_path):
+    cell = make_cell(tmp_path, "v7", "r7lmh_y_fp32_s32_2400_r00",
+                     derived={"batch": 1, "by_mode": {"prefill": {"energy_per_frame_mJ": 1.0, "latency_ms_per_frame": 1.0}}})
+    cells = pd.DataFrame({"cell_id": ["r7lmh_y_fp32_s32_2400_r00"], "path": [str(cell)]})
+    der = pd.DataFrame({"cell_id": ["other"], "mode": ["prefill"]})
+    chk = r7.derive_check(cells, der)
+    assert len(chk) == 1 and bool(chk.loc[0, "missing"]) and np.isnan(chk.loc[0, "energy_rel_diff"])
+
+
+def test_ruling_47_reason_is_not_truncated():
+    long = "x" * 200
+    st = r7.record_status(_cells(), {"r7lm_smollm2-360m_int8d_s512_2400_r01": {"reason": long, "replacement": "_r02"}})
+    assert long in st.set_index("cell_id").loc["r7lm_smollm2-360m_int8d_s512_2400_r01", "reason"]
+
+
+def _mixed_cat(tmp_path):
+    make_cell(tmp_path, "v3", "v3_yolo11n_2400_r00", meta={"variant": "yolo11n"}, index={"model_key": "yolo11n"})
+    make_cell(tmp_path, "v7", "r7q_yolo11n_640_2400_r00", meta={"variant": "yolo11n"}, index={"model_key": "yolo11n"})
+    make_cell(tmp_path, "lockbox", "lb_yolo11n_2400_r00", meta={"variant": "yolo11n"}, index={"model_key": "yolo11n"})
+    return data.catalogue(tmp_path)
+
+
+def test_r6_cells_drop_v7_and_cli_qc_and_deploy_use_it(tmp_path, monkeypatch):
+    import cli
+    import deploy
+    cat = _mixed_cat(tmp_path)
+    assert set(data.training_cells(cat)["cell_id"]) == {"v3_yolo11n_2400_r00", "r7q_yolo11n_640_2400_r00"}
+    assert list(data.r6_cells(cat)["cell_id"]) == ["v3_yolo11n_2400_r00"]
+    assert list(deploy._primary(cat, None)["cell_id"]) == ["v3_yolo11n_2400_r00"]
+    # the cells `cli.py qc` would QC: capture what it hands to qc.run_qc (nothing is written to the tracked report)
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def fake_run_qc(c, der, bounds, known=None):
+        seen["ids"], seen["known"] = list(c["cell_id"]), known
+        raise Stop
+
+    monkeypatch.setattr(cli, "REPORTS", tmp_path / "reports")
+    monkeypatch.setattr(data, "catalogue", lambda: cat)
+    monkeypatch.setattr(derive, "derive_all", lambda c, **k: pd.DataFrame())
+    monkeypatch.setattr(qc, "run_qc", fake_run_qc)
+    with pytest.raises(Stop):
+        cli.cmd_qc(None)
+    assert seen == {"ids": ["v3_yolo11n_2400_r00"], "known": None}
+    assert not (tmp_path / "reports" / "qc_cells.csv").exists()
 
 
 # ------------------------------------------------------------------ real v7
@@ -236,6 +286,7 @@ def test_real_derive_matches_derived_json(real_v7, v7_world):
     lmc = lmc[lmc["task"] == "lm"]
     chk = r7.derive_check(lmc, der)
     assert len(chk) == 256
+    assert not chk["missing"].any()
     assert chk["energy_rel_diff"].max() < 1e-3 and chk["latency_rel_diff"].max() < 1e-3
 
 
@@ -272,4 +323,8 @@ def test_ingest_cli_writes_the_four_outputs(real_v7, tmp_path, monkeypatch, caps
     assert (tmp_path / "qc_v7.md").read_text().startswith("protocol_commit " + r7.PROTOCOL_COMMIT)
     led = pd.read_csv(tmp_path / "v7_ledger.csv")
     assert len(led) == 254 and {"status", "role", "include", "primary", "rules"} <= set(led.columns)
+    r = led.set_index("cell_id").loc["r7lmh_smollm2-135m_fp32_s128_2400_r00"]
+    assert (r["stem"], r["quant"], r["seq"], r["cpu_mhz"]) == ("smollm2-135m", "fp32", 128, 2400)
+    q = led.set_index("cell_id").loc["r7q_" + led["cell_id"][led["group"] == "r7q"].iloc[0].split("_", 1)[1]]
+    assert q[["stem", "quant", "seq", "cpu_mhz"]].isna().all()
     assert "worst" in capsys.readouterr().out

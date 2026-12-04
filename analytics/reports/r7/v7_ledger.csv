@@ -1,255 +1,255 @@
-cell_id,group,kind,unit,status,role,reason,include,primary,rules
-r7lm_gemma-3-270m_fp32_s128_1500_r00,r7lm,,"('gemma-3-270m', 'fp32', 128, 1500)",record,p4,,True,True,
-r7lm_gemma-3-270m_fp32_s128_1500_r01,r7lm,,"('gemma-3-270m', 'fp32', 128, 1500)",record,p4,,True,True,
-r7lm_gemma-3-270m_fp32_s128_2000_r00,r7lm,,"('gemma-3-270m', 'fp32', 128, 2000)",record,p4,,True,True,
-r7lm_gemma-3-270m_fp32_s128_2000_r01,r7lm,,"('gemma-3-270m', 'fp32', 128, 2000)",record,p4,,True,True,Q3flag
-r7lm_gemma-3-270m_fp32_s128_2400_r00,r7lm,,"('gemma-3-270m', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,
-r7lm_gemma-3-270m_fp32_s128_2400_r01,r7lm,,"('gemma-3-270m', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,
-r7lm_gemma-3-270m_fp32_s32_2400_r00,r7lm,,"('gemma-3-270m', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,
-r7lm_gemma-3-270m_fp32_s32_2400_r01,r7lm,,"('gemma-3-270m', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,
-r7lm_gemma-3-270m_fp32_s512_2400_r00,r7lm,,"('gemma-3-270m', 'fp32', 512, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,Q3flag
-r7lm_gemma-3-270m_int8d_s128_1500_r00,r7lm,,"('gemma-3-270m', 'int8-dynamic', 128, 1500)",record,p4,,True,True,
-r7lm_gemma-3-270m_int8d_s128_1500_r01,r7lm,,"('gemma-3-270m', 'int8-dynamic', 128, 1500)",record,p4,,True,True,
-r7lm_gemma-3-270m_int8d_s128_2000_r00,r7lm,,"('gemma-3-270m', 'int8-dynamic', 128, 2000)",record,p4,,True,True,
-r7lm_gemma-3-270m_int8d_s128_2000_r01,r7lm,,"('gemma-3-270m', 'int8-dynamic', 128, 2000)",record,p4,,True,True,Q3flag
-r7lm_gemma-3-270m_int8d_s128_2400_r00,r7lm,,"('gemma-3-270m', 'int8-dynamic', 128, 2400)",record,p4,,True,True,
-r7lm_gemma-3-270m_int8d_s128_2400_r01,r7lm,,"('gemma-3-270m', 'int8-dynamic', 128, 2400)",record,p4,,True,True,
-r7lm_gemma-3-270m_int8d_s32_2400_r00,r7lm,,"('gemma-3-270m', 'int8-dynamic', 32, 2400)",record,p4,,True,True,
-r7lm_gemma-3-270m_int8d_s32_2400_r01,r7lm,,"('gemma-3-270m', 'int8-dynamic', 32, 2400)",record,p4,,True,True,
-r7lm_gemma-3-270m_int8d_s512_2400_r00,r7lm,,"('gemma-3-270m', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag
-r7lm_gemma-3-270m_int8d_s512_2400_r01,r7lm,,"('gemma-3-270m', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag
-r7lm_qwen2.5-0.5b_bf16_s128_2400_r00,r7lm,,"('qwen2.5-0.5b', 'bf16', 128, 2400)",record,p4-bf16,,True,True,Q3flag
-r7lm_qwen2.5-0.5b_bf16_s128_2400_r01,r7lm,,"('qwen2.5-0.5b', 'bf16', 128, 2400)",record,p4-bf16,,True,True,Q3flag
-r7lm_qwen2.5-0.5b_fp32_s128_1500_r00,r7lm,,"('qwen2.5-0.5b', 'fp32', 128, 1500)",record,p4,,True,True,Q3flag
-r7lm_qwen2.5-0.5b_fp32_s128_1500_r01,r7lm,,"('qwen2.5-0.5b', 'fp32', 128, 1500)",record,p4,,True,True,
-r7lm_qwen2.5-0.5b_fp32_s128_2000_r00,r7lm,,"('qwen2.5-0.5b', 'fp32', 128, 2000)",record,p4,,True,True,
-r7lm_qwen2.5-0.5b_fp32_s128_2000_r01,r7lm,,"('qwen2.5-0.5b', 'fp32', 128, 2000)",record,p4,,True,True,
-r7lm_qwen2.5-0.5b_fp32_s128_2400_r00,r7lm,,"('qwen2.5-0.5b', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,Q3flag
-r7lm_qwen2.5-0.5b_fp32_s128_2400_r01,r7lm,,"('qwen2.5-0.5b', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,
-r7lm_qwen2.5-0.5b_fp32_s32_2400_r00,r7lm,,"('qwen2.5-0.5b', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,Q3flag
-r7lm_qwen2.5-0.5b_fp32_s32_2400_r01,r7lm,,"('qwen2.5-0.5b', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,
-r7lm_qwen2.5-0.5b_int8d_s128_1500_r00,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 128, 1500)",record,p4,,True,True,Q3flag
-r7lm_qwen2.5-0.5b_int8d_s128_1500_r01,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 128, 1500)",record,p4,,True,True,Q3flag
-r7lm_qwen2.5-0.5b_int8d_s128_2000_r00,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 128, 2000)",record,p4,,True,True,
-r7lm_qwen2.5-0.5b_int8d_s128_2000_r01,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 128, 2000)",record,p4,,True,True,
-r7lm_qwen2.5-0.5b_int8d_s128_2400_r00,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 128, 2400)",record,p4,,True,True,
-r7lm_qwen2.5-0.5b_int8d_s128_2400_r01,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 128, 2400)",record,p4,,True,True,
-r7lm_qwen2.5-0.5b_int8d_s32_2400_r00,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 32, 2400)",record,p4,,True,True,
-r7lm_qwen2.5-0.5b_int8d_s32_2400_r01,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 32, 2400)",record,p4,,True,True,
-r7lm_qwen2.5-0.5b_int8d_s512_2400_r00,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 512, 2400)",record,p4,,True,True,
-r7lm_qwen2.5-0.5b_int8d_s512_2400_r01,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag
-r7lm_smollm2-135m_bf16_s128_2400_r00,r7lm,,"('smollm2-135m', 'bf16', 128, 2400)",record,p4-bf16,,True,True,
-r7lm_smollm2-135m_bf16_s128_2400_r01,r7lm,,"('smollm2-135m', 'bf16', 128, 2400)",record,p4-bf16,,True,True,Q3flag
-r7lm_smollm2-135m_fp32_s128_1500_r00,r7lm,,"('smollm2-135m', 'fp32', 128, 1500)",record,p4,,True,True,
-r7lm_smollm2-135m_fp32_s128_1500_r01,r7lm,,"('smollm2-135m', 'fp32', 128, 1500)",record,p4,,True,True,
-r7lm_smollm2-135m_fp32_s128_2000_r00,r7lm,,"('smollm2-135m', 'fp32', 128, 2000)",record,p4,,True,True,
-r7lm_smollm2-135m_fp32_s128_2000_r01,r7lm,,"('smollm2-135m', 'fp32', 128, 2000)",record,p4,,True,True,
-r7lm_smollm2-135m_fp32_s128_2400_r00,r7lm,,"('smollm2-135m', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,
-r7lm_smollm2-135m_fp32_s128_2400_r01,r7lm,,"('smollm2-135m', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,
-r7lm_smollm2-135m_fp32_s32_2400_r00,r7lm,,"('smollm2-135m', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,
-r7lm_smollm2-135m_fp32_s32_2400_r01,r7lm,,"('smollm2-135m', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,
-r7lm_smollm2-135m_int8d_s128_1500_r00,r7lm,,"('smollm2-135m', 'int8-dynamic', 128, 1500)",record,p4,,True,True,
-r7lm_smollm2-135m_int8d_s128_1500_r01,r7lm,,"('smollm2-135m', 'int8-dynamic', 128, 1500)",record,p4,,True,True,
-r7lm_smollm2-135m_int8d_s128_2000_r00,r7lm,,"('smollm2-135m', 'int8-dynamic', 128, 2000)",record,p4,,True,True,
-r7lm_smollm2-135m_int8d_s128_2000_r01,r7lm,,"('smollm2-135m', 'int8-dynamic', 128, 2000)",record,p4,,True,True,
-r7lm_smollm2-135m_int8d_s128_2400_r00,r7lm,,"('smollm2-135m', 'int8-dynamic', 128, 2400)",record,p4,,True,True,
-r7lm_smollm2-135m_int8d_s128_2400_r01,r7lm,,"('smollm2-135m', 'int8-dynamic', 128, 2400)",record,p4,,True,True,
-r7lm_smollm2-135m_int8d_s32_2400_r00,r7lm,,"('smollm2-135m', 'int8-dynamic', 32, 2400)",record,p4,,True,True,
-r7lm_smollm2-135m_int8d_s32_2400_r01,r7lm,,"('smollm2-135m', 'int8-dynamic', 32, 2400)",record,p4,,True,True,
-r7lm_smollm2-135m_int8d_s512_2400_r00,r7lm,,"('smollm2-135m', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag
-r7lm_smollm2-135m_int8d_s512_2400_r01,r7lm,,"('smollm2-135m', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag
-r7lm_smollm2-360m_fp32_s128_1500_r00,r7lm,,"('smollm2-360m', 'fp32', 128, 1500)",record,p4,,True,True,
-r7lm_smollm2-360m_fp32_s128_1500_r01,r7lm,,"('smollm2-360m', 'fp32', 128, 1500)",record,p4,,True,True,
-r7lm_smollm2-360m_fp32_s128_2000_r00,r7lm,,"('smollm2-360m', 'fp32', 128, 2000)",record,p4,,True,True,Q3flag
-r7lm_smollm2-360m_fp32_s128_2000_r01,r7lm,,"('smollm2-360m', 'fp32', 128, 2000)",record,p4,,True,True,Q3flag
-r7lm_smollm2-360m_fp32_s128_2400_r00,r7lm,,"('smollm2-360m', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,
-r7lm_smollm2-360m_fp32_s128_2400_r01,r7lm,,"('smollm2-360m', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,Q3flag
-r7lm_smollm2-360m_fp32_s32_2400_r00,r7lm,,"('smollm2-360m', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,
-r7lm_smollm2-360m_fp32_s32_2400_r01,r7lm,,"('smollm2-360m', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,
-r7lm_smollm2-360m_int8d_s128_1500_r00,r7lm,,"('smollm2-360m', 'int8-dynamic', 128, 1500)",record,p4,,True,True,
-r7lm_smollm2-360m_int8d_s128_1500_r01,r7lm,,"('smollm2-360m', 'int8-dynamic', 128, 1500)",record,p4,,True,True,Q3flag
-r7lm_smollm2-360m_int8d_s128_2000_r00,r7lm,,"('smollm2-360m', 'int8-dynamic', 128, 2000)",record,p4,,True,True,
-r7lm_smollm2-360m_int8d_s128_2000_r01,r7lm,,"('smollm2-360m', 'int8-dynamic', 128, 2000)",record,p4,,True,True,
-r7lm_smollm2-360m_int8d_s128_2400_r00,r7lm,,"('smollm2-360m', 'int8-dynamic', 128, 2400)",record,p4,,True,True,
-r7lm_smollm2-360m_int8d_s128_2400_r01,r7lm,,"('smollm2-360m', 'int8-dynamic', 128, 2400)",record,p4,,True,True,Q3flag
-r7lm_smollm2-360m_int8d_s32_2400_r00,r7lm,,"('smollm2-360m', 'int8-dynamic', 32, 2400)",record,p4,,True,True,
-r7lm_smollm2-360m_int8d_s32_2400_r01,r7lm,,"('smollm2-360m', 'int8-dynamic', 32, 2400)",record,p4,,True,True,
-r7lm_smollm2-360m_int8d_s512_2400_r00,r7lm,,"('smollm2-360m', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag
-r7lm_smollm2-360m_int8d_s512_2400_r01,r7lm,,"('smollm2-360m', 'int8-dynamic', 512, 2400)",excluded,none,Ruling 47: interactive ssh logins on the Pi during measured phases: 14:; replaced by r7lm_smollm2-360m_int8d_s512_2400_r02,True,True,Q3flag
-r7lm_smollm2-360m_int8d_s512_2400_r02,r7lm,,"('smollm2-360m', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag
-r7lm_tinyllama-1.1b_fp32_s128_1500_r00,r7lm,,"('tinyllama-1.1b', 'fp32', 128, 1500)",record,p4,,True,True,Q3flag
-r7lm_tinyllama-1.1b_fp32_s128_1500_r01,r7lm,,"('tinyllama-1.1b', 'fp32', 128, 1500)",record,p4,,True,True,Q3flag
-r7lm_tinyllama-1.1b_fp32_s128_2000_r00,r7lm,,"('tinyllama-1.1b', 'fp32', 128, 2000)",record,p4,,True,True,Q3flag
-r7lm_tinyllama-1.1b_fp32_s128_2000_r01,r7lm,,"('tinyllama-1.1b', 'fp32', 128, 2000)",record,p4,,True,True,Q3flag
-r7lm_tinyllama-1.1b_fp32_s128_2400_r00,r7lm,,"('tinyllama-1.1b', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,Q3flag
-r7lm_tinyllama-1.1b_fp32_s128_2400_r01,r7lm,,"('tinyllama-1.1b', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,Q3flag
-r7lm_tinyllama-1.1b_fp32_s32_2400_r00,r7lm,,"('tinyllama-1.1b', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,Q3flag
-r7lm_tinyllama-1.1b_fp32_s32_2400_r01,r7lm,,"('tinyllama-1.1b', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,
-r7lm_tinyllama-1.1b_int8d_s128_1500_r00,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 128, 1500)",record,p4,,True,True,Q3flag
-r7lm_tinyllama-1.1b_int8d_s128_1500_r01,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 128, 1500)",record,p4,,True,True,
-r7lm_tinyllama-1.1b_int8d_s128_2000_r00,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 128, 2000)",record,p4,,True,True,Q3flag
-r7lm_tinyllama-1.1b_int8d_s128_2000_r01,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 128, 2000)",record,p4,,True,True,Q3flag
-r7lm_tinyllama-1.1b_int8d_s128_2400_r00,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 128, 2400)",record,p4,,True,True,
-r7lm_tinyllama-1.1b_int8d_s128_2400_r01,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 128, 2400)",record,p4,,True,True,Q3flag
-r7lm_tinyllama-1.1b_int8d_s32_2400_r00,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 32, 2400)",record,p4,,True,True,
-r7lm_tinyllama-1.1b_int8d_s32_2400_r01,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 32, 2400)",record,p4,,True,True,
-r7lm_tinyllama-1.1b_int8d_s512_2400_r00,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag
-r7lm_tinyllama-1.1b_int8d_s512_2400_r01,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag
-r7lmh_gemma-3-270m_fp32_s128_2400_r00,r7lmh,,"('gemma-3-270m', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_gemma-3-270m_fp32_s128_2400_r01,r7lmh,,"('gemma-3-270m', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_gemma-3-270m_fp32_s32_2400_r00,r7lmh,,"('gemma-3-270m', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_gemma-3-270m_fp32_s32_2400_r01,r7lmh,,"('gemma-3-270m', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,Q3flag
-r7lmh_gemma-3-270m_fp32_s512_2400_r00,r7lmh,,"('gemma-3-270m', 'fp32', 512, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_gemma-3-270m_fp32_s512_2400_r01,r7lmh,,"('gemma-3-270m', 'fp32', 512, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_qwen2.5-0.5b_fp32_s128_2400_r00,r7lmh,,"('qwen2.5-0.5b', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_qwen2.5-0.5b_fp32_s128_2400_r01,r7lmh,,"('qwen2.5-0.5b', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_qwen2.5-0.5b_fp32_s32_2400_r00,r7lmh,,"('qwen2.5-0.5b', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_qwen2.5-0.5b_fp32_s32_2400_r01,r7lmh,,"('qwen2.5-0.5b', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_qwen2.5-0.5b_fp32_s512_2400_r01,r7lmh,,"('qwen2.5-0.5b', 'fp32', 512, 2400)",exploratory,none,Ruling 48: r7lmhn is the record for this unit,True,True,
-r7lmh_smollm2-135m_fp32_s128_2400_r00,r7lmh,,"('smollm2-135m', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_smollm2-135m_fp32_s128_2400_r01,r7lmh,,"('smollm2-135m', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_smollm2-135m_fp32_s32_2400_r00,r7lmh,,"('smollm2-135m', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_smollm2-135m_fp32_s32_2400_r01,r7lmh,,"('smollm2-135m', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_smollm2-135m_fp32_s512_2400_r00,r7lmh,,"('smollm2-135m', 'fp32', 512, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_smollm2-135m_fp32_s512_2400_r01,r7lmh,,"('smollm2-135m', 'fp32', 512, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_smollm2-360m_fp32_s128_2400_r00,r7lmh,,"('smollm2-360m', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,Q3flag
-r7lmh_smollm2-360m_fp32_s128_2400_r01,r7lmh,,"('smollm2-360m', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_smollm2-360m_fp32_s32_2400_r00,r7lmh,,"('smollm2-360m', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,Q3flag
-r7lmh_smollm2-360m_fp32_s32_2400_r01,r7lmh,,"('smollm2-360m', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_smollm2-360m_fp32_s512_2400_r00,r7lmh,,"('smollm2-360m', 'fp32', 512, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_smollm2-360m_fp32_s512_2400_r01,r7lmh,,"('smollm2-360m', 'fp32', 512, 2400)",record,p4,Ruling 43: hot class record,True,True,Q3flag
-r7lmh_tinyllama-1.1b_fp32_s128_2400_r00,r7lmh,,"('tinyllama-1.1b', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_tinyllama-1.1b_fp32_s128_2400_r01,r7lmh,,"('tinyllama-1.1b', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_tinyllama-1.1b_fp32_s32_2400_r00,r7lmh,,"('tinyllama-1.1b', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_tinyllama-1.1b_fp32_s32_2400_r01,r7lmh,,"('tinyllama-1.1b', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_tinyllama-1.1b_fp32_s512_2400_r00,r7lmh,,"('tinyllama-1.1b', 'fp32', 512, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmh_tinyllama-1.1b_fp32_s512_2400_r01,r7lmh,,"('tinyllama-1.1b', 'fp32', 512, 2400)",record,p4,Ruling 43: hot class record,True,True,
-r7lmhn_qwen2.5-0.5b_fp32_s512_2400_r00,r7lmhn,,"('qwen2.5-0.5b', 'fp32', 512, 2400)",record,p4,Ruling 48: serve-less hot cell is the record,True,True,Q3flag
-r7lmhn_qwen2.5-0.5b_fp32_s512_2400_r01,r7lmhn,,"('qwen2.5-0.5b', 'fp32', 512, 2400)",record,p4,Ruling 48: serve-less hot cell is the record,True,True,
-r7lmprobe_qwen2.5-0.5b_int8d_s512_2400_r00,r7lmprobe,,"('qwen2.5-0.5b', 'int8-dynamic', 512, 2400)",exploratory,none,probe: record r7lm cells measure its configuration,True,True,Q3flag
-r7p_camera_fps15_1500_r00,r7p,camera,,record,p5,,True,True,
-r7p_camera_fps15_1500_r01,r7p,camera,,record,p5,,True,True,
-r7p_camera_fps15_2400_r00,r7p,camera,,record,p5,,True,True,
-r7p_camera_fps15_2400_r01,r7p,camera,,record,p5,,True,True,
-r7p_camera_fps30_1500_r00,r7p,camera,,record,p5,,True,True,
-r7p_camera_fps30_1500_r01,r7p,camera,,record,p5,,True,True,
-r7p_camera_fps30_2400_r00,r7p,camera,,record,p5,,True,True,
-r7p_camera_fps30_2400_r01,r7p,camera,,record,p5,,True,True,
-r7p_camera_fps5_1500_r00,r7p,camera,,record,p5,,True,True,
-r7p_camera_fps5_1500_r01,r7p,camera,,record,p5,,True,True,
-r7p_camera_fps5_2400_r00,r7p,camera,,record,p5,,True,True,
-r7p_camera_fps5_2400_r01,r7p,camera,,record,p5,,True,True,
-r7p_duty_mbv3_fps15_2400_r00,r7p,duty,,exploratory,none,"Ruling 30: duty cycles, one repeat each",True,True,
-r7p_duty_mbv3_fps30_2400_r00,r7p,duty,,exploratory,none,"Ruling 30: duty cycles, one repeat each",True,True,
-r7p_duty_mbv3_fps5_2400_r00,r7p,duty,,exploratory,none,"Ruling 30: duty cycles, one repeat each",True,True,
-r7p_duty_resnet18_fps15_2400_r00,r7p,duty,,exploratory,none,"Ruling 30: duty cycles, one repeat each",True,True,
-r7p_duty_resnet18_fps30_2400_r00,r7p,duty,,exploratory,none,"Ruling 30: duty cycles, one repeat each",True,True,
-r7p_duty_resnet18_fps5_2400_r00,r7p,duty,,exploratory,none,"Ruling 30: duty cycles, one repeat each",True,True,
-r7p_radio_idle_2400_r00,r7p,radio,,record,p5,,True,True,
-r7p_radio_idle_2400_r01,r7p,radio,,record,p5,,True,True,
-r7p_radio_tx1_2400_r00,r7p,radio,,record,p5,,True,True,
-r7p_radio_tx1_2400_r01,r7p,radio,,record,p5,,True,True,
-r7p_radio_tx20_2400_r00,r7p,radio,,record,p5,,True,True,
-r7p_radio_tx20_2400_r01,r7p,radio,,record,p5,,True,True,
-r7p_radio_tx5_2400_r00,r7p,radio,,record,p5,,True,True,
-r7p_radio_tx5_2400_r01,r7p,radio,,record,p5,,True,True,
-r7q_effb0_fp16_224_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_effb0_fp16_224_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_googlenet_224_t4_1500_r00,r7q,,,record,p3,,True,True,
-r7q_googlenet_224_t4_1500_r01,r7q,,,record,p3,,True,True,
-r7q_googlenet_224_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_googlenet_224_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_googlenet_int8s_224_t4_1500_r00,r7q,,,record,p3,,True,True,
-r7q_googlenet_int8s_224_t4_1500_r01,r7q,,,record,p3,,True,True,
-r7q_googlenet_int8s_224_t4_2000_r00,r7q,,,record,p3,,True,True,
-r7q_googlenet_int8s_224_t4_2000_r01,r7q,,,record,p3,,True,True,
-r7q_googlenet_int8s_224_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_googlenet_int8s_224_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_mbv2_224_t4_1500_r00,r7q,,,record,p3,,True,True,
-r7q_mbv2_224_t4_1500_r01,r7q,,,record,p3,,True,True,
-r7q_mbv2_224_t4_2000_r00,r7q,,,record,p3,,True,True,
-r7q_mbv2_224_t4_2000_r01,r7q,,,record,p3,,True,True,
-r7q_mbv2_fp16_224_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_mbv2_fp16_224_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_mbv2_int8s_224_t4_1500_r00,r7q,,,record,p3,,True,True,
-r7q_mbv2_int8s_224_t4_1500_r01,r7q,,,record,p3,,True,True,
-r7q_mbv2_int8s_224_t4_2000_r00,r7q,,,record,p3,,True,True,
-r7q_mbv2_int8s_224_t4_2000_r01,r7q,,,record,p3,,True,True,
-r7q_mbv2_int8s_224_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_mbv2_int8s_224_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_mbv3l_224_t4_1500_r00,r7q,,,record,p3,,True,True,
-r7q_mbv3l_224_t4_1500_r01,r7q,,,record,p3,,True,True,
-r7q_mbv3l_224_t4_2000_r00,r7q,,,record,p3,,True,True,
-r7q_mbv3l_224_t4_2000_r01,r7q,,,record,p3,,True,True,
-r7q_mbv3l_int8s_224_t4_1500_r00,r7q,,,record,p3,,True,True,
-r7q_mbv3l_int8s_224_t4_1500_r01,r7q,,,record,p3,,True,True,
-r7q_mbv3l_int8s_224_t4_2000_r00,r7q,,,record,p3,,True,True,
-r7q_mbv3l_int8s_224_t4_2000_r01,r7q,,,record,p3,,True,True,
-r7q_mbv3l_int8s_224_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_mbv3l_int8s_224_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_resnet18_fp16_224_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_resnet18_fp16_224_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_resnet18_int8s_224_t4_1500_r00,r7q,,,record,p3,,True,True,
-r7q_resnet18_int8s_224_t4_1500_r01,r7q,,,record,p3,,True,True,
-r7q_resnet18_int8s_224_t4_2000_r00,r7q,,,record,p3,,True,True,
-r7q_resnet18_int8s_224_t4_2000_r01,r7q,,,record,p3,,True,True,
-r7q_resnet18_int8s_224_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_resnet18_int8s_224_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_resnet50_224_t4_2000_r00,r7q,,,record,p3,,True,True,
-r7q_resnet50_224_t4_2000_r01,r7q,,,record,p3,,True,True,
-r7q_resnet50_224_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_resnet50_224_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_resnet50_int8s_224_t4_1500_r00,r7q,,,record,p3,,True,True,
-r7q_resnet50_int8s_224_t4_1500_r01,r7q,,,record,p3,,True,True,
-r7q_resnet50_int8s_224_t4_2000_r00,r7q,,,record,p3,,True,True,
-r7q_resnet50_int8s_224_t4_2000_r01,r7q,,,record,p3,,True,True,
-r7q_resnet50_int8s_224_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_resnet50_int8s_224_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_shufv2_int8s_224_t4_1500_r00,r7q,,,record,p3,,True,True,
-r7q_shufv2_int8s_224_t4_1500_r01,r7q,,,record,p3,,True,True,
-r7q_shufv2_int8s_224_t4_2000_r00,r7q,,,record,p3,,True,True,
-r7q_shufv2_int8s_224_t4_2000_r01,r7q,,,record,p3,,True,True,
-r7q_shufv2_int8s_224_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_shufv2_int8s_224_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_swins_int8d_224_t4_1500_r00,r7q,,,record,p3,,True,True,Q3flag
-r7q_swins_int8d_224_t4_1500_r01,r7q,,,record,p3,,True,True,
-r7q_swins_int8d_224_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_swins_int8d_224_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_swint_288_t4_1500_r00,r7q,,,record,p3,,True,True,
-r7q_swint_288_t4_1500_r01,r7q,,,record,p3,,True,True,
-r7q_swint_288_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_swint_288_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_swint_int8d_224_t4_1500_r00,r7q,,,record,p3,,True,True,
-r7q_swint_int8d_224_t4_1500_r01,r7q,,,record,p3,,True,True,
-r7q_swint_int8d_224_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_swint_int8d_224_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_vitb16_288_t4_1500_r00,r7q,,,record,p3,,True,True,
-r7q_vitb16_288_t4_1500_r01,r7q,,,record,p3,,True,True,
-r7q_vitb16_288_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_vitb16_288_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_vitb16_384_t4_1500_r00,r7q,,,record,p3,,True,True,
-r7q_vitb16_384_t4_1500_r01,r7q,,,record,p3,,True,True,
-r7q_vitb16_384_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_vitb16_384_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_vitb16_int8d_224_t4_1500_r00,r7q,,,record,p3,,True,True,
-r7q_vitb16_int8d_224_t4_1500_r01,r7q,,,record,p3,,True,True,Q3flag
-r7q_vitb16_int8d_224_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_vitb16_int8d_224_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_vitb32_int8d_224_t4_1500_r00,r7q,,,record,p3,,True,True,
-r7q_vitb32_int8d_224_t4_1500_r01,r7q,,,record,p3,,True,True,
-r7q_vitb32_int8d_224_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_vitb32_int8d_224_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_yolo11n_fp16_640_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_yolo11n_fp16_640_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_yolo12n_int8s_640_t4_2000_r00,r7q,,,record,p3,,True,True,
-r7q_yolo12n_int8s_640_t4_2000_r01,r7q,,,record,p3,,True,True,
-r7q_yolo12n_int8s_640_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_yolo12n_int8s_640_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_yolov8n_int8s_640_t4_2000_r00,r7q,,,record,p3,,True,True,
-r7q_yolov8n_int8s_640_t4_2000_r01,r7q,,,record,p3,,True,True,
-r7q_yolov8n_int8s_640_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_yolov8n_int8s_640_t4_2400_r01,r7q,,,record,p3,,True,True,
-r7q_yolov8s_int8s_640_t4_2000_r00,r7q,,,record,p3,,True,True,Q3flag
-r7q_yolov8s_int8s_640_t4_2000_r01,r7q,,,record,p3,,True,True,
-r7q_yolov8s_int8s_640_t4_2400_r00,r7q,,,record,p3,,True,True,
-r7q_yolov8s_int8s_640_t4_2400_r01,r7q,,,record,p3,,True,True,
+cell_id,group,kind,unit,status,role,reason,include,primary,rules,stem,quant,seq,cpu_mhz
+r7lm_gemma-3-270m_fp32_s128_1500_r00,r7lm,,"('gemma-3-270m', 'fp32', 128, 1500)",record,p4,,True,True,,gemma-3-270m,fp32,128,1500
+r7lm_gemma-3-270m_fp32_s128_1500_r01,r7lm,,"('gemma-3-270m', 'fp32', 128, 1500)",record,p4,,True,True,,gemma-3-270m,fp32,128,1500
+r7lm_gemma-3-270m_fp32_s128_2000_r00,r7lm,,"('gemma-3-270m', 'fp32', 128, 2000)",record,p4,,True,True,,gemma-3-270m,fp32,128,2000
+r7lm_gemma-3-270m_fp32_s128_2000_r01,r7lm,,"('gemma-3-270m', 'fp32', 128, 2000)",record,p4,,True,True,Q3flag,gemma-3-270m,fp32,128,2000
+r7lm_gemma-3-270m_fp32_s128_2400_r00,r7lm,,"('gemma-3-270m', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,,gemma-3-270m,fp32,128,2400
+r7lm_gemma-3-270m_fp32_s128_2400_r01,r7lm,,"('gemma-3-270m', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,,gemma-3-270m,fp32,128,2400
+r7lm_gemma-3-270m_fp32_s32_2400_r00,r7lm,,"('gemma-3-270m', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,,gemma-3-270m,fp32,32,2400
+r7lm_gemma-3-270m_fp32_s32_2400_r01,r7lm,,"('gemma-3-270m', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,,gemma-3-270m,fp32,32,2400
+r7lm_gemma-3-270m_fp32_s512_2400_r00,r7lm,,"('gemma-3-270m', 'fp32', 512, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,Q3flag,gemma-3-270m,fp32,512,2400
+r7lm_gemma-3-270m_int8d_s128_1500_r00,r7lm,,"('gemma-3-270m', 'int8-dynamic', 128, 1500)",record,p4,,True,True,,gemma-3-270m,int8-dynamic,128,1500
+r7lm_gemma-3-270m_int8d_s128_1500_r01,r7lm,,"('gemma-3-270m', 'int8-dynamic', 128, 1500)",record,p4,,True,True,,gemma-3-270m,int8-dynamic,128,1500
+r7lm_gemma-3-270m_int8d_s128_2000_r00,r7lm,,"('gemma-3-270m', 'int8-dynamic', 128, 2000)",record,p4,,True,True,,gemma-3-270m,int8-dynamic,128,2000
+r7lm_gemma-3-270m_int8d_s128_2000_r01,r7lm,,"('gemma-3-270m', 'int8-dynamic', 128, 2000)",record,p4,,True,True,Q3flag,gemma-3-270m,int8-dynamic,128,2000
+r7lm_gemma-3-270m_int8d_s128_2400_r00,r7lm,,"('gemma-3-270m', 'int8-dynamic', 128, 2400)",record,p4,,True,True,,gemma-3-270m,int8-dynamic,128,2400
+r7lm_gemma-3-270m_int8d_s128_2400_r01,r7lm,,"('gemma-3-270m', 'int8-dynamic', 128, 2400)",record,p4,,True,True,,gemma-3-270m,int8-dynamic,128,2400
+r7lm_gemma-3-270m_int8d_s32_2400_r00,r7lm,,"('gemma-3-270m', 'int8-dynamic', 32, 2400)",record,p4,,True,True,,gemma-3-270m,int8-dynamic,32,2400
+r7lm_gemma-3-270m_int8d_s32_2400_r01,r7lm,,"('gemma-3-270m', 'int8-dynamic', 32, 2400)",record,p4,,True,True,,gemma-3-270m,int8-dynamic,32,2400
+r7lm_gemma-3-270m_int8d_s512_2400_r00,r7lm,,"('gemma-3-270m', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag,gemma-3-270m,int8-dynamic,512,2400
+r7lm_gemma-3-270m_int8d_s512_2400_r01,r7lm,,"('gemma-3-270m', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag,gemma-3-270m,int8-dynamic,512,2400
+r7lm_qwen2.5-0.5b_bf16_s128_2400_r00,r7lm,,"('qwen2.5-0.5b', 'bf16', 128, 2400)",record,p4-bf16,,True,True,Q3flag,qwen2.5-0.5b,bf16,128,2400
+r7lm_qwen2.5-0.5b_bf16_s128_2400_r01,r7lm,,"('qwen2.5-0.5b', 'bf16', 128, 2400)",record,p4-bf16,,True,True,Q3flag,qwen2.5-0.5b,bf16,128,2400
+r7lm_qwen2.5-0.5b_fp32_s128_1500_r00,r7lm,,"('qwen2.5-0.5b', 'fp32', 128, 1500)",record,p4,,True,True,Q3flag,qwen2.5-0.5b,fp32,128,1500
+r7lm_qwen2.5-0.5b_fp32_s128_1500_r01,r7lm,,"('qwen2.5-0.5b', 'fp32', 128, 1500)",record,p4,,True,True,,qwen2.5-0.5b,fp32,128,1500
+r7lm_qwen2.5-0.5b_fp32_s128_2000_r00,r7lm,,"('qwen2.5-0.5b', 'fp32', 128, 2000)",record,p4,,True,True,,qwen2.5-0.5b,fp32,128,2000
+r7lm_qwen2.5-0.5b_fp32_s128_2000_r01,r7lm,,"('qwen2.5-0.5b', 'fp32', 128, 2000)",record,p4,,True,True,,qwen2.5-0.5b,fp32,128,2000
+r7lm_qwen2.5-0.5b_fp32_s128_2400_r00,r7lm,,"('qwen2.5-0.5b', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,Q3flag,qwen2.5-0.5b,fp32,128,2400
+r7lm_qwen2.5-0.5b_fp32_s128_2400_r01,r7lm,,"('qwen2.5-0.5b', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,,qwen2.5-0.5b,fp32,128,2400
+r7lm_qwen2.5-0.5b_fp32_s32_2400_r00,r7lm,,"('qwen2.5-0.5b', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,Q3flag,qwen2.5-0.5b,fp32,32,2400
+r7lm_qwen2.5-0.5b_fp32_s32_2400_r01,r7lm,,"('qwen2.5-0.5b', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,,qwen2.5-0.5b,fp32,32,2400
+r7lm_qwen2.5-0.5b_int8d_s128_1500_r00,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 128, 1500)",record,p4,,True,True,Q3flag,qwen2.5-0.5b,int8-dynamic,128,1500
+r7lm_qwen2.5-0.5b_int8d_s128_1500_r01,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 128, 1500)",record,p4,,True,True,Q3flag,qwen2.5-0.5b,int8-dynamic,128,1500
+r7lm_qwen2.5-0.5b_int8d_s128_2000_r00,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 128, 2000)",record,p4,,True,True,,qwen2.5-0.5b,int8-dynamic,128,2000
+r7lm_qwen2.5-0.5b_int8d_s128_2000_r01,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 128, 2000)",record,p4,,True,True,,qwen2.5-0.5b,int8-dynamic,128,2000
+r7lm_qwen2.5-0.5b_int8d_s128_2400_r00,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 128, 2400)",record,p4,,True,True,,qwen2.5-0.5b,int8-dynamic,128,2400
+r7lm_qwen2.5-0.5b_int8d_s128_2400_r01,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 128, 2400)",record,p4,,True,True,,qwen2.5-0.5b,int8-dynamic,128,2400
+r7lm_qwen2.5-0.5b_int8d_s32_2400_r00,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 32, 2400)",record,p4,,True,True,,qwen2.5-0.5b,int8-dynamic,32,2400
+r7lm_qwen2.5-0.5b_int8d_s32_2400_r01,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 32, 2400)",record,p4,,True,True,,qwen2.5-0.5b,int8-dynamic,32,2400
+r7lm_qwen2.5-0.5b_int8d_s512_2400_r00,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 512, 2400)",record,p4,,True,True,,qwen2.5-0.5b,int8-dynamic,512,2400
+r7lm_qwen2.5-0.5b_int8d_s512_2400_r01,r7lm,,"('qwen2.5-0.5b', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag,qwen2.5-0.5b,int8-dynamic,512,2400
+r7lm_smollm2-135m_bf16_s128_2400_r00,r7lm,,"('smollm2-135m', 'bf16', 128, 2400)",record,p4-bf16,,True,True,,smollm2-135m,bf16,128,2400
+r7lm_smollm2-135m_bf16_s128_2400_r01,r7lm,,"('smollm2-135m', 'bf16', 128, 2400)",record,p4-bf16,,True,True,Q3flag,smollm2-135m,bf16,128,2400
+r7lm_smollm2-135m_fp32_s128_1500_r00,r7lm,,"('smollm2-135m', 'fp32', 128, 1500)",record,p4,,True,True,,smollm2-135m,fp32,128,1500
+r7lm_smollm2-135m_fp32_s128_1500_r01,r7lm,,"('smollm2-135m', 'fp32', 128, 1500)",record,p4,,True,True,,smollm2-135m,fp32,128,1500
+r7lm_smollm2-135m_fp32_s128_2000_r00,r7lm,,"('smollm2-135m', 'fp32', 128, 2000)",record,p4,,True,True,,smollm2-135m,fp32,128,2000
+r7lm_smollm2-135m_fp32_s128_2000_r01,r7lm,,"('smollm2-135m', 'fp32', 128, 2000)",record,p4,,True,True,,smollm2-135m,fp32,128,2000
+r7lm_smollm2-135m_fp32_s128_2400_r00,r7lm,,"('smollm2-135m', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,,smollm2-135m,fp32,128,2400
+r7lm_smollm2-135m_fp32_s128_2400_r01,r7lm,,"('smollm2-135m', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,,smollm2-135m,fp32,128,2400
+r7lm_smollm2-135m_fp32_s32_2400_r00,r7lm,,"('smollm2-135m', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,,smollm2-135m,fp32,32,2400
+r7lm_smollm2-135m_fp32_s32_2400_r01,r7lm,,"('smollm2-135m', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,,smollm2-135m,fp32,32,2400
+r7lm_smollm2-135m_int8d_s128_1500_r00,r7lm,,"('smollm2-135m', 'int8-dynamic', 128, 1500)",record,p4,,True,True,,smollm2-135m,int8-dynamic,128,1500
+r7lm_smollm2-135m_int8d_s128_1500_r01,r7lm,,"('smollm2-135m', 'int8-dynamic', 128, 1500)",record,p4,,True,True,,smollm2-135m,int8-dynamic,128,1500
+r7lm_smollm2-135m_int8d_s128_2000_r00,r7lm,,"('smollm2-135m', 'int8-dynamic', 128, 2000)",record,p4,,True,True,,smollm2-135m,int8-dynamic,128,2000
+r7lm_smollm2-135m_int8d_s128_2000_r01,r7lm,,"('smollm2-135m', 'int8-dynamic', 128, 2000)",record,p4,,True,True,,smollm2-135m,int8-dynamic,128,2000
+r7lm_smollm2-135m_int8d_s128_2400_r00,r7lm,,"('smollm2-135m', 'int8-dynamic', 128, 2400)",record,p4,,True,True,,smollm2-135m,int8-dynamic,128,2400
+r7lm_smollm2-135m_int8d_s128_2400_r01,r7lm,,"('smollm2-135m', 'int8-dynamic', 128, 2400)",record,p4,,True,True,,smollm2-135m,int8-dynamic,128,2400
+r7lm_smollm2-135m_int8d_s32_2400_r00,r7lm,,"('smollm2-135m', 'int8-dynamic', 32, 2400)",record,p4,,True,True,,smollm2-135m,int8-dynamic,32,2400
+r7lm_smollm2-135m_int8d_s32_2400_r01,r7lm,,"('smollm2-135m', 'int8-dynamic', 32, 2400)",record,p4,,True,True,,smollm2-135m,int8-dynamic,32,2400
+r7lm_smollm2-135m_int8d_s512_2400_r00,r7lm,,"('smollm2-135m', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag,smollm2-135m,int8-dynamic,512,2400
+r7lm_smollm2-135m_int8d_s512_2400_r01,r7lm,,"('smollm2-135m', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag,smollm2-135m,int8-dynamic,512,2400
+r7lm_smollm2-360m_fp32_s128_1500_r00,r7lm,,"('smollm2-360m', 'fp32', 128, 1500)",record,p4,,True,True,,smollm2-360m,fp32,128,1500
+r7lm_smollm2-360m_fp32_s128_1500_r01,r7lm,,"('smollm2-360m', 'fp32', 128, 1500)",record,p4,,True,True,,smollm2-360m,fp32,128,1500
+r7lm_smollm2-360m_fp32_s128_2000_r00,r7lm,,"('smollm2-360m', 'fp32', 128, 2000)",record,p4,,True,True,Q3flag,smollm2-360m,fp32,128,2000
+r7lm_smollm2-360m_fp32_s128_2000_r01,r7lm,,"('smollm2-360m', 'fp32', 128, 2000)",record,p4,,True,True,Q3flag,smollm2-360m,fp32,128,2000
+r7lm_smollm2-360m_fp32_s128_2400_r00,r7lm,,"('smollm2-360m', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,,smollm2-360m,fp32,128,2400
+r7lm_smollm2-360m_fp32_s128_2400_r01,r7lm,,"('smollm2-360m', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,Q3flag,smollm2-360m,fp32,128,2400
+r7lm_smollm2-360m_fp32_s32_2400_r00,r7lm,,"('smollm2-360m', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,,smollm2-360m,fp32,32,2400
+r7lm_smollm2-360m_fp32_s32_2400_r01,r7lm,,"('smollm2-360m', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,,smollm2-360m,fp32,32,2400
+r7lm_smollm2-360m_int8d_s128_1500_r00,r7lm,,"('smollm2-360m', 'int8-dynamic', 128, 1500)",record,p4,,True,True,,smollm2-360m,int8-dynamic,128,1500
+r7lm_smollm2-360m_int8d_s128_1500_r01,r7lm,,"('smollm2-360m', 'int8-dynamic', 128, 1500)",record,p4,,True,True,Q3flag,smollm2-360m,int8-dynamic,128,1500
+r7lm_smollm2-360m_int8d_s128_2000_r00,r7lm,,"('smollm2-360m', 'int8-dynamic', 128, 2000)",record,p4,,True,True,,smollm2-360m,int8-dynamic,128,2000
+r7lm_smollm2-360m_int8d_s128_2000_r01,r7lm,,"('smollm2-360m', 'int8-dynamic', 128, 2000)",record,p4,,True,True,,smollm2-360m,int8-dynamic,128,2000
+r7lm_smollm2-360m_int8d_s128_2400_r00,r7lm,,"('smollm2-360m', 'int8-dynamic', 128, 2400)",record,p4,,True,True,,smollm2-360m,int8-dynamic,128,2400
+r7lm_smollm2-360m_int8d_s128_2400_r01,r7lm,,"('smollm2-360m', 'int8-dynamic', 128, 2400)",record,p4,,True,True,Q3flag,smollm2-360m,int8-dynamic,128,2400
+r7lm_smollm2-360m_int8d_s32_2400_r00,r7lm,,"('smollm2-360m', 'int8-dynamic', 32, 2400)",record,p4,,True,True,,smollm2-360m,int8-dynamic,32,2400
+r7lm_smollm2-360m_int8d_s32_2400_r01,r7lm,,"('smollm2-360m', 'int8-dynamic', 32, 2400)",record,p4,,True,True,,smollm2-360m,int8-dynamic,32,2400
+r7lm_smollm2-360m_int8d_s512_2400_r00,r7lm,,"('smollm2-360m', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag,smollm2-360m,int8-dynamic,512,2400
+r7lm_smollm2-360m_int8d_s512_2400_r01,r7lm,,"('smollm2-360m', 'int8-dynamic', 512, 2400)",excluded,none,"Ruling 47: interactive ssh logins on the Pi during measured phases: 14:22:07 (prefill window 14:16:13-14:22:15), 14:22:22-14:22:35 ssh + sudo nmcli (decode window 14:22:15-14:22:26 and serve), 14:23:09 (serve), 2026-12-03; replaced by r7lm_smollm2-360m_int8d_s512_2400_r02",True,True,Q3flag,smollm2-360m,int8-dynamic,512,2400
+r7lm_smollm2-360m_int8d_s512_2400_r02,r7lm,,"('smollm2-360m', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag,smollm2-360m,int8-dynamic,512,2400
+r7lm_tinyllama-1.1b_fp32_s128_1500_r00,r7lm,,"('tinyllama-1.1b', 'fp32', 128, 1500)",record,p4,,True,True,Q3flag,tinyllama-1.1b,fp32,128,1500
+r7lm_tinyllama-1.1b_fp32_s128_1500_r01,r7lm,,"('tinyllama-1.1b', 'fp32', 128, 1500)",record,p4,,True,True,Q3flag,tinyllama-1.1b,fp32,128,1500
+r7lm_tinyllama-1.1b_fp32_s128_2000_r00,r7lm,,"('tinyllama-1.1b', 'fp32', 128, 2000)",record,p4,,True,True,Q3flag,tinyllama-1.1b,fp32,128,2000
+r7lm_tinyllama-1.1b_fp32_s128_2000_r01,r7lm,,"('tinyllama-1.1b', 'fp32', 128, 2000)",record,p4,,True,True,Q3flag,tinyllama-1.1b,fp32,128,2000
+r7lm_tinyllama-1.1b_fp32_s128_2400_r00,r7lm,,"('tinyllama-1.1b', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,Q3flag,tinyllama-1.1b,fp32,128,2400
+r7lm_tinyllama-1.1b_fp32_s128_2400_r01,r7lm,,"('tinyllama-1.1b', 'fp32', 128, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,Q3flag,tinyllama-1.1b,fp32,128,2400
+r7lm_tinyllama-1.1b_fp32_s32_2400_r00,r7lm,,"('tinyllama-1.1b', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,Q3flag,tinyllama-1.1b,fp32,32,2400
+r7lm_tinyllama-1.1b_fp32_s32_2400_r01,r7lm,,"('tinyllama-1.1b', 'fp32', 32, 2400)",exploratory,none,"Ruling 43: hot class, r7lmh is the record",True,True,,tinyllama-1.1b,fp32,32,2400
+r7lm_tinyllama-1.1b_int8d_s128_1500_r00,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 128, 1500)",record,p4,,True,True,Q3flag,tinyllama-1.1b,int8-dynamic,128,1500
+r7lm_tinyllama-1.1b_int8d_s128_1500_r01,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 128, 1500)",record,p4,,True,True,,tinyllama-1.1b,int8-dynamic,128,1500
+r7lm_tinyllama-1.1b_int8d_s128_2000_r00,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 128, 2000)",record,p4,,True,True,Q3flag,tinyllama-1.1b,int8-dynamic,128,2000
+r7lm_tinyllama-1.1b_int8d_s128_2000_r01,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 128, 2000)",record,p4,,True,True,Q3flag,tinyllama-1.1b,int8-dynamic,128,2000
+r7lm_tinyllama-1.1b_int8d_s128_2400_r00,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 128, 2400)",record,p4,,True,True,,tinyllama-1.1b,int8-dynamic,128,2400
+r7lm_tinyllama-1.1b_int8d_s128_2400_r01,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 128, 2400)",record,p4,,True,True,Q3flag,tinyllama-1.1b,int8-dynamic,128,2400
+r7lm_tinyllama-1.1b_int8d_s32_2400_r00,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 32, 2400)",record,p4,,True,True,,tinyllama-1.1b,int8-dynamic,32,2400
+r7lm_tinyllama-1.1b_int8d_s32_2400_r01,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 32, 2400)",record,p4,,True,True,,tinyllama-1.1b,int8-dynamic,32,2400
+r7lm_tinyllama-1.1b_int8d_s512_2400_r00,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag,tinyllama-1.1b,int8-dynamic,512,2400
+r7lm_tinyllama-1.1b_int8d_s512_2400_r01,r7lm,,"('tinyllama-1.1b', 'int8-dynamic', 512, 2400)",record,p4,,True,True,Q3flag,tinyllama-1.1b,int8-dynamic,512,2400
+r7lmh_gemma-3-270m_fp32_s128_2400_r00,r7lmh,,"('gemma-3-270m', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,,gemma-3-270m,fp32,128,2400
+r7lmh_gemma-3-270m_fp32_s128_2400_r01,r7lmh,,"('gemma-3-270m', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,,gemma-3-270m,fp32,128,2400
+r7lmh_gemma-3-270m_fp32_s32_2400_r00,r7lmh,,"('gemma-3-270m', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,,gemma-3-270m,fp32,32,2400
+r7lmh_gemma-3-270m_fp32_s32_2400_r01,r7lmh,,"('gemma-3-270m', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,Q3flag,gemma-3-270m,fp32,32,2400
+r7lmh_gemma-3-270m_fp32_s512_2400_r00,r7lmh,,"('gemma-3-270m', 'fp32', 512, 2400)",record,p4,Ruling 43: hot class record,True,True,,gemma-3-270m,fp32,512,2400
+r7lmh_gemma-3-270m_fp32_s512_2400_r01,r7lmh,,"('gemma-3-270m', 'fp32', 512, 2400)",record,p4,Ruling 43: hot class record,True,True,,gemma-3-270m,fp32,512,2400
+r7lmh_qwen2.5-0.5b_fp32_s128_2400_r00,r7lmh,,"('qwen2.5-0.5b', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,,qwen2.5-0.5b,fp32,128,2400
+r7lmh_qwen2.5-0.5b_fp32_s128_2400_r01,r7lmh,,"('qwen2.5-0.5b', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,,qwen2.5-0.5b,fp32,128,2400
+r7lmh_qwen2.5-0.5b_fp32_s32_2400_r00,r7lmh,,"('qwen2.5-0.5b', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,,qwen2.5-0.5b,fp32,32,2400
+r7lmh_qwen2.5-0.5b_fp32_s32_2400_r01,r7lmh,,"('qwen2.5-0.5b', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,,qwen2.5-0.5b,fp32,32,2400
+r7lmh_qwen2.5-0.5b_fp32_s512_2400_r01,r7lmh,,"('qwen2.5-0.5b', 'fp32', 512, 2400)",exploratory,none,Ruling 48: r7lmhn is the record for this unit,True,True,,qwen2.5-0.5b,fp32,512,2400
+r7lmh_smollm2-135m_fp32_s128_2400_r00,r7lmh,,"('smollm2-135m', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,,smollm2-135m,fp32,128,2400
+r7lmh_smollm2-135m_fp32_s128_2400_r01,r7lmh,,"('smollm2-135m', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,,smollm2-135m,fp32,128,2400
+r7lmh_smollm2-135m_fp32_s32_2400_r00,r7lmh,,"('smollm2-135m', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,,smollm2-135m,fp32,32,2400
+r7lmh_smollm2-135m_fp32_s32_2400_r01,r7lmh,,"('smollm2-135m', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,,smollm2-135m,fp32,32,2400
+r7lmh_smollm2-135m_fp32_s512_2400_r00,r7lmh,,"('smollm2-135m', 'fp32', 512, 2400)",record,p4,Ruling 43: hot class record,True,True,,smollm2-135m,fp32,512,2400
+r7lmh_smollm2-135m_fp32_s512_2400_r01,r7lmh,,"('smollm2-135m', 'fp32', 512, 2400)",record,p4,Ruling 43: hot class record,True,True,,smollm2-135m,fp32,512,2400
+r7lmh_smollm2-360m_fp32_s128_2400_r00,r7lmh,,"('smollm2-360m', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,Q3flag,smollm2-360m,fp32,128,2400
+r7lmh_smollm2-360m_fp32_s128_2400_r01,r7lmh,,"('smollm2-360m', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,,smollm2-360m,fp32,128,2400
+r7lmh_smollm2-360m_fp32_s32_2400_r00,r7lmh,,"('smollm2-360m', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,Q3flag,smollm2-360m,fp32,32,2400
+r7lmh_smollm2-360m_fp32_s32_2400_r01,r7lmh,,"('smollm2-360m', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,,smollm2-360m,fp32,32,2400
+r7lmh_smollm2-360m_fp32_s512_2400_r00,r7lmh,,"('smollm2-360m', 'fp32', 512, 2400)",record,p4,Ruling 43: hot class record,True,True,,smollm2-360m,fp32,512,2400
+r7lmh_smollm2-360m_fp32_s512_2400_r01,r7lmh,,"('smollm2-360m', 'fp32', 512, 2400)",record,p4,Ruling 43: hot class record,True,True,Q3flag,smollm2-360m,fp32,512,2400
+r7lmh_tinyllama-1.1b_fp32_s128_2400_r00,r7lmh,,"('tinyllama-1.1b', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,,tinyllama-1.1b,fp32,128,2400
+r7lmh_tinyllama-1.1b_fp32_s128_2400_r01,r7lmh,,"('tinyllama-1.1b', 'fp32', 128, 2400)",record,p4,Ruling 43: hot class record,True,True,,tinyllama-1.1b,fp32,128,2400
+r7lmh_tinyllama-1.1b_fp32_s32_2400_r00,r7lmh,,"('tinyllama-1.1b', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,,tinyllama-1.1b,fp32,32,2400
+r7lmh_tinyllama-1.1b_fp32_s32_2400_r01,r7lmh,,"('tinyllama-1.1b', 'fp32', 32, 2400)",record,p4,Ruling 43: hot class record,True,True,,tinyllama-1.1b,fp32,32,2400
+r7lmh_tinyllama-1.1b_fp32_s512_2400_r00,r7lmh,,"('tinyllama-1.1b', 'fp32', 512, 2400)",record,p4,Ruling 43: hot class record,True,True,,tinyllama-1.1b,fp32,512,2400
+r7lmh_tinyllama-1.1b_fp32_s512_2400_r01,r7lmh,,"('tinyllama-1.1b', 'fp32', 512, 2400)",record,p4,Ruling 43: hot class record,True,True,,tinyllama-1.1b,fp32,512,2400
+r7lmhn_qwen2.5-0.5b_fp32_s512_2400_r00,r7lmhn,,"('qwen2.5-0.5b', 'fp32', 512, 2400)",record,p4,Ruling 48: serve-less hot cell is the record,True,True,Q3flag,qwen2.5-0.5b,fp32,512,2400
+r7lmhn_qwen2.5-0.5b_fp32_s512_2400_r01,r7lmhn,,"('qwen2.5-0.5b', 'fp32', 512, 2400)",record,p4,Ruling 48: serve-less hot cell is the record,True,True,,qwen2.5-0.5b,fp32,512,2400
+r7lmprobe_qwen2.5-0.5b_int8d_s512_2400_r00,r7lmprobe,,"('qwen2.5-0.5b', 'int8-dynamic', 512, 2400)",exploratory,none,probe: record r7lm cells measure its configuration,True,True,Q3flag,qwen2.5-0.5b,int8-dynamic,512,2400
+r7p_camera_fps15_1500_r00,r7p,camera,,record,p5,,True,True,,,,,
+r7p_camera_fps15_1500_r01,r7p,camera,,record,p5,,True,True,,,,,
+r7p_camera_fps15_2400_r00,r7p,camera,,record,p5,,True,True,,,,,
+r7p_camera_fps15_2400_r01,r7p,camera,,record,p5,,True,True,,,,,
+r7p_camera_fps30_1500_r00,r7p,camera,,record,p5,,True,True,,,,,
+r7p_camera_fps30_1500_r01,r7p,camera,,record,p5,,True,True,,,,,
+r7p_camera_fps30_2400_r00,r7p,camera,,record,p5,,True,True,,,,,
+r7p_camera_fps30_2400_r01,r7p,camera,,record,p5,,True,True,,,,,
+r7p_camera_fps5_1500_r00,r7p,camera,,record,p5,,True,True,,,,,
+r7p_camera_fps5_1500_r01,r7p,camera,,record,p5,,True,True,,,,,
+r7p_camera_fps5_2400_r00,r7p,camera,,record,p5,,True,True,,,,,
+r7p_camera_fps5_2400_r01,r7p,camera,,record,p5,,True,True,,,,,
+r7p_duty_mbv3_fps15_2400_r00,r7p,duty,,exploratory,none,"Ruling 30: duty cycles, one repeat each",True,True,,,,,
+r7p_duty_mbv3_fps30_2400_r00,r7p,duty,,exploratory,none,"Ruling 30: duty cycles, one repeat each",True,True,,,,,
+r7p_duty_mbv3_fps5_2400_r00,r7p,duty,,exploratory,none,"Ruling 30: duty cycles, one repeat each",True,True,,,,,
+r7p_duty_resnet18_fps15_2400_r00,r7p,duty,,exploratory,none,"Ruling 30: duty cycles, one repeat each",True,True,,,,,
+r7p_duty_resnet18_fps30_2400_r00,r7p,duty,,exploratory,none,"Ruling 30: duty cycles, one repeat each",True,True,,,,,
+r7p_duty_resnet18_fps5_2400_r00,r7p,duty,,exploratory,none,"Ruling 30: duty cycles, one repeat each",True,True,,,,,
+r7p_radio_idle_2400_r00,r7p,radio,,record,p5,,True,True,,,,,
+r7p_radio_idle_2400_r01,r7p,radio,,record,p5,,True,True,,,,,
+r7p_radio_tx1_2400_r00,r7p,radio,,record,p5,,True,True,,,,,
+r7p_radio_tx1_2400_r01,r7p,radio,,record,p5,,True,True,,,,,
+r7p_radio_tx20_2400_r00,r7p,radio,,record,p5,,True,True,,,,,
+r7p_radio_tx20_2400_r01,r7p,radio,,record,p5,,True,True,,,,,
+r7p_radio_tx5_2400_r00,r7p,radio,,record,p5,,True,True,,,,,
+r7p_radio_tx5_2400_r01,r7p,radio,,record,p5,,True,True,,,,,
+r7q_effb0_fp16_224_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_effb0_fp16_224_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_googlenet_224_t4_1500_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_googlenet_224_t4_1500_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_googlenet_224_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_googlenet_224_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_googlenet_int8s_224_t4_1500_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_googlenet_int8s_224_t4_1500_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_googlenet_int8s_224_t4_2000_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_googlenet_int8s_224_t4_2000_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_googlenet_int8s_224_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_googlenet_int8s_224_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv2_224_t4_1500_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv2_224_t4_1500_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv2_224_t4_2000_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv2_224_t4_2000_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv2_fp16_224_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv2_fp16_224_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv2_int8s_224_t4_1500_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv2_int8s_224_t4_1500_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv2_int8s_224_t4_2000_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv2_int8s_224_t4_2000_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv2_int8s_224_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv2_int8s_224_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv3l_224_t4_1500_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv3l_224_t4_1500_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv3l_224_t4_2000_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv3l_224_t4_2000_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv3l_int8s_224_t4_1500_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv3l_int8s_224_t4_1500_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv3l_int8s_224_t4_2000_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv3l_int8s_224_t4_2000_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv3l_int8s_224_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_mbv3l_int8s_224_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet18_fp16_224_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet18_fp16_224_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet18_int8s_224_t4_1500_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet18_int8s_224_t4_1500_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet18_int8s_224_t4_2000_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet18_int8s_224_t4_2000_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet18_int8s_224_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet18_int8s_224_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet50_224_t4_2000_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet50_224_t4_2000_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet50_224_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet50_224_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet50_int8s_224_t4_1500_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet50_int8s_224_t4_1500_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet50_int8s_224_t4_2000_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet50_int8s_224_t4_2000_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet50_int8s_224_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_resnet50_int8s_224_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_shufv2_int8s_224_t4_1500_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_shufv2_int8s_224_t4_1500_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_shufv2_int8s_224_t4_2000_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_shufv2_int8s_224_t4_2000_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_shufv2_int8s_224_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_shufv2_int8s_224_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_swins_int8d_224_t4_1500_r00,r7q,,,record,p3,,True,True,Q3flag,,,,
+r7q_swins_int8d_224_t4_1500_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_swins_int8d_224_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_swins_int8d_224_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_swint_288_t4_1500_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_swint_288_t4_1500_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_swint_288_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_swint_288_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_swint_int8d_224_t4_1500_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_swint_int8d_224_t4_1500_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_swint_int8d_224_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_swint_int8d_224_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_vitb16_288_t4_1500_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_vitb16_288_t4_1500_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_vitb16_288_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_vitb16_288_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_vitb16_384_t4_1500_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_vitb16_384_t4_1500_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_vitb16_384_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_vitb16_384_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_vitb16_int8d_224_t4_1500_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_vitb16_int8d_224_t4_1500_r01,r7q,,,record,p3,,True,True,Q3flag,,,,
+r7q_vitb16_int8d_224_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_vitb16_int8d_224_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_vitb32_int8d_224_t4_1500_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_vitb32_int8d_224_t4_1500_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_vitb32_int8d_224_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_vitb32_int8d_224_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_yolo11n_fp16_640_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_yolo11n_fp16_640_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_yolo12n_int8s_640_t4_2000_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_yolo12n_int8s_640_t4_2000_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_yolo12n_int8s_640_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_yolo12n_int8s_640_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_yolov8n_int8s_640_t4_2000_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_yolov8n_int8s_640_t4_2000_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_yolov8n_int8s_640_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_yolov8n_int8s_640_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_yolov8s_int8s_640_t4_2000_r00,r7q,,,record,p3,,True,True,Q3flag,,,,
+r7q_yolov8s_int8s_640_t4_2000_r01,r7q,,,record,p3,,True,True,,,,,
+r7q_yolov8s_int8s_640_t4_2400_r00,r7q,,,record,p3,,True,True,,,,,
+r7q_yolov8s_int8s_640_t4_2400_r01,r7q,,,record,p3,,True,True,,,,,

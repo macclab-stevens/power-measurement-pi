@@ -45,6 +45,7 @@ EXIT_COLUMNS = ["criterion_id", "phase", "criterion", "statistic", "value_pct", 
 EXIT_STATUSES = ("met", "not met", "not evaluable", "deferred")
 DERIVE_TOL = 1e-3                                       # raw derive against derived.json
 LEDGER_COLUMNS = ["cell_id", "group", "kind", "unit", "status", "role", "reason"]
+UNIT_COLUMNS = ["stem", "quant", "seq", "cpu_mhz"]       # the unit tuple split out, empty for non-LM cells in the ledger
 
 
 # ------------------------------------------------------------------ pins, header, exit rows, the pinned protocol
@@ -134,7 +135,7 @@ def load_exclusions() -> dict:
 def _status(cid: str, group: str, kind: str, unit, quant: str, excl: dict) -> tuple[str, str, str]:
     """(status, role, reason) of one cell, protocol P0."""
     if cid in excl:
-        return "excluded", "none", f"Ruling 47: {str(excl[cid].get('reason', ''))[:60]}; replaced by {excl[cid].get('replacement')}"
+        return "excluded", "none", f"Ruling 47: {excl[cid].get('reason', '')}; replaced by {excl[cid].get('replacement')}"
     if group == "r7q":
         return "record", "p3", ""
     if group == "r7p":
@@ -202,7 +203,11 @@ def derive_check(cells: pd.DataFrame, der: pd.DataFrame) -> pd.DataFrame:
     for c in cells.itertuples():
         by_mode = (data.read_json_opt(c.path, "derived.json") or {}).get("by_mode") or {}
         for mode, ref in by_mode.items():
-            if (c.cell_id, mode) not in d.index:
+            if (c.cell_id, mode) not in d.index:        # never skipped silently: a flagged row with NaN differences
+                nan = float("nan")
+                rows.append({"cell_id": c.cell_id, "mode": mode, "n_frames": 0, "energy_raw_mJ": nan,
+                             "energy_json_mJ": nan, "energy_rel_diff": nan, "latency_raw_ms": nan, "latency_json_ms": nan,
+                             "latency_rel_diff": nan, "energy_excl_mJ": nan, "energy_excl_rel_diff": nan, "missing": True})
                 continue
             r = d.loc[(c.cell_id, mode)]
             b = float(r["batch"])
@@ -212,7 +217,7 @@ def derive_check(cells: pd.DataFrame, der: pd.DataFrame) -> pd.DataFrame:
             rows.append({"cell_id": c.cell_id, "mode": mode, "n_frames": int(r["n_frames"]),
                          "energy_raw_mJ": e, "energy_json_mJ": ee, "energy_rel_diff": _rel(e, ee),
                          "latency_raw_ms": t, "latency_json_ms": tt, "latency_rel_diff": _rel(t, tt),
-                         "energy_excl_mJ": ex, "energy_excl_rel_diff": _rel(ex, ee)})
+                         "energy_excl_mJ": ex, "energy_excl_rel_diff": _rel(ex, ee), "missing": False})
     return pd.DataFrame(rows)
 
 
@@ -227,6 +232,11 @@ def cmd_ingest(a) -> int:
     q = qc_v7(cat, der7)
     st = record_status(v, load_exclusions())
     ledger = st.merge(q[["cell_id", "include", "primary", "rules"]], on="cell_id", how="left")
+    lm_unit = ledger["unit"].map(lambda u: u if u is not None else (None,) * 4)
+    for i, col in enumerate(UNIT_COLUMNS):
+        ledger[col] = lm_unit.map(lambda u, i=i: u[i])
+    ledger["seq"] = ledger["seq"].astype("Int64")
+    ledger["cpu_mhz"] = ledger["cpu_mhz"].astype("Int64")
     chk = derive_check(v[v["task"] == "lm"], der7)
     OUT.mkdir(parents=True, exist_ok=True)
     q.to_csv(OUT / "qc_v7.csv", index=False)
@@ -248,7 +258,8 @@ def cmd_ingest(a) -> int:
     print(f"worst raw derive difference: energy {w['energy_rel_diff']:.3g} ({w['cell_id']} {w['mode']}), "
           f"latency {wl['latency_rel_diff']:.3g} ({wl['cell_id']} {wl['mode']}); "
           f"slip-excluded energy worst {chk['energy_excl_rel_diff'].max():.3g} (not tested)")
-    return 0 if max(w["energy_rel_diff"], wl["latency_rel_diff"]) < DERIVE_TOL else 1
+    print(f"derive rows missing: {int(chk['missing'].sum())}")
+    return 0 if max(w["energy_rel_diff"], wl["latency_rel_diff"]) < DERIVE_TOL and not chk["missing"].any() else 1
 
 
 def main(argv=None) -> int:
