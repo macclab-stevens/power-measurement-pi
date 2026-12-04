@@ -8,6 +8,9 @@ nor Mode L eligible, see data.R7_SOURCES). This module fits nothing.
 
   python r7.py ingest        check the v7 pins, derive the catalogue, write reports/r7/{qc_v7.csv, qc_v7.md, v7_ledger.csv,
                              v7_derive_check.csv} and print the counts
+  python r7.py table         check the pins, write reports/r7/mode_a_configs_r7.csv (the R7 Mode A table, protocol P3 "Rows":
+                             R6's cell rule over r6.TRAIN_SOURCES plus the v7 record r7q cells, int8 share on whole-model
+                             MACs) and print its composition. Fits nothing.
 """
 import argparse
 import hashlib
@@ -22,7 +25,10 @@ import data
 import derive
 import lm
 import qc
+import r6
 import settings
+import static
+import tables
 
 HERE = Path(__file__).parent
 OUT = HERE / "reports" / "r7"
@@ -45,6 +51,11 @@ EXIT_COLUMNS = ["criterion_id", "phase", "criterion", "statistic", "value_pct", 
 EXIT_STATUSES = ("met", "not met", "not evaluable", "deferred")
 DERIVE_TOL = 1e-3                                       # raw derive against derived.json
 LEDGER_COLUMNS = ["cell_id", "group", "kind", "unit", "status", "role", "reason"]
+TABLE = OUT / "mode_a_configs_r7.csv"
+TRAIN_SOURCES = r6.TRAIN_SOURCES + (SOURCE,)             # the lockbox 2-4 cells stay training rows, as in R6
+HOLDOUTS = r6.HOLDOUTS                                   # lockbox, lockbox5, mission2
+MODELS = r6.MODELS                                       # covers resnet50, mbv2, mbv3l, googlenet, shufv2 (VISION_MODELS lacks them)
+STATIC_DIRS = r6.STATIC_DIRS + ("v7_static",)            # + the ViT-B/16 288 and 384 and Swin-T 288 layer tables
 UNIT_COLUMNS = ["stem", "quant", "seq", "cpu_mhz"]       # the unit tuple split out, empty for non-LM cells in the ledger
 
 
@@ -221,6 +232,84 @@ def derive_check(cells: pd.DataFrame, der: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+# ------------------------------------------------------------------ the R7 Mode A table (protocol P3 "Rows")
+
+def static_features(cat: pd.DataFrame) -> pd.DataFrame:
+    """r6.static_features with the v7 layer-table folder and static_flops_r7.csv beside static_flops.csv: the R7 table's only
+    source of whole-model MACs (R1-R6 paths read static_flops.csv alone)."""
+    extra = static.static_layer_tables()
+    for d in STATIC_DIRS:
+        extra.update(static.static_layer_tables(HERE / d))
+    return static.static_table(cat, extra, flops_extra=(static.FLOPS_R7_CSV,))
+
+
+def deploy_cells(cat: pd.DataFrame) -> pd.DataFrame:
+    """The catalogue rows of the R7 table: r6.deploy_cells' five-clause filter (image task, base model in MODELS, no serve
+    rate / soak / concurrency, pinned clock, fan full, hooks off) over TRAIN_SOURCES, where a v7 row is also kept only when
+    it is a P0 record cell of role p3 (an r7q cell, not excluded). Reimplemented, not called: r6.deploy_cells reads
+    r6.TRAIN_SOURCES. Sets `mode_a_eligible` for the kept rows, as r6's does."""
+    c = cat[cat["source"].isin(TRAIN_SOURCES)].copy()
+    ok = ((c["task"] == "image") & c["base_model"].isin(MODELS) & c["serve_fps"].isna() & c["soak_minutes"].isna()
+          & c["concurrent_mode"].isna() & (c["governor"] == "pinned") & (c["fan_mode"] == "full")
+          & (c["layer_hooks"].astype(str) == "off"))
+    v7 = c[ok & (c["source"] == SOURCE)]            # image task only: P0 needs an LM unit's stem and seq, an image cell has none
+    if len(v7):
+        st = record_status(v7, load_exclusions())
+        ok &= ~c["cell_id"].isin(set(v7["cell_id"]) - set(st.loc[(st["status"] == "record") & (st["role"] == "p3"), "cell_id"]))
+    c["mode_a_eligible"] = ok
+    return c[ok].reset_index(drop=True)
+
+
+def missing_static(cat: pd.DataFrame) -> list:
+    """The sorted (base_model, imgsz) pairs of the table's v7 r7q cells that have no row in static_features(cat)."""
+    d = deploy_cells(cat)
+    d = d[d["source"] == SOURCE]
+    have = set(static_features(cat).index)
+    return sorted({(r.base_model, int(r.imgsz)) for r in d.itertuples()} - have)
+
+
+def qc_primary(cat: pd.DataFrame, der: pd.DataFrame) -> set:
+    """QC-primary ids: R6's (reports/qc_cells.csv plus lockbox 4) and the v7 QC's (reports/r7/qc_v7.csv)."""
+    return r6._qc_primary(cat, der) | qc_primary_v7()
+
+
+def build_table() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(R7 configuration table, model descriptor): P3 "Rows". Weight bytes per precision, the int8 share on whole-model MACs
+    (`share_basis="total"`; R7 prediction rows must use the same basis)."""
+    check_pins()
+    cat = data.catalogue()
+    der = derive.derive_all(cat, cache=True)
+    qcf = pd.DataFrame({"cell_id": sorted(qc_primary(cat, der)), "primary": True})
+    st = static_features(cat)
+    t = tables.mode_a_table(deploy_cells(cat), der, qcf, st, holdouts=HOLDOUTS, precision_bytes=True, share_basis="total")
+    return t, static.model_descriptor(st)
+
+
+def table_report(t: pd.DataFrame, cat: pd.DataFrame, der: pd.DataFrame) -> list[str]:
+    """The `table` command's printout: counts by precision, row origin and base model, the r7q configurations with no primary
+    cell, and the pooled yolo11n fp16 2400 row (v4 cells against v7 cells)."""
+    src = cat.set_index("cell_id")["source"]
+    origin = t["cell_ids"].map(lambda ids: "+".join(sorted({"v7" if src[i] == SOURCE else "R6" for i in ids.split(";")})))
+    lines = [f"{len(t)} configurations, {t['base_model'].nunique()} base models, {int(t['n_cells'].sum())} cells"]
+    lines.append("per precision: " + ", ".join(f"{k} {v}" for k, v in t["precision"].value_counts().items()))
+    lines.append("per row origin: " + ", ".join(f"{k} {v}" for k, v in origin.value_counts().items()))
+    lines.append("per base model:\n" + t.groupby("base_model").size().to_string())
+    d = deploy_cells(cat)
+    d = d[d["source"] == SOURCE]
+    keys = pd.Series([tables.config_key(r) for _, r in d.iterrows()], index=d.index)
+    dropped = sorted(set(keys) - set(t["config_key"]))
+    lines.append(f"r7q configurations dropped for lack of a primary cell: {len(dropped)}" + "".join(f"\n  {k}" for k in dropped))
+    p = t[t["config_key"].str.contains("yolo11n_fp16|fp16|640|1|4|2400", regex=False)]
+    f = der[der["mode"] == tables.MODE].set_index("cell_id")
+    for r in p.itertuples():
+        by = {"v4": [i for i in r.cell_ids.split(";") if src[i] == "v4"], "v7": [i for i in r.cell_ids.split(";") if src[i] == SOURCE]}
+        lines.append(f"pooled {r.config_key}: n_cells {r.n_cells}")
+        for col, name in [("energy_mJ_per_image", "energy mJ"), ("latency_ms_per_image", "latency ms"), ("mean_P_W", "power W")]:
+            a, b = (float(f.loc[by[k], col].mean()) if by[k] else float("nan") for k in ("v4", "v7"))
+            lines.append(f"  {name}: v4 cells ({len(by['v4'])}) {a:.4f}, v7 cells ({len(by['v7'])}) {b:.4f}, v7/v4 {b / a - 1:+.2%}")
+    return lines
+
+
 # ------------------------------------------------------------------ CLI
 
 def cmd_ingest(a) -> int:
@@ -262,12 +351,24 @@ def cmd_ingest(a) -> int:
     return 0 if max(w["energy_rel_diff"], wl["latency_rel_diff"]) < DERIVE_TOL and not chk["missing"].any() else 1
 
 
+def cmd_table(a) -> int:
+    t, _ = build_table()
+    cat = data.catalogue()
+    der = derive.derive_all(cat, cache=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    t.to_csv(TABLE, index=False)
+    print(f"-> {TABLE}")
+    print("\n".join(table_report(t, cat, der)))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("ingest")
+    sub.add_parser("table")
     a = ap.parse_args(argv)
-    return {"ingest": cmd_ingest}[a.cmd](a)
+    return {"ingest": cmd_ingest, "table": cmd_table}[a.cmd](a)
 
 
 if __name__ == "__main__":

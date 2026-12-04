@@ -1,5 +1,6 @@
 """Static model features: synthetic layer tables and the real Mode A cells."""
 import math
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -184,3 +185,79 @@ def test_static_layer_tables_reads_model_imgsz_csvs(tmp_path):
     out = static.static_layer_tables(tmp_path)
     assert list(out) == [("swint", 224)]
     assert static.static_layer_tables(tmp_path / "missing") == {}
+
+
+# ------------------------------------------------------------------ R7: whole-model MACs from two files, the int8 share on them
+
+def test_quantized_mac_share_on_whole_model_macs():
+    f = {"frac_macs_conv": 0.0, "frac_macs_linear": 0.99, "macs": 1.13e10}
+    assert static.quantized_mac_share(f, "int8-dynamic", 1.76e10) == pytest.approx(0.99 * 1.13e10 / 1.76e10)
+    g = {"frac_macs_conv": 0.7, "frac_macs_linear": 0.2, "macs": 8e9}
+    assert static.quantized_mac_share(g, "int8-static", 1e10) == pytest.approx(0.9 * 0.8)
+    assert static.quantized_mac_share(g, "int8-static", 4e9) == 1.0                  # clipped at 1
+    assert static.quantized_mac_share(g, "fp32", 1e10) == 0.0 and static.quantized_mac_share(g, "fp16", 1e10) == 0.0
+    assert static.quantized_mac_share(g, "int8-static") == pytest.approx(0.9)        # no macs_total: unchanged
+    for bad in (float("nan"), float("inf"), 0.0, "x"):
+        with pytest.raises(ValueError, match="macs_total"):
+            static.quantized_mac_share(g, "int8-static", bad)
+
+
+def _flops_st():
+    return pd.DataFrame({"macs": [1e9, 2e9]}, index=pd.MultiIndex.from_tuples([("a", 224), ("b", 288)],
+                                                                              names=["base_model", "imgsz"]))
+
+
+def test_add_flops_merges_extra_paths_and_rejects_a_duplicate_key(tmp_path):
+    p1, p2, p3 = tmp_path / "one.csv", tmp_path / "two.csv", tmp_path / "dup.csv"
+    p1.write_text("base_model,imgsz,macs_total\na,224,3e9\n")
+    p2.write_text("base_model,imgsz,macs_total\nb,288,5e9\n")
+    p3.write_text("base_model,imgsz,macs_total\na,224,4e9\n")
+    out = static.add_flops(_flops_st(), p1, extra_paths=(p2,))
+    assert out["macs_total"].tolist() == [3e9, 5e9] and out["macs_attn"].tolist() == [2e9, 3e9]
+    with pytest.raises(ValueError, match="both"):
+        static.add_flops(_flops_st(), p1, extra_paths=(p2, p3))
+    with pytest.raises(ValueError, match="no whole-model"):
+        static.add_flops(_flops_st(), p1)                    # b missing from the base file alone
+
+
+def test_default_loader_ignores_the_r7_flops_file(tmp_path, monkeypatch):
+    base = pd.read_csv(static.FLOPS_CSV)
+    k = base.iloc[0]
+    st = pd.DataFrame({"macs": [1e9]}, index=pd.MultiIndex.from_tuples([(k["base_model"], int(k["imgsz"]))],
+                                                                       names=["base_model", "imgsz"]))
+    before = static.add_flops(st)
+    bad = tmp_path / "r7.csv"
+    bad.write_text(f"base_model,imgsz,macs_total\n{k['base_model']},{int(k['imgsz'])},1\n")
+    monkeypatch.setattr(static, "FLOPS_R7_CSV", bad)
+    pd.testing.assert_frame_equal(static.add_flops(st), before)
+    assert before["macs_total"].iloc[0] == k["macs_total"]
+
+
+def test_static_flops_csv_is_the_frozen_one():
+    import json
+    import runlog
+    frozen = json.loads((Path(__file__).resolve().parents[1] / "reports" / "r6" / "lockbox5_frozen.json").read_text())
+    assert runlog.file_hash(static.FLOPS_CSV) == frozen["static_flops_sha256"]
+
+
+def test_r7_static_files_and_ratios():
+    here = Path(static.__file__).parent
+    for n in ("vitb16_288", "vitb16_384", "swint_288"):
+        assert (here / "v7_static" / f"{n}.csv").is_file()
+    r7f = pd.read_csv(static.FLOPS_R7_CSV).set_index(["base_model", "imgsz"])["macs_total"]
+    base = pd.read_csv(static.FLOPS_CSV).set_index(["base_model", "imgsz"])["macs_total"]
+    assert set(r7f.index) == {("vitb16", 288), ("vitb16", 384), ("swint", 288)} and not set(r7f.index) & set(base.index)
+    for (m, s), lo, hi, ref in [(("vitb16", 288), 1.5, 2.0, ("vitb16", 224)), (("vitb16", 384), 2.8, 3.8, ("vitb16", 224)),
+                                (("swint", 288), 1.5, 2.0, ("swint", 224))]:
+        assert lo < r7f[(m, s)] / base[ref] < hi
+        lt = static.features_from_layer_table(pd.read_csv(here / "v7_static" / f"{m}_{s}.csv"))
+        assert r7f[(m, s)] > lt["macs"]
+
+
+def test_real_r6_static_features_are_unchanged_by_r7(real_data):
+    import r6
+    st = r6.static_features(data.catalogue())
+    for k in [("vitb16", 288), ("vitb16", 384), ("swint", 288)]:
+        assert k not in st.index
+    base = pd.read_csv(static.FLOPS_CSV).set_index(["base_model", "imgsz"])["macs_total"]
+    assert all(st.loc[k, "macs_total"] == base[k] for k in st.index)

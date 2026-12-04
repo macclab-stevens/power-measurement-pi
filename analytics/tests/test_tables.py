@@ -186,3 +186,19 @@ def test_board_view_needs_the_board_columns():
     t = _build([_cat_row("a")], [_der("a", 100.0, 50.0)], [_qc("a")]).drop(columns=["energy_board_mJ"])
     with pytest.raises(ValueError, match="re-run"):
         tables.board_view(t)
+
+
+def test_share_basis_total_scales_the_int8_share_by_layer_over_whole_model_macs():
+    row = {"macs": 1e10, "macs_total": 2e10, "params": 1e6, "weight_bytes": 4e6, "act_bytes": 1e7, "cpu_mhz": 2000,
+           "n_module_calls": 100.0, "frac_macs_conv": 0.0, "frac_macs_linear": 0.99}
+    t = pd.DataFrame([{**row, "precision": "fp32", "quant": "fp32"}, {**row, "precision": "int8", "quant": "int8-dynamic"}])
+    lay = tables.add_derived_columns(t, precision_bytes=True)
+    tot = tables.add_derived_columns(t, precision_bytes=True, share_basis="total")
+    assert "quant_mac_share" not in lay.columns
+    s = 0.99 * 0.5
+    assert tot["quant_mac_share"].tolist() == [0.0, pytest.approx(s)]
+    assert tot["weight_bytes"].tolist() == pytest.approx([4e6, 1e6 * (s + 4 * (1 - s))])
+    assert lay["weight_bytes"].iloc[1] == pytest.approx(1e6 * (0.99 + 4 * 0.01))      # default basis unchanged
+    assert tot["log_weight_bytes"].iloc[1] == pytest.approx(np.log(tot["weight_bytes"].iloc[1]))
+    with pytest.raises(ValueError, match="share_basis"):
+        tables.add_derived_columns(t, precision_bytes=True, share_basis="x")

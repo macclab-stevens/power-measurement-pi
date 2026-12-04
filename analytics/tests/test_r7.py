@@ -328,3 +328,114 @@ def test_ingest_cli_writes_the_four_outputs(real_v7, tmp_path, monkeypatch, caps
     q = led.set_index("cell_id").loc["r7q_" + led["cell_id"][led["group"] == "r7q"].iloc[0].split("_", 1)[1]]
     assert q[["stem", "quant", "seq", "cpu_mhz"]].isna().all()
     assert "worst" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------ Task 2: the R7 Mode A table
+
+def _dcat(rows):
+    base = {"task": "image", "base_model": "resnet18", "serve_fps": np.nan, "soak_minutes": np.nan,
+            "concurrent_mode": np.nan, "governor": "pinned", "fan_mode": "full", "layer_hooks": "off", "quant": "fp32",
+            "cpu_mhz": 2400, "mode_a_eligible": False}
+    return pd.DataFrame([{**base, **r} for r in rows])
+
+
+def test_r7_constants_and_static_dirs():
+    import r6
+    assert r7.TRAIN_SOURCES == r6.TRAIN_SOURCES + ("v7",) and r7.HOLDOUTS == r6.HOLDOUTS == ("lockbox", "lockbox5", "mission2")
+    assert r7.MODELS == r6.MODELS and {"resnet50", "mbv2", "mbv3l", "googlenet", "shufv2"} <= set(r7.MODELS)
+    assert r7.STATIC_DIRS == r6.STATIC_DIRS + ("v7_static",)
+
+
+def test_deploy_cells_keeps_r6_sources_and_v7_record_r7q_only():
+    cat = _dcat([
+        {"cell_id": "r7q_resnet18_224_fp32_2400_r00", "source": "v7"},
+        {"cell_id": "v4_resnet18_2400_r00", "source": "v4"},
+        {"cell_id": "r7p_camera_resnet18_r00", "source": "v7"},
+        {"cell_id": "r7lm_smollm2-135m_fp32_s32_1500_r00", "source": "v7", "task": "lm"},
+        {"cell_id": "lb5_resnet18_2400_r00", "source": "lockbox5"},
+        {"cell_id": "r7q_other_224_fp32_2400_r00", "source": "v7", "base_model": "notamodel"},
+        {"cell_id": "v4_serve_2400_r00", "source": "v4", "serve_fps": 5.0},
+        {"cell_id": "v4_hooks_2400_r00", "source": "v4", "layer_hooks": "on"}])
+    out = r7.deploy_cells(cat)
+    assert list(out["cell_id"]) == ["r7q_resnet18_224_fp32_2400_r00", "v4_resnet18_2400_r00"]
+    assert out["mode_a_eligible"].all()
+
+
+def test_deploy_cells_drops_an_exploratory_or_excluded_r7q_cell(monkeypatch):
+    cat = _dcat([{"cell_id": "r7q_a_r00", "source": "v7"}, {"cell_id": "r7q_b_r00", "source": "v7"}])
+    monkeypatch.setattr(r7, "load_exclusions", lambda: {"r7q_b_r00": {"reason": "x", "replacement": None}})
+    assert list(r7.deploy_cells(cat)["cell_id"]) == ["r7q_a_r00"]
+
+
+def test_qc_primary_is_the_union_of_r6_and_v7(monkeypatch):
+    import r6
+    monkeypatch.setattr(r6, "_qc_primary", lambda cat, der: {"a"})
+    monkeypatch.setattr(r7, "qc_primary_v7", lambda: {"b"})
+    assert r7.qc_primary(None, None) == {"a", "b"}
+
+
+def test_real_missing_static_is_empty(real_v7):
+    assert r7.missing_static(data.catalogue()) == []
+
+
+def test_real_int8_dynamic_linear_rows_equal_pi_quantized_modules(real_v7):
+    cat = data.catalogue()
+    v = cat[(cat["source"] == "v7") & (cat["quant"] == "int8-dynamic") & cat["cell_id"].str.startswith("r7q")]
+    want = v.drop_duplicates(["base_model", "imgsz"]).set_index(["base_model", "imgsz"])["n_quantized_modules"]
+    assert {k: int(n) for k, n in want.items()} == {("vitb16", 224): 25, ("vitb32", 224): 25, ("swint", 224): 28,
+                                                    ("swins", 224): 52}
+    st = r7.static_features(cat)
+    for k, n in want.items():
+        assert int(st.loc[k, "n_linear"]) == int(n)         # leaf Linear rows of the fp32 layer table
+
+
+@pytest.fixture(scope="module")
+def r7_table():
+    root = settings.data_root()
+    if not (root / "v7" / "cells").is_dir():
+        pytest.skip("real v7 dataset not present")
+    return r7.build_table()
+
+
+def test_real_deploy_cells_keep_the_100_r7q_cells(real_v7):
+    d = r7.deploy_cells(data.catalogue())
+    assert int((d["source"] == "v7").sum()) == 100 and d.loc[d["source"] == "v7", "cell_id"].str.startswith("r7q_").all()
+
+
+def test_real_table_composition_is_p3(r7_table):
+    t, desc = r7_table
+    assert len(t) == 153 and t["base_model"].nunique() == 35
+    assert t["precision"].value_counts().to_dict() == {"fp32": 113, "int8": 36, "fp16": 4}
+    assert t["config_key"].is_unique and len(desc) == 35
+    assert set(t.loc[t["precision"] == "int8", "quant"]) == {"int8-static", "int8-dynamic"}
+
+
+def test_real_table_reproduces_r6_rows_except_weight_bytes(r7_table):
+    t, _ = r7_table
+    import r6
+    old = pd.read_csv(r6.TABLE).set_index("config_key")
+    new = t.set_index("config_key")
+    assert set(old.index) <= set(new.index)
+    cols = ["energy_mJ", "latency_ms", "mean_P_W", "n_cells", "macs", "params"]
+    pool = [k for k in old.index if new.loc[k, "n_cells"] != old.loc[k, "n_cells"]]
+    assert len(pool) == 1 and "yolo11n_fp16|fp16|640|1|4|2400" in pool[0] and new.loc[pool[0], "n_cells"] == 4
+    same = [k for k in old.index if k not in pool]
+    for c in cols:
+        np.testing.assert_allclose(new.loc[same, c].astype(float), old.loc[same, c].astype(float), rtol=1e-9)
+    np.testing.assert_allclose(new.loc[pool, ["macs", "params"]].astype(float), old.loc[pool, ["macs", "params"]].astype(float),
+                               rtol=1e-9)
+    changed = [k for k in old.index if not np.isclose(new.loc[k, "weight_bytes"], old.loc[k, "weight_bytes"], rtol=1e-12)]
+    assert len(changed) == 5 and set(old.loc[changed, "precision"]) == {"int8", "fp16"}
+    assert sorted(old.loc[changed, "precision"]) == ["fp16", "int8", "int8", "int8", "int8"]
+    unchanged = [k for k in old.index if k not in changed]
+    np.testing.assert_allclose(new.loc[unchanged, "log_weight_bytes"].astype(float),
+                               old.loc[unchanged, "log_weight_bytes"].astype(float), rtol=1e-12)
+
+
+def test_real_quant_mac_share_ranges(r7_table):
+    t, _ = r7_table
+    dyn = t[(t["quant"] == "int8-dynamic") & t["base_model"].isin(["vitb16", "swint"])]
+    assert len(dyn) and dyn["quant_mac_share"].between(0.55, 0.75, inclusive="neither").all()
+    st = t[(t["quant"] == "int8-static") & (t["base_model"] == "resnet18")]
+    assert len(st) and (st["quant_mac_share"] > 0.95).all()
+    assert (t.loc[t["precision"] != "int8", "quant_mac_share"] == 0).all()

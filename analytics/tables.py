@@ -40,18 +40,32 @@ def vcore_v(cpu_mhz) -> np.ndarray:
     return np.interp(np.asarray(cpu_mhz, dtype=float), mhz, volt)
 
 
-def add_derived_columns(t: pd.DataFrame, precision_bytes: bool = False) -> pd.DataFrame:
+def add_derived_columns(t: pd.DataFrame, precision_bytes: bool = False, share_basis: str = "layer") -> pd.DataFrame:
     """Copy of `t` plus the derived Mode A columns: log_{macs,params,weight_bytes,act_bytes}, cpu_ghz,
     is_int8, is_fp16, and the R2 columns vcore_V (DVFS table), v2f = vcore_V**2 * cpu_ghz and
     log_n_calls = log(n_module_calls). Shared by `mode_a_table` and the lockbox feature rows so both are
     built identically. `precision_bytes` (R7, off by default so R6 tables reproduce) recomputes weight_bytes per row
     from its precision (`static.weight_bytes`; the int8 share from the row's `quant` and frac_macs_* columns) before the
-    logs; static.py gives every row 4 x params."""
+    logs; static.py gives every row 4 x params. `share_basis` ("layer", the default, or "total") says what the int8 share
+    is a fraction of: the fp32 layer table's MACs, or the whole-model MACs (the row's `macs_total`; the layer table
+    misses attention's matrix products). "total" also writes the audit column `quant_mac_share` (0 for non-int8 rows) and
+    needs `macs_total` (ValueError if absent or not finite). R7 prediction rows (Phase 7) must use the same basis as the
+    R7 table they are scored against: a row's weight_bytes depends on it."""
+    if share_basis not in ("layer", "total"):
+        raise ValueError(f"share_basis must be 'layer' or 'total', got {share_basis!r}")
     t = t.copy()
+    if share_basis == "total":
+        if "macs_total" not in t.columns:
+            raise ValueError("share_basis='total' needs the macs_total column (static.add_flops)")
+        t["quant_mac_share"] = [static.quantized_mac_share(r._asdict(), r.quant, r.macs_total) if r.precision == "int8" else 0.0
+                                for r in t.itertuples()]
     if precision_bytes:
-        t["weight_bytes"] = [static.weight_bytes(
-            r.params, r.precision, static.quantized_mac_share(r._asdict(), r.quant) if r.precision == "int8" else 0.0)
-            for r in t.itertuples()]
+        if share_basis == "total":
+            t["weight_bytes"] = [static.weight_bytes(r.params, r.precision, r.quant_mac_share) for r in t.itertuples()]
+        else:
+            t["weight_bytes"] = [static.weight_bytes(
+                r.params, r.precision, static.quantized_mac_share(r._asdict(), r.quant) if r.precision == "int8" else 0.0)
+                for r in t.itertuples()]
     for k in ("macs", "params", "weight_bytes", "act_bytes"):
         t[f"log_{k}"] = np.log(t[k].astype(float))
     t["cpu_ghz"] = t["cpu_mhz"].astype(float) / 1000.0
@@ -72,13 +86,14 @@ def add_derived_columns(t: pd.DataFrame, precision_bytes: bool = False) -> pd.Da
 
 
 def mode_a_table(cat: pd.DataFrame, der: pd.DataFrame, qc: pd.DataFrame, st: pd.DataFrame,
-                 holdouts: tuple | None = None, precision_bytes: bool = False) -> pd.DataFrame:
+                 holdouts: tuple | None = None, precision_bytes: bool = False,
+                 share_basis: str = "layer") -> pd.DataFrame:
     """One row per configuration over Mode A eligible, QC-primary cells (mode `forward`, primary
     slip-excluded values; cells with no finite energy are dropped). Raises ValueError naming a
     configuration whose (base_model, imgsz) has no static features in `st`. `holdouts` (R4) replaces
     data.HOLDOUT_SOURCES as the sources left out; the caller then sets `mode_a_eligible` itself. `precision_bytes` (R7,
     default off so R6 tables reproduce) converts weight_bytes per precision (`add_derived_columns`); a fit with
-    M4Physics mem_terms needs it."""
+    M4Physics mem_terms needs it. `share_basis` is passed to `add_derived_columns`."""
     ok = qc.loc[qc["primary"].astype(bool), "cell_id"]
     c = data.training_cells(cat) if holdouts is None else cat[~cat["source"].isin(holdouts)]
     c = c[c["mode_a_eligible"].astype(bool) & c["cell_id"].isin(ok)]
@@ -113,7 +128,7 @@ def mode_a_table(cat: pd.DataFrame, der: pd.DataFrame, qc: pd.DataFrame, st: pd.
     t = pd.DataFrame(rows)
     if t.empty:
         return t
-    t = add_derived_columns(t, precision_bytes=precision_bytes)
+    t = add_derived_columns(t, precision_bytes=precision_bytes, share_basis=share_basis)
     return t.reset_index(drop=True)
 
 
