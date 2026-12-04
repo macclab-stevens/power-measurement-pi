@@ -27,7 +27,7 @@ Ruling 68a: every generate phase is checked as the runtime does (model == the ro
 prompt + new <= max_position_embeddings of data/hf_configs/<stem>.json), here so a bad row never reaches the rig (the Pi checks only after load, sync and baselines).
 
 Usage (from host/): ../analytics/.venv/bin/python matrix_v8.py {l6,m3,m3-radio,lmh,lmgen} --out manifests_p7/<group>.jsonl
-       [--timing-dir D] [--substitute ID]... [--drop ID]... [--write-profiles]   (m3-radio / --write-profiles need R7_RADIO_TARGET)
+       [--timing-dir D] [--substitute ID]... [--drop ID]... [--write-profiles]   (m3-radio needs R7_RADIO_TARGET, also with --write-profiles; m3 / lmgen do not)
 """
 import argparse
 import json
@@ -262,10 +262,14 @@ def profile8(name: str, target: str = SINK) -> dict:
     return {"name": name, "phases": phases}
 
 
-def profiles8() -> dict[str, dict]:
-    """All six profiles; M3A's radio target is R7_RADIO_TARGET (never the recorder host, as matrix_v7.radio_target)."""
-    t = m7.radio_target()
-    return {n: profile8(n, t) for n in ("M3A", "M3B", "M3C", "G1", "G2", "G3")}
+PROFILES = ("M3A", "M3B", "M3C", "G1", "G2", "G3")
+
+
+def profiles8(names=PROFILES) -> dict[str, dict]:
+    """The profiles `names` (default all six); M3A's radio target is R7_RADIO_TARGET (never the recorder host, as
+    matrix_v7.radio_target), read only when M3A is among them (Ruling 71: m3 and lmgen need no target)."""
+    t = m7.radio_target() if "M3A" in names else SINK
+    return {n: profile8(n, t) for n in names}
 
 
 def _items(name: str) -> list[dict]:
@@ -321,9 +325,16 @@ def generate_args8(g: tuple) -> list[str]:
             "--warmup", "2", "--no-bench", "--layer-hooks", "off", "--sysfs-period-s", m3.SYSFS_PERIOD_S, "--mission", f"{MOUNT}/{name}.json"]
 
 
+HF_CONFIG_DIR = m5.HERE.parent / "data" / "hf_configs"
+
+
 def max_positions(stem: str) -> int | None:
-    """max_position_embeddings of data/hf_configs/<stem>.json (the runtime's limit on prompt + new tokens), or None when the config has none."""
-    cfg = json.loads((m5.HERE.parent / "data" / "hf_configs" / f"{stem}.json").read_text())
+    """max_position_embeddings of data/hf_configs/<stem>.json (the runtime's limit on prompt + new tokens), or None when the config has none.
+    A missing file is a ValueError (main exits 2 with this message, Ruling 71)."""
+    path = HF_CONFIG_DIR / f"{stem}.json"
+    if not path.is_file():
+        raise ValueError(f"no HF config {path} (every generate model is a file stem in data/hf_configs)")
+    cfg = json.loads(path.read_text())
     return cfg.get("max_position_embeddings")
 
 
@@ -444,12 +455,16 @@ def main(argv=None) -> int:
     ap.add_argument("--write-profiles", action="store_true", help="write this group's mission profiles to host/missions/ first")
     a = ap.parse_args(argv)
     try:
-        if a.write_profiles:
-            profs = profiles8()
-            for n in _group_profiles(a.group):
-                m5.profile_path(n).write_text(json.dumps(profs[n], indent=1) + "\n")
+        names = _group_profiles(a.group)
+        if a.group == "m3-radio":
+            m7.radio_target()                           # the M3A cells send to it: a missing / recorder target refuses before anything is written
         notes: list = []
-        rows = cells(a.group, a.seed, a.timing_dir, a.substitute, a.drop, notes)
+        rows = cells(a.group, a.seed, a.timing_dir, a.substitute, a.drop, notes)      # every validation (Ruling 68a ...) before any write
+        profs = profiles8(names) if a.write_profiles else {}
+        for p in profs.values():
+            m5.src_mission.validate(p)
+        for n, p in profs.items():
+            m5.profile_path(n).write_text(json.dumps(p, indent=1) + "\n")
     except ValueError as e:
         print(f"error: {e}")
         return 2

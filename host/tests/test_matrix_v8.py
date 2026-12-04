@@ -358,3 +358,91 @@ def test_v4_v6_v7_outputs_are_byte_identical_after_importing_v8(tmp_path):
     run = lambda which: subprocess.run([sys.executable, "-c", DUMP, which], cwd=HOST, env=env, capture_output=True, text=True, check=True).stdout
     before, after = run("before"), run("after")
     assert before == after and len(before) > 100000
+
+
+# ---- Ruling 71: write order, hf_config, radio target only when needed ---------------------------------------------------------
+def _write_profiles_dir(tmp_path, monkeypatch):
+    """Redirect host/missions to tmp_path/missions so a test never touches the committed profiles."""
+    d = tmp_path / "missions"
+    d.mkdir()
+    monkeypatch.setattr(m8.m5, "profile_path", lambda n: d / f"{n}.json")
+    return d
+
+
+def test_main_write_profiles_normal_path(tmp_path, monkeypatch, capsys):
+    d = _write_profiles_dir(tmp_path, monkeypatch)
+    assert m8.main(["lmgen", "--out", str(tmp_path / "g.jsonl"), "--write-profiles"]) == 0
+    assert sorted(p.name for p in d.iterdir()) == ["G1.json", "G2.json", "G3.json"]
+    assert json.loads((d / "G2.json").read_text()) == m8.profile8("G2") and (tmp_path / "g.jsonl").exists()
+    assert m8.main(["m3-radio", "--out", str(tmp_path / "r.jsonl"), "--write-profiles"]) == 0
+    assert json.loads((d / "M3A.json").read_text()) == m8.profile8("M3A", SINK)
+
+
+def test_main_write_profiles_refusal_writes_nothing(tmp_path, monkeypatch, capsys):
+    d = _write_profiles_dir(tmp_path, monkeypatch)
+    monkeypatch.setattr(m8, "GENERATE", [("G3", 2400, "llama-160m", "fp32", 128, 128)])     # P 256 > --seq 128: Ruling 68a refuses
+    assert m8.main(["lmgen", "--out", str(tmp_path / "g.jsonl"), "--write-profiles"]) == 2
+    assert "Ruling 68a" in capsys.readouterr().out
+    assert list(d.iterdir()) == [] and not (tmp_path / "g.jsonl").exists()
+
+
+def test_missing_hf_config_exits_2_with_a_message(tmp_path, monkeypatch, capsys):
+    with pytest.raises(ValueError, match="no HF config .*nosuch-model.json"):
+        m8.max_positions("nosuch-model")
+    d = _write_profiles_dir(tmp_path, monkeypatch)
+    monkeypatch.setattr(m8, "HF_CONFIG_DIR", tmp_path / "no_such_dir")                  # every stem is now missing
+    assert m8.main(["lmgen", "--out", str(tmp_path / "g.jsonl"), "--write-profiles"]) == 2
+    assert "no HF config" in capsys.readouterr().out and list(d.iterdir()) == []
+
+
+def test_radio_target_needed_only_for_a_radio_profile(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("R7_RADIO_TARGET")
+    d = _write_profiles_dir(tmp_path, monkeypatch)
+    for g, names in (("m3", ["M3B", "M3C"]), ("lmgen", ["G1", "G2", "G3"])):
+        assert m8.main([g, "--out", str(tmp_path / f"{g}.jsonl"), "--write-profiles"]) == 0, g
+        assert all((d / f"{n}.json").exists() for n in names)
+    assert not (d / "M3A.json").exists()
+    assert m8.main(["m3-radio", "--out", str(tmp_path / "r.jsonl"), "--write-profiles"]) == 2     # M3A: refused, nothing written
+    assert "R7_RADIO_TARGET" in capsys.readouterr().out and not (d / "M3A.json").exists() and not (tmp_path / "r.jsonl").exists()
+    assert m8.main(["m3-radio", "--out", str(tmp_path / "r.jsonl")]) == 2
+    assert set(m8.profiles8(["M3B", "G1"])) == {"M3B", "G1"}
+
+
+# ---- LM timing key shapes: what src/timing.py writes is what both readers key on ---------------------------------------------
+FIXTURES = HOST / "tests" / "fixtures" / "timing_lm"
+
+
+def _timing_py_lm_keys() -> set:
+    """Keys src/timing.py main() writes into an LM record: the `out = {...}` literal plus the `if a.task == "lm"` update (read with ast:
+    timing.py imports torch)."""
+    import ast
+    main = next(n for n in ast.parse((HOST.parent / "src" / "timing.py").read_text()).body if isinstance(n, ast.FunctionDef) and n.name == "main")
+    keys = set()
+    for n in ast.walk(main):
+        if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) == "out" and isinstance(n.value, ast.Dict):
+            keys |= {k.value for k in n.value.keys}
+        if isinstance(n, ast.If) and "a.task" in ast.unparse(n.test) and "'lm'" in ast.unparse(n.test):
+            keys |= {k.value for c in ast.walk(n) if isinstance(c, ast.Call) and ast.unparse(c.func) == "out.update" for k in c.args[0].keys}
+    return keys
+
+
+def test_lm_timing_fixture_has_exactly_the_keys_timing_py_writes():
+    want = _timing_py_lm_keys()
+    assert {"mode", "seq", "gen", "latency_ms_per_frame", "latency_ms_per_image", "cpu_mhz_requested", "model", "quant"} <= want
+    for mode in ("prefill", "decode"):
+        assert set(json.loads((FIXTURES / f"{mode}.json").read_text())) == want, mode
+
+
+def test_matrix_v8_reads_the_timing_py_lm_record():
+    img, lm = m8.load_timings(FIXTURES)
+    assert img == {} and lm == {("hf-config:smollm2-135m", "fp32", 128, 2400, "prefill"): 0.6,
+                                ("hf-config:smollm2-135m", "fp32", 128, 2400, "decode"): 0.31}
+
+
+def test_analytics_load_lm_timing_reads_the_timing_py_lm_record():
+    """analytics' reader in a subprocess in analytics/ (its modules share names with host's; no sys.path mixing)."""
+    code = ("import json, sys, lm\n" "t = lm.load_lm_timing(sys.argv[1], [])\n"
+            "print(json.dumps({'|'.join(map(str, k)): [v.prefill_ms_per_token, v.decode_ms_per_token] for k, v in t.items()}))")
+    p = subprocess.run([sys.executable, "-c", code, str(FIXTURES)], cwd=HOST.parent / "analytics", capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    assert json.loads(p.stdout) == {"smollm2-135m|128|fp32|2400": [pytest.approx(600.0 / 128), 310.0]}

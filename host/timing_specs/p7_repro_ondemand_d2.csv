@@ -1,0 +1,11 @@
+model,imgsz,cpu_mhz,threads,quant,batch,frames,warmup,heat_soak_s,fan,op_profile,quant_weights,task,seq,gen,mode,cooldown_s
+torchvision:resnet18,224,,4,fp32,1,160,10,600,,,,,,,,
+torchvision:efficientnet_b0,224,,4,fp32,1,137,10,60,,,,,,,,
+torchvision:mobilenet_v3_large,224,,4,fp32,1,211,10,60,,,,,,,,
+torchvision:vit_b_16,224,,4,fp32,1,30,10,60,,,,,,,,
+torchvision:swin_t,224,,4,fp32,1,54,10,60,,,,,,,,
+torchvision:convnext_tiny,224,,4,fp32,1,69,10,60,,,,,,,,
+yolo11n.pt,640,,4,fp32,1,45,10,60,,,,,,,,
+yolov8n.pt,640,,4,fp32,1,49,10,60,,,,,,,,
+yolo11s.pt,640,,4,fp32,1,30,10,60,,,,,,,,
+torchvision:maxvit_t,224,,4,fp32,1,30,10,60,,,,,,,,

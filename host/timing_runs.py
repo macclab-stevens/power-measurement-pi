@@ -3,6 +3,7 @@ collects the JSON files.
 
   timing_runs.py specs-from-table [--table T.csv] [--op-profile K] --out S.csv   spec CSV for the R6 mode-A table (fp32, batch 1, threads 4)
   timing_runs.py run --specs S.csv --out-dir DIR [--host H] [--repo R] [--label NAME]
+  timing_runs.py specs-p7 --out-dir timing_specs [--include-substitutes] [--repro-specs F] [--r6-specs F]   the six P7-2 spec CSVs
 
 Why a driver: the 104 R6 configurations and the reproducibility test are the same job, many specs one after the other
 with the Pi never shared with run.py/timing.py (a second process would distort the latency). Decisions (ids, commands,
@@ -33,7 +34,7 @@ TABLE = REPO / "analytics" / "reports" / "r6" / "mode_a_configs_r6.csv"
 DEFAULT_REPO = "~/Desktop/power-measurement-pi"
 PI_OUT = "/tmp/r7timing"
 SPEC_COLS = ("model", "imgsz", "cpu_mhz", "threads", "quant", "batch", "frames", "warmup", "heat_soak_s", "fan", "op_profile",
-             "quant_weights")
+             "quant_weights", "task", "seq", "gen", "mode", "cooldown_s")   # the last five: LM specs (R7 Phase 7); empty = image / no cool-down
 RETRY_WAIT_S = 30
 TAIL_CHARS = 600
 # `pytho[n]`: the pattern must not match the ssh command line that carries it
@@ -106,6 +107,8 @@ def spec_id(spec: dict, keys: dict | None = None) -> str:
     else:
         short = m.removesuffix(".pt")
     clock = f"cpu{spec['cpu_mhz']}" if spec["cpu_mhz"] else "ondemand"
+    if spec.get("task") == "lm":       # an LM has no imgsz; prefill and decode of one configuration are two files
+        return f"{short.removeprefix('hf-config:')}_{spec['quant']}_s{spec['seq']}_{clock}_{spec['mode']}_t{spec['threads']}_b{spec['batch']}"
     return f"{short}_{spec['imgsz']}_{clock}_{spec['quant']}_t{spec['threads']}_b{spec['batch']}"
 
 
@@ -115,7 +118,8 @@ def _remote_dir(repo: str) -> str:
 
 
 def ssh_command(spec: dict, sid: str, repo: str) -> str:
-    args = ["--model", spec["model"], "--imgsz", spec["imgsz"], "--quant", spec["quant"], "--threads", spec["threads"],
+    args = ["--model", spec["model"], *(["--task", "lm", "--seq", spec["seq"], "--gen", spec["gen"], "--mode", spec["mode"]]
+                                        if spec.get("task") == "lm" else []), "--imgsz", spec["imgsz"], "--quant", spec["quant"], "--threads", spec["threads"],
             "--batch", spec["batch"], "--frames", spec["frames"], "--warmup", spec["warmup"]]
     for flag, col in (("--cpu-mhz", "cpu_mhz"), ("--fan", "fan"), ("--heat-soak-s", "heat_soak_s")):
         if spec[col]:
@@ -205,6 +209,8 @@ def run_specs(specs: list[dict], out_dir, label: str, host: str = ex.PI, repo: s
         if is_done(local, wants_ops(spec)):
             print(f"skip {sid} (done)", flush=True)
             continue
+        if spec.get("cooldown_s"):         # P7-2: let the SoC cool after the previous (hot) spec; a done spec costs none
+            sleep(float(spec["cooldown_s"]))
         timeout = NO_TIMEOUT_S + float(spec["heat_soak_s"] or 0)
         for attempt in (1, 2):
             wait_idle(host, runner, sleep)       # before every attempt: the retry must not overlap a leftover run
@@ -228,6 +234,85 @@ def run_specs(specs: list[dict], out_dir, label: str, host: str = ex.PI, repo: s
     return rows
 
 
+# ---- the Phase 7 timing day (P7-2) ----------------------------------------------------------------------------------------
+P7_SETS = ("images", "missions", "repro_ondemand_d2", "repro_pinned_d2", "lm_calib", "lm_holdout")
+REPRO_SPECS = Path.home() / "pi-power-data" / "r7" / "timing" / "specs_repro_ondemand.csv"
+R6_SPECS = Path.home() / "pi-power-data" / "r7" / "timing" / "specs_r6.csv"
+# mission-3 models at the mission clock: (run model, imgsz, MHz)
+P7_MISSIONS = (("torchvision:mobilenet_v3_large", 224, 2400), ("torchvision:swin_t", 224, 2000), ("torchvision:vit_b_16", 224, 2000),
+               ("yolo11s.pt", 640, 1500), ("torchvision:resnet50", 224, 1500), ("torchvision:efficientnet_b0", 224, 1500))
+LM_COOLDOWN_HOT_S, LM_COOLDOWN_S = 60, 10    # P7-2: before every fp32-2400 LM spec / every other LM spec
+LOAD_S = 30.0                                  # model load + ssh + scp per spec, for the wall-time estimate only
+
+
+def _image_spec(model: str, imgsz: int, mhz: int, quant: str, est_ms_2400: float) -> dict:
+    import matrix_v8 as m8
+    return {**{c: "" for c in SPEC_COLS}, "model": model, "imgsz": str(imgsz), "cpu_mhz": str(mhz), "threads": "4", "quant": quant,
+            "batch": "1", "frames": str(m8.frames8(est_ms_2400, mhz)), "warmup": "10", "fan": "full"}
+
+
+def _lm_spec(stem: str, quant: str, seq: int, mhz: int, mode: str) -> dict:
+    """P7-2 LM spec: frames matrix_v7.lm_hot_frames(t), warm-up max(1, min(5, ceil(5 s / t))), t the estimated seconds of this mode."""
+    import math
+    import matrix_v7 as m7
+    import matrix_v8 as m8
+    p, d = m8.lm_times8(stem, quant, seq, mhz)
+    t = p if mode == "prefill" else d
+    cool = LM_COOLDOWN_HOT_S if m8.is_hot(quant, mhz) else LM_COOLDOWN_S
+    return {**{c: "" for c in SPEC_COLS}, "model": f"hf-config:{stem}", "imgsz": "0", "cpu_mhz": str(mhz), "threads": "4", "quant": quant,
+            "batch": "1", "frames": str(m7.lm_hot_frames(t)), "warmup": str(max(1, min(5, math.ceil(5.0 / t)))), "fan": "full",
+            "task": "lm", "seq": str(seq), "gen": str(m7.LM_GEN), "mode": mode, "cooldown_s": str(cool)}
+
+
+def substitute_specs() -> list[dict]:
+    """The four pre-registered substitute image specs of matrix_v8 (L07, L08, L18, L20), sized from their sizing-only estimates."""
+    import matrix_v8 as m8
+    return [_image_spec(model, imgsz, mhz, m8.QUANT_OF[variant], m8.SUBSTITUTE_EST_MS[uid])
+            for uid, (model, _short, imgsz, mhz, variant) in sorted(m8.SUBSTITUTES.items())]
+
+
+def build_p7_specs(repro_specs=REPRO_SPECS, r6_specs=R6_SPECS, keys: dict | None = None) -> dict[str, list[dict]]:
+    """{set: specs} of the six P7-2 sets. `images` / `missions`: the image frame rule on the estimated latency; the LM sets: the
+    per-mode rule and cool-downs; `lm_calib` = matrix_v7._lm_units() at seq 128, fp32 / int8-dynamic; `repro_ondemand_d2` = the rows of
+    `repro_specs` as they are; `repro_pinned_d2` = the same configurations at their 2400 MHz rows of `r6_specs`."""
+    import matrix_v7 as m7
+    import matrix_v8 as m8
+    images = [_image_spec(model, imgsz, mhz, m8.QUANT_OF[variant], m8.EST_MS[uid]) for uid, model, _s, imgsz, mhz, variant, _g in m8.LOCKBOX6]
+    missions = [_image_spec(model, imgsz, mhz, "fp32", m8._est_ms_2400(model, imgsz)) for model, imgsz, mhz in P7_MISSIONS]
+    ondemand = read_specs(repro_specs)
+    r6 = read_specs(r6_specs)
+    pinned = []
+    for s in ondemand:
+        rows = [r for r in r6 if (r["model"], r["imgsz"], r["quant"]) == (s["model"], s["imgsz"], s["quant"]) and r["cpu_mhz"] == "2400"]
+        if len(rows) != 1:
+            raise ValueError(f"{r6_specs}: no 2400 MHz row (found {len(rows)}, need 1) for {s['model']} {s['imgsz']} {s['quant']}")
+        pinned.append(rows[0])
+    calib = [(stem, q, seq, mhz) for stem, q, seq, mhz, _r in m7._lm_units() if seq == 128 and q in ("fp32", "int8-dynamic")]
+    hold = [(stem, q, seq, mhz) for _u, stem, q, seq, mhz in m8.LM_HOLDOUT]
+    lm = lambda cfgs: [_lm_spec(*c, mode) for c in cfgs for mode in ("prefill", "decode")]    # noqa: E731
+    return {"images": images, "missions": missions, "repro_ondemand_d2": ondemand, "repro_pinned_d2": pinned,
+            "lm_calib": lm(calib), "lm_holdout": lm(hold)}
+
+
+def _spec_t_s(spec: dict) -> float:
+    """Estimated seconds of one frame of a spec (the matrix_v8 estimates; frames-based when the model is not in its tables)."""
+    import matrix_v8 as m8
+    mhz = int(spec["cpu_mhz"] or 2400)
+    if spec.get("task") == "lm":
+        p, d = m8.lm_times8(spec["model"].split(":", 1)[1], spec["quant"], int(spec["seq"]), mhz)
+        return p if spec["mode"] == "prefill" else d
+    try:
+        return m8._est_ms_2400(spec["model"], int(spec["imgsz"])) * 2400.0 / mhz / 1000.0
+    except (KeyError, IndexError, StopIteration):
+        return 12.0 / max(1, int(spec["frames"]))
+
+
+def estimate_wall_s(specs: list[dict], keys: dict | None = None) -> float:
+    """Rough wall time of running `specs`: per spec the cool-down, a 30 s load / ssh overhead, the heat soak and (warm-up + frames) x t."""
+    return sum(float(s["cooldown_s"] or 0) + LOAD_S + float(s["heat_soak_s"] or 0) + (int(s["warmup"]) + int(s["frames"])) * _spec_t_s(s)
+               for s in specs)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -243,7 +328,29 @@ def main(argv=None) -> int:
     r.add_argument("--host", default=ex.PI)
     r.add_argument("--repo", default=DEFAULT_REPO)
     r.add_argument("--label", default=time.strftime("run_%Y%m%d_%H%M%S"))
+    p = sub.add_parser("specs-p7", help="write the six P7-2 spec CSVs (p7_<set>.csv)")
+    p.add_argument("--out-dir", required=True)
+    p.add_argument("--include-substitutes", action="store_true", help="also p7_images_subs.csv: the four substitute image specs")
+    p.add_argument("--repro-specs", default=str(REPRO_SPECS))
+    p.add_argument("--r6-specs", default=str(R6_SPECS))
     a = ap.parse_args(argv)
+    if a.cmd == "specs-p7":
+        try:
+            sets = build_p7_specs(a.repro_specs, a.r6_specs)
+        except (OSError, ValueError) as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        if a.include_substitutes:
+            sets["images_subs"] = substitute_specs()
+        Path(a.out_dir).mkdir(parents=True, exist_ok=True)
+        total = 0.0
+        for name, specs in sets.items():
+            write_specs(specs, Path(a.out_dir) / f"p7_{name}.csv")
+            w = estimate_wall_s(specs)
+            total += w if name != "images_subs" else 0.0
+            print(f"p7_{name}.csv: {len(specs)} specs, est wall {w / 60:.0f} min")
+        print(f"estimated wall time of the six sets: {total / 3600:.1f} h (+ 5 min per refused-file re-run)")
+        return 0
     if a.cmd == "specs-from-table":
         specs = specs_from_table(Path(a.table), frames=a.frames, warmup=a.warmup, op_profile=a.op_profile)
         write_specs(specs, a.out)

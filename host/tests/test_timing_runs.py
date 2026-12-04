@@ -300,3 +300,151 @@ def test_quant_weights_column_roundtrip_and_old_csv(tmp_path):
 def test_specs_from_table_leaves_quant_weights_empty(tmp_path):
     t = _table(tmp_path, ["resnet18,fp32,224,1,4,2400"])
     assert tr.specs_from_table(t, KEYS)[0]["quant_weights"] == ""
+
+
+# ---- Phase 7 (Task 4): LM specs, cool-downs, specs-p7 ----------------------------------------------------------------------
+import math
+from pathlib import Path
+
+import matrix_v7 as m7
+import matrix_v8 as m8
+
+LM = {**SPEC, "model": "hf-config:smollm2-135m", "imgsz": "0", "cpu_mhz": "2400", "fan": "full", "quant": "fp32", "frames": "5",
+      "warmup": "1", "task": "lm", "seq": "128", "gen": "32", "mode": "prefill", "cooldown_s": "60"}
+
+
+def test_old_spec_csv_still_reads_and_round_trips(tmp_path):
+    old = tmp_path / "old.csv"
+    old.write_text("model,imgsz,cpu_mhz,threads,quant,batch,frames,warmup,heat_soak_s,fan\n"
+                   "torchvision:resnet18,224,,4,fp32,1,160,10,600,\n")
+    (s,) = tr.read_specs(old)
+    assert s["task"] == s["seq"] == s["gen"] == s["mode"] == s["cooldown_s"] == "" and s["op_profile"] == s["quant_weights"] == ""
+    new = tmp_path / "new.csv"
+    tr.write_specs([s, {**{c: LM.get(c, "") for c in tr.SPEC_COLS}}], new)
+    assert tr.read_specs(new)[1]["mode"] == "prefill" and tr.read_specs(new)[0] == s
+    assert tr.SPEC_COLS[-5:] == ("task", "seq", "gen", "mode", "cooldown_s")
+
+
+def test_lm_spec_id_and_image_ids_unchanged():
+    assert tr.spec_id(LM, KEYS) == "smollm2-135m_fp32_s128_cpu2400_prefill_t4_b1"
+    assert tr.spec_id({**LM, "quant": "int8-dynamic", "cpu_mhz": "1500", "mode": "decode"}, KEYS) == \
+        "smollm2-135m_int8-dynamic_s128_cpu1500_decode_t4_b1"
+    assert tr.spec_id({**SPEC, "task": "image", "seq": "", "mode": ""}, KEYS) == "resnet18_224_ondemand_fp32_t4_b1"
+
+
+def test_lm_command_flags():
+    toks = shlex.split(tr.ssh_command(LM, "x", "/r").split("&&", 2)[2])
+    get = lambda f: toks[toks.index(f) + 1]            # noqa: E731
+    assert (get("--task"), get("--seq"), get("--gen"), get("--mode"), get("--imgsz"), get("--model")) == \
+        ("lm", "128", "32", "prefill", "0", "hf-config:smollm2-135m")
+    img = shlex.split(tr.ssh_command(SPEC, "x", "/r").split("&&", 2)[2])
+    assert not {"--task", "--seq", "--gen", "--mode"} & set(img)
+
+
+def test_cooldown_sleeps_before_the_spec_and_not_for_skipped(tmp_path):
+    sleeps = []
+    r = FakeRun(scp=_scp_writes())
+    _run(tmp_path, [LM, {**LM, "mode": "decode", "cooldown_s": "10"}, {**LM, "mode": "decode", "seq": "256", "cooldown_s": ""}], r, sleeps)
+    assert sleeps == [60.0, 10.0]
+    (tmp_path / "L" / "smollm2-135m_fp32_s128_cpu2400_prefill_t4_b1.json").write_text('{"refused": false}')
+    sleeps.clear()
+    _run(tmp_path, [LM], FakeRun(), sleeps)
+    assert sleeps == []                                   # done spec: no cool-down
+
+
+# ---- specs-p7 (fixture copies of the two source spec files; no ~/pi-power-data) --------------------------------------------
+REPRO_HDR = "model,imgsz,cpu_mhz,threads,quant,batch,frames,warmup,heat_soak_s,fan\n"
+REPRO = [("torchvision:resnet18", 224, 160, 600), ("torchvision:efficientnet_b0", 224, 137, 60), ("torchvision:mobilenet_v3_large", 224, 211, 60),
+         ("torchvision:vit_b_16", 224, 30, 60), ("torchvision:swin_t", 224, 54, 60), ("torchvision:convnext_tiny", 224, 69, 60),
+         ("yolo11n.pt", 640, 45, 60), ("yolov8n.pt", 640, 49, 60), ("yolo11s.pt", 640, 30, 60), ("torchvision:maxvit_t", 224, 30, 60)]
+
+
+@pytest.fixture(scope="module")
+def p7(tmp_path_factory):
+    d = tmp_path_factory.mktemp("p7")
+    rep, r6 = d / "repro.csv", d / "r6.csv"
+    rep.write_text(REPRO_HDR + "".join(f"{m},{z},,4,fp32,1,{f},10,{h},\n" for m, z, f, h in REPRO))
+    # r6 rows: every repro model at 1500 / 2000 / 2400 plus an unrelated model; frames differ from the repro file's so a mixup shows
+    r6.write_text(REPRO_HDR + "".join(f"{m},{z},{c},4,fp32,1,{f + c // 100},10,,full\n" for m, z, f, _ in REPRO for c in (1500, 2000, 2400))
+                  + "torchvision:resnet50,224,2400,4,fp32,1,99,10,,full\n")
+    return d, tr.build_p7_specs(rep, r6, keys=KEYS_ALL)
+
+
+KEYS_ALL = tr.load_keys()
+
+
+def test_set_sizes(p7):
+    sets = p7[1]
+    assert {k: len(v) for k, v in sets.items()} == {"images": 20, "missions": 6, "repro_ondemand_d2": 10, "repro_pinned_d2": 10,
+                                                   "lm_calib": 60, "lm_holdout": 24}
+    ids = [tr.spec_id(s, KEYS_ALL) for v in sets.values() for s in v if v is sets["images"] or v is sets["lm_calib"] or v is sets["lm_holdout"]]
+    assert len(ids) == len(set(ids))                       # unique within the three sets that share nothing
+
+
+def test_repro_sets(p7):
+    rep, pin = p7[1]["repro_ondemand_d2"], p7[1]["repro_pinned_d2"]
+    assert [(s["model"], int(s["imgsz"]), int(s["frames"]), int(s["heat_soak_s"])) for s in rep] == REPRO and all(s["cpu_mhz"] == "" for s in rep)
+    assert [s["model"] for s in pin] == [m for m, *_ in REPRO]
+    assert all(s["cpu_mhz"] == "2400" and s["fan"] == "full" and s["heat_soak_s"] == "" for s in pin)
+    assert [int(s["frames"]) for s in pin] == [f + 24 for _, _, f, _ in REPRO]      # the r6 rows' own frames, not the repro file's
+    with pytest.raises(ValueError, match="no 2400 MHz row"):
+        tr.build_p7_specs(p7[0] / "repro.csv", p7[0] / "repro.csv", keys=KEYS_ALL)
+
+
+def test_image_frames_and_warmup_follow_p7_2(p7):
+    for s in p7[1]["images"]:
+        assert s["warmup"] == "10" and s["fan"] == "full" and s["threads"] == "4" and s["batch"] == "1" and s["heat_soak_s"] == "" and not s["task"]
+    by = {tr.spec_id(s, KEYS_ALL): s for s in p7[1]["images"]}
+    for uid, model, short, imgsz, mhz, variant, _ in m8.LOCKBOX6:
+        s = by[f"{short}_{imgsz}_cpu{mhz}_{m8.QUANT_OF[variant]}_t4_b1"]
+        assert int(s["frames"]) == m8.frames8(m8.EST_MS[uid], mhz) and s["model"] == model and s["quant"] == m8.QUANT_OF[variant]
+    assert [(s["model"], s["imgsz"], s["cpu_mhz"]) for s in p7[1]["missions"]] == [
+        ("torchvision:mobilenet_v3_large", "224", "2400"), ("torchvision:swin_t", "224", "2000"), ("torchvision:vit_b_16", "224", "2000"),
+        ("yolo11s.pt", "640", "1500"), ("torchvision:resnet50", "224", "1500"), ("torchvision:efficientnet_b0", "224", "1500")]
+    for s in p7[1]["missions"]:
+        est = m8._est_ms_2400(s["model"], int(s["imgsz"]))
+        assert int(s["frames"]) == m8.frames8(est, int(s["cpu_mhz"])) and s["warmup"] == "10" and s["fan"] == "full"
+
+
+def test_lm_frames_warmup_and_cooldowns_follow_p7_2(p7):
+    for name in ("lm_calib", "lm_holdout"):
+        for s in p7[1][name]:
+            stem, mhz, seq = s["model"].split(":", 1)[1], int(s["cpu_mhz"]), int(s["seq"])
+            p, d = m8.lm_times8(stem, s["quant"], seq, mhz)
+            t = p if s["mode"] == "prefill" else d
+            assert s["task"] == "lm" and s["gen"] == "32" and s["imgsz"] == "0" and s["threads"] == "4" and s["fan"] == "full"
+            assert int(s["frames"]) == m7.lm_hot_frames(t) and int(s["warmup"]) == max(1, min(5, math.ceil(5 / t)))
+            hot = s["quant"] == "fp32" and mhz == 2400
+            assert s["cooldown_s"] == ("60" if hot else "10")
+    assert sum(s["cooldown_s"] == "60" for s in p7[1]["lm_calib"]) == 10 and sum(s["cooldown_s"] == "60" for s in p7[1]["lm_holdout"]) == 8
+
+
+def test_lm_calib_is_the_30_gated_training_configs(p7):
+    cal = p7[1]["lm_calib"]
+    cfgs = {(s["model"], s["quant"], s["seq"], s["cpu_mhz"]) for s in cal}
+    assert len(cfgs) == 30 and {s["seq"] for s in cal} == {"128"} and {s["quant"] for s in cal} == {"fp32", "int8-dynamic"}
+    assert {c[3] for c in cfgs} == {"1500", "2000", "2400"} and len({c[0] for c in cfgs}) == 5
+    assert {(s["model"], s["quant"], s["seq"], s["cpu_mhz"], s["mode"]) for s in cal} and sum(s["mode"] == "prefill" for s in cal) == 30
+    hold = {(s["model"], s["quant"], int(s["seq"]), int(s["cpu_mhz"])) for s in p7[1]["lm_holdout"]}
+    assert hold == {(f"hf-config:{st}", q, sq, mh) for _, st, q, sq, mh in m8.LM_HOLDOUT}
+
+
+def test_substitutes_and_cli(p7, tmp_path, capsys):
+    subs = tr.substitute_specs()
+    assert [(s["model"], s["imgsz"], s["cpu_mhz"], s["quant"]) for s in subs] == [
+        ("torchvision:resnext101_64x4d", "224", "2400", "int8-static"), ("torchvision:shufflenet_v2_x1_5", "224", "1500", "int8-static"),
+        ("torchvision:maxvit_t", "256", "2000", "fp32"), ("torchvision:swin_t", "288", "1500", "int8-dynamic")]
+    out = tmp_path / "specs"
+    args = ["specs-p7", "--out-dir", str(out), "--repro-specs", str(p7[0] / "repro.csv"), "--r6-specs", str(p7[0] / "r6.csv")]
+    assert tr.main(args) == 0
+    assert sorted(f.name for f in out.iterdir()) == sorted(f"p7_{n}.csv" for n in ("images", "missions", "repro_ondemand_d2", "repro_pinned_d2", "lm_calib", "lm_holdout"))
+    assert tr.main([*args, "--include-substitutes"]) == 0 and len(tr.read_specs(out / "p7_images_subs.csv")) == 4
+    assert [len(tr.read_specs(out / f"p7_{n}.csv")) for n in ("images", "missions", "lm_calib")] == [20, 6, 60]
+    assert "wall" in capsys.readouterr().out
+
+
+def test_wall_estimate_is_positive_and_includes_cooldowns(p7):
+    sets = p7[1]
+    w = {k: tr.estimate_wall_s(v, KEYS_ALL) for k, v in sets.items()}
+    assert all(x > 0 for x in w.values())
+    assert w["lm_calib"] > sum(float(s["cooldown_s"]) for s in sets["lm_calib"])
