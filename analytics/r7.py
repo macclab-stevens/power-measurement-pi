@@ -52,6 +52,7 @@ EXIT_STATUSES = ("met", "not met", "not evaluable", "deferred")
 DERIVE_TOL = 1e-3                                       # raw derive against derived.json
 LEDGER_COLUMNS = ["cell_id", "group", "kind", "unit", "status", "role", "reason"]
 TABLE = OUT / "mode_a_configs_r7.csv"
+POOLED = {"base_model": "yolo11n", "precision": "fp16", "imgsz": 640, "cpu_mhz": 2400}   # the row that pools v4 and v7 cells
 TRAIN_SOURCES = r6.TRAIN_SOURCES + (SOURCE,)             # the lockbox 2-4 cells stay training rows, as in R6
 HOLDOUTS = r6.HOLDOUTS                                   # lockbox, lockbox5, mission2
 MODELS = r6.MODELS                                       # covers resnet50, mbv2, mbv3l, googlenet, shufv2 (VISION_MODELS lacks them)
@@ -236,11 +237,14 @@ def derive_check(cells: pd.DataFrame, der: pd.DataFrame) -> pd.DataFrame:
 
 def static_features(cat: pd.DataFrame) -> pd.DataFrame:
     """r6.static_features with the v7 layer-table folder and static_flops_r7.csv beside static_flops.csv: the R7 table's only
-    source of whole-model MACs (R1-R6 paths read static_flops.csv alone)."""
+    source of whole-model MACs (R1-R6 paths read static_flops.csv alone). `params` is the whole-model parameter count of
+    static_params_r7.csv (Ruling 55; `params_layer` keeps the layer table's), so log_params, weight_bytes and the model
+    descriptor count the parameters the layer table misses (attention in_proj / out_proj, tokens, position tables)."""
     extra = static.static_layer_tables()
     for d in STATIC_DIRS:
         extra.update(static.static_layer_tables(HERE / d))
-    return static.static_table(cat, extra, flops_extra=(static.FLOPS_R7_CSV,))
+    return static.static_table(cat, extra, flops_extra=(static.FLOPS_R7_CSV,),
+                              params_basis="total")
 
 
 def deploy_cells(cat: pd.DataFrame) -> pd.DataFrame:
@@ -273,12 +277,17 @@ def qc_primary(cat: pd.DataFrame, der: pd.DataFrame) -> set:
     return r6._qc_primary(cat, der) | qc_primary_v7()
 
 
-def build_table() -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(R7 configuration table, model descriptor): P3 "Rows". Weight bytes per precision, the int8 share on whole-model MACs
-    (`share_basis="total"`; R7 prediction rows must use the same basis)."""
-    check_pins()
+def _inputs() -> tuple[pd.DataFrame, pd.DataFrame]:
     cat = data.catalogue()
-    der = derive.derive_all(cat, cache=True)
+    return cat, derive.derive_all(cat, cache=True)
+
+
+def build_table(inputs: tuple | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(R7 configuration table, model descriptor): P3 "Rows". Weight bytes per precision, the int8 share on whole-model MACs
+    (`share_basis="total"`; R7 prediction rows must use the same basis). `inputs` = (catalogue, derive rows) lets the caller
+    build them once."""
+    check_pins()
+    cat, der = inputs if inputs else _inputs()
     qcf = pd.DataFrame({"cell_id": sorted(qc_primary(cat, der)), "primary": True})
     st = static_features(cat)
     t = tables.mode_a_table(deploy_cells(cat), der, qcf, st, holdouts=HOLDOUTS, precision_bytes=True, share_basis="total")
@@ -288,6 +297,10 @@ def build_table() -> tuple[pd.DataFrame, pd.DataFrame]:
 def table_report(t: pd.DataFrame, cat: pd.DataFrame, der: pd.DataFrame) -> list[str]:
     """The `table` command's printout: counts by precision, row origin and base model, the r7q configurations with no primary
     cell, and the pooled yolo11n fp16 2400 row (v4 cells against v7 cells)."""
+    p = t[(t["base_model"] == POOLED["base_model"]) & (t["precision"] == POOLED["precision"])
+          & (t["imgsz"] == POOLED["imgsz"]) & (t["cpu_mhz"] == POOLED["cpu_mhz"]) & (t["batch"] == 1)]
+    if len(p) != 1:
+        raise ValueError(f"table_report: expected one pooled {POOLED} row, found {len(p)}")
     src = cat.set_index("cell_id")["source"]
     origin = t["cell_ids"].map(lambda ids: "+".join(sorted({"v7" if src[i] == SOURCE else "R6" for i in ids.split(";")})))
     lines = [f"{len(t)} configurations, {t['base_model'].nunique()} base models, {int(t['n_cells'].sum())} cells"]
@@ -299,7 +312,6 @@ def table_report(t: pd.DataFrame, cat: pd.DataFrame, der: pd.DataFrame) -> list[
     keys = pd.Series([tables.config_key(r) for _, r in d.iterrows()], index=d.index)
     dropped = sorted(set(keys) - set(t["config_key"]))
     lines.append(f"r7q configurations dropped for lack of a primary cell: {len(dropped)}" + "".join(f"\n  {k}" for k in dropped))
-    p = t[t["config_key"].str.contains("yolo11n_fp16|fp16|640|1|4|2400", regex=False)]
     f = der[der["mode"] == tables.MODE].set_index("cell_id")
     for r in p.itertuples():
         by = {"v4": [i for i in r.cell_ids.split(";") if src[i] == "v4"], "v7": [i for i in r.cell_ids.split(";") if src[i] == SOURCE]}
@@ -352,9 +364,8 @@ def cmd_ingest(a) -> int:
 
 
 def cmd_table(a) -> int:
-    t, _ = build_table()
-    cat = data.catalogue()
-    der = derive.derive_all(cat, cache=True)
+    cat, der = _inputs()
+    t, _ = build_table((cat, der))
     OUT.mkdir(parents=True, exist_ok=True)
     t.to_csv(TABLE, index=False)
     print(f"-> {TABLE}")

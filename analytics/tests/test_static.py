@@ -261,3 +261,30 @@ def test_real_r6_static_features_are_unchanged_by_r7(real_data):
         assert k not in st.index
     base = pd.read_csv(static.FLOPS_CSV).set_index(["base_model", "imgsz"])["macs_total"]
     assert all(st.loc[k, "macs_total"] == base[k] for k in st.index)
+
+
+def test_add_params_total_replaces_params_and_weight_bytes_and_raises_when_missing(tmp_path):
+    st = pd.DataFrame({"params": [10.0, 20.0], "weight_bytes": [40.0, 80.0]},
+                      index=pd.MultiIndex.from_tuples([("a", 224), ("b", 288)], names=["base_model", "imgsz"]))
+    p = tmp_path / "p.csv"
+    p.write_text("base_model,imgsz,params_total\na,224,15\nb,288,30\n")
+    out = static.add_params_total(st, p)
+    assert out["params"].tolist() == [15, 30] and out["weight_bytes"].tolist() == [60, 120]
+    assert out["params_layer"].tolist() == [10, 20] and out["params_total"].tolist() == [15, 30]
+    assert st["params"].tolist() == [10, 20]                               # the input is not modified
+    p.write_text("base_model,imgsz,params_total\na,224,15\n")
+    with pytest.raises(ValueError, match="no whole-model parameter count"):
+        static.add_params_total(st, p)
+
+
+def test_real_r6_static_features_have_layer_params(real_data):
+    import r6
+    st = r6.static_features(data.catalogue())
+    assert "params_total" not in st.columns and "params_layer" not in st.columns      # default basis: R6 unchanged
+
+
+def test_real_params_file_covers_every_r7_config_and_vit_counts():
+    pt = pd.read_csv(static.PARAMS_R7_CSV).set_index(["base_model", "imgsz"])["params_total"]
+    t = pd.read_csv(Path(static.__file__).parent / "reports" / "r7" / "mode_a_configs_r7.csv")
+    assert set(zip(t["base_model"], t["imgsz"])) <= set(pt.index)
+    assert pt[("vitb16", 224)] == 86_567_656 and pt[("vitb16", 384)] > pt[("vitb16", 288)] > pt[("vitb16", 224)]

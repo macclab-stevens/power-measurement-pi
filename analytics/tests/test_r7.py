@@ -13,6 +13,7 @@ import derive
 import qc
 import r7
 import settings
+import static
 from conftest import make_cell
 
 PLAN_REL = "docs/superpowers/plans/2026-12-03-r7-ingest.md"
@@ -410,26 +411,37 @@ def test_real_table_composition_is_p3(r7_table):
     assert set(t.loc[t["precision"] == "int8", "quant"]) == {"int8-static", "int8-dynamic"}
 
 
-def test_real_table_reproduces_r6_rows_except_weight_bytes(r7_table):
+def test_real_table_reproduces_r6_rows_except_params_and_weight_bytes(r7_table):
+    """Ruling 55: params / weight_bytes (and their logs) are whole-model in the R7 table; every measured column is R6's."""
     t, _ = r7_table
     import r6
     old = pd.read_csv(r6.TABLE).set_index("config_key")
     new = t.set_index("config_key")
     assert set(old.index) <= set(new.index)
-    cols = ["energy_mJ", "latency_ms", "mean_P_W", "n_cells", "macs", "params"]
+    cols = ["energy_mJ", "latency_ms", "mean_P_W", "n_cells", "macs"]
     pool = [k for k in old.index if new.loc[k, "n_cells"] != old.loc[k, "n_cells"]]
     assert len(pool) == 1 and "yolo11n_fp16|fp16|640|1|4|2400" in pool[0] and new.loc[pool[0], "n_cells"] == 4
     same = [k for k in old.index if k not in pool]
     for c in cols:
         np.testing.assert_allclose(new.loc[same, c].astype(float), old.loc[same, c].astype(float), rtol=1e-9)
-    np.testing.assert_allclose(new.loc[pool, ["macs", "params"]].astype(float), old.loc[pool, ["macs", "params"]].astype(float),
-                               rtol=1e-9)
-    changed = [k for k in old.index if not np.isclose(new.loc[k, "weight_bytes"], old.loc[k, "weight_bytes"], rtol=1e-12)]
-    assert len(changed) == 5 and set(old.loc[changed, "precision"]) == {"int8", "fp16"}
-    assert sorted(old.loc[changed, "precision"]) == ["fp16", "int8", "int8", "int8", "int8"]
-    unchanged = [k for k in old.index if k not in changed]
-    np.testing.assert_allclose(new.loc[unchanged, "log_weight_bytes"].astype(float),
-                               old.loc[unchanged, "log_weight_bytes"].astype(float), rtol=1e-12)
+    np.testing.assert_allclose(new.loc[pool, "macs"].astype(float), old.loc[pool, "macs"].astype(float), rtol=1e-9)
+    # the layer table's parameter count is kept as params_layer and is R6's `params`
+    np.testing.assert_allclose(new.loc[old.index, "params_layer"].astype(float), old["params"].astype(float), rtol=1e-9)
+    fp32 = [k for k in old.index if old.loc[k, "precision"] == "fp32"]
+    np.testing.assert_allclose(new.loc[fp32, "weight_bytes"].astype(float), 4 * new.loc[fp32, "params"].astype(float), rtol=1e-12)
+    low = [k for k in old.index if old.loc[k, "precision"] != "fp32"]
+    assert len(low) == 5 and (new.loc[low, "weight_bytes"] < 4 * new.loc[low, "params"]).all()
+
+
+def test_real_vit_params_are_whole_model_and_weight_bytes_follow(r7_table):
+    t, _ = r7_table
+    pt = pd.read_csv(static.PARAMS_R7_CSV).set_index(["base_model", "imgsz"])["params_total"]
+    assert pt[("vitb16", 224)] == 86_567_656            # torchvision vit_b_16 (tools/.venv)
+    r = t[(t["base_model"] == "vitb16") & (t["imgsz"] == 224) & (t["precision"] == "fp32")].iloc[0]
+    assert r["params"] == pt[("vitb16", 224)] and r["weight_bytes"] == 4 * pt[("vitb16", 224)]
+    assert r["params_layer"] < 0.7 * r["params"]
+    assert np.log(r["params"]) == pytest.approx(r["log_params"])
+    assert all(t.loc[i, "params"] == pt[(t.loc[i, "base_model"], int(t.loc[i, "imgsz"]))] for i in t.index)
 
 
 def test_real_quant_mac_share_ranges(r7_table):
@@ -439,3 +451,10 @@ def test_real_quant_mac_share_ranges(r7_table):
     st = t[(t["quant"] == "int8-static") & (t["base_model"] == "resnet18")]
     assert len(st) and (st["quant_mac_share"] > 0.95).all()
     assert (t.loc[t["precision"] != "int8", "quant_mac_share"] == 0).all()
+
+
+def test_table_report_fails_loudly_without_the_pooled_row():
+    t = pd.DataFrame({"base_model": ["resnet18"], "precision": ["fp32"], "imgsz": [224], "cpu_mhz": [2400], "batch": [1],
+                      "cell_ids": ["r7q_a_r00"], "config_key": ["k"], "n_cells": [1]})
+    with pytest.raises(ValueError, match="pooled"):
+        r7.table_report(t, _dcat([{"cell_id": "r7q_a_r00", "source": "v7"}]), pd.DataFrame({"cell_id": ["r7q_a_r00"], "mode": ["forward"]}))
