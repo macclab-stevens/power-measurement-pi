@@ -609,7 +609,7 @@ def test_generate_phase_quote_rules(tmp_path, monkeypatch):
     exp = (128 * 2.0 * pre["prefill_P_W"] + 32 * 40.0 * dec["decode_P_W"]) / 1000.0           # _generate: time per token x predicted power
     assert r["phases"][1]["E_J"] == pytest.approx(exp, rel=1e-9)
     r = _quote(prof, m, _lm_timing_dir(tmp_path, mhz=1500, name="other"))                     # record at another clock
-    assert not r["complete"] and tiers.LLM_BLIND_REFUSE in r["flags"][0]
+    assert not r["complete"] and any(tiers.LLM_BLIND_REFUSE in f for f in r["flags"])
     (tmp_path / "bad").mkdir()
     r = _quote(prof, _lm_json(tmp_path / "bad", monkeypatch, ok=False), d)                    # P4-c not met
     assert not r["complete"] and "calibrated LLM check not met (Phase 4)" in " ".join(r["flags"])
@@ -664,3 +664,18 @@ def test_real_lm_quote_is_near_the_measured_energy(real_v7, tmp_path):
     ref = (128 * row["prefill_mJ_per_token"] + 32 * row["decode_mJ_per_token"]) / 1000.0
     print(f"real LM sanity: quoted {r['phases'][1]['E_J']:.3f} J vs table {ref:.3f} J")
     assert r["phases"][1]["tier"] == "calibrated" and r["phases"][1]["E_J"] == pytest.approx(ref, rel=0.10)
+
+
+def test_cli_mission_predict_ondemand_generate_is_refused_not_a_crash(bundle, tmp_path, monkeypatch, capsys):
+    """Fix 1: under --cpu-mhz ondemand a generate phase with both profile rates is refused with a reason (the LM model needs a pinned
+    clock); the idle phase is still priced and the run exits 0."""
+    _lm_json(tmp_path, monkeypatch)
+    monkeypatch.setattr(lockbox4, "idle_for", lambda *a, **k: mission.Idle(4.0, 3.9, 4.1))   # the synthetic idle table has no ondemand row
+    src = {"name": "O", "phases": [{"kind": "idle", "duration_s": 5},
+                                   {**GEN, "tokens_per_s": 25.0, "prefill_tokens_per_s": 500.0}]}
+    p = tmp_path / "o.json"
+    p.write_text(json.dumps(src))
+    assert cli.main(["mission-predict", str(p), "--cpu-mhz", "ondemand", "--lm-timing", str(_lm_timing_dir(tmp_path))]) == 0
+    out = capsys.readouterr().out
+    assert "flag: refused phase 1 (generate smollm2-135m): a generate phase needs a pinned cpu_mhz" in out
+    assert "total 20.00 J" in out and "LOWER BOUND" in out and not any(l.startswith("flag: LM") for l in out.splitlines())

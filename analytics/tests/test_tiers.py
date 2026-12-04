@@ -257,7 +257,8 @@ class _Rec:
 
     @property
     def complete(self):
-        return self.prefill_ms_per_token is not None and self.decode_ms_per_token is not None
+        import lm
+        return lm.rate_usable(self.prefill_ms_per_token) and lm.rate_usable(self.decode_ms_per_token)
 
 
 def _lmctx(rec=None, quants=frozenset({"fp32", "int8-dynamic"}), ok=True):
@@ -306,6 +307,27 @@ def test_s8_one_profile_rate_is_refused_with_and_without_a_record():
     for rec in (None, _Rec()):                     # the second is the mix: one profile rate and a complete timing record
         t = tiers.tier_of(_greq(profile_rates=1), _lmctx(rec))
         assert t.tier == "refuse" and ONE_SOURCE in t.reason and "tokens_per_s / prefill_tokens_per_s" in t.reason
+
+
+def test_lm_ondemand_clock_refuses_whatever_the_rates():
+    ctx = dataclasses.replace(_lmctx(_Rec()), lm_pinned=False)
+    for pr in (0, 1, 2):
+        t = tiers.tier_of(_greq(profile_rates=pr), ctx)
+        assert t.tier == "refuse" and "needs a pinned cpu_mhz" in t.reason
+    assert tiers.tier_of(_greq(quant="bf16"), ctx).reason.startswith("LM precision")        # the precision gate still comes first
+
+
+def test_one_definition_of_a_usable_rate():
+    import lm
+    zero = lm.LMTiming("smollm2-135m", 128, "fp32", 2400, 0.0, 40.0, (), "x")
+    assert not zero.complete and lm.LMTiming("smollm2-135m", 128, "fp32", 2400, 2.0, 40.0, (), "x").complete
+    assert not lm.rate_usable(None) and not lm.rate_usable(0.0) and lm.rate_usable(0.1)
+    ctx = _lmctx(zero)
+    t = tiers.tier_of(_greq(), ctx)
+    assert t.tier == "refuse" and "lacks prefill" in t.reason
+    gen = {"kind": "generate", "model": "smollm2-135m", "prompt_tokens": 128, "new_tokens": 32}
+    with pytest.raises(ValueError, match="prefill"):
+        tiers.with_lm_rates([gen], ctx, {})
 
 
 def test_lm_object_records_count_as_complete():
@@ -376,7 +398,8 @@ def test_quote_context_reads_the_lm_model_and_the_clock_matching_records():
     assert (c.macs_lo, c.macs_hi) == (0.0, float("inf")) and not c.lm_has_data and c.train_precisions == frozenset({"fp16"})
     assert c.lm_quants == frozenset() and c.lm_calibrated_ok and c.lm_timings == {}
     assert tiers.quote_context(bundle, lm_model=object(), cpu_mhz=2400).lm_calibrated_ok is True      # no r7_meta_: defaults
-    assert tiers.quote_context(bundle, lm_timings={("m", 128, "fp32", 2400): r1}, cpu_mhz="ondemand").lm_timings == {}
+    od = tiers.quote_context(bundle, lm_timings={("m", 128, "fp32", 2400): r1}, cpu_mhz="ondemand")
+    assert od.lm_timings == {} and not od.lm_pinned and c.lm_pinned
 
 
 def test_feature_key_and_the_row_key_alias():

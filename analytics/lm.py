@@ -448,6 +448,12 @@ def load_r7_lm(path=None) -> "LMModel | None":
 
 # ------------------------------------------------------------------ LM timing records (src/timing.py --task lm)
 
+def rate_usable(ms_per_token) -> bool:
+    """The one definition of "has a rate": a per-token latency that is not None and > 0 (a 0.0 ms record has no usable rate).
+    `LMTiming.complete` and `tiers.with_lm_rates` share it."""
+    return ms_per_token is not None and ms_per_token > 0
+
+
 @dataclasses.dataclass(frozen=True)
 class LMTiming:
     """Measured per-token latency of one LM configuration at one clock, from `r7-timing-1` files: prefill (mean / seq) and
@@ -464,7 +470,7 @@ class LMTiming:
     @property
     def complete(self) -> bool:
         """Both phases timed: the only case in which a calibrated `generate` phase may use the record."""
-        return self.prefill_ms_per_token is not None and self.decode_ms_per_token is not None
+        return rate_usable(self.prefill_ms_per_token) and rate_usable(self.decode_ms_per_token)
 
 
 def _utc(text: str) -> dt.datetime:

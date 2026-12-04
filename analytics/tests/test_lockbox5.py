@@ -240,6 +240,30 @@ def test_load_bundle_reproduces_the_frozen_mission_predictions(frozen):
     assert b["ctx"].seen["energy_mJ"]["qcf_physics"] == 0.30 and isinstance(b["ctx"].seen["energy_mJ"]["model"], mm.ExtrapolationGuard)
 
 
+def test_predict_mission_generate_phases_on_the_r6_path(frozen, tmp_path, monkeypatch):
+    """Fix 1: lockbox5.predict_mission(lm=, tier_ctx=) (a copy of lockbox4's hunk): a calibrated generate phase is priced, a blind
+    one is refused."""
+    import lm
+    import tiers
+    from test_lockbox4 import GEN, _gen_profile, _lm_json, _lm_timing_dir
+    m = _lm_json(tmp_path, monkeypatch)
+    b = lockbox5.load_bundle()
+    prof = _gen_profile()
+
+    def run(tim):
+        tc = tiers.quote_context(b, lm_model=m, lm_timings=lm.load_lm_timing(tim) if tim else {}, cpu_mhz=2400)
+        return lockbox5.predict_mission(prof, b["ctx"], b["load_model"], b["swap_model"], b["idle_model"], b["idle"], b["offsets"],
+                                        b["share"], lm=m, tier_ctx=tc)
+    blind = run(None)
+    assert not blind["complete"] and any("refused phase 1" in f and tiers.LLM_BLIND_REFUSE in f for f in blind["flags"])
+    cal = run(_lm_timing_dir(tmp_path))
+    ph = cal["phases"][1]
+    assert cal["complete"] and ph["tier"] == "calibrated" and ph["E_J"] > 0
+    assert any(f.startswith("LM timing scale uncalibrated") for f in cal["flags"])
+    pre, dec = m.predict(GEN["model"], "fp32", 128, 2400), m.predict(GEN["model"], "fp32", 128 + 16, 2400)
+    assert ph["E_J"] == pytest.approx((128 * 2.0 * pre["prefill_P_W"] + 32 * 40.0 * dec["decode_P_W"]) / 1000.0)
+
+
 def test_load_bundle_refuses_a_changed_pickle_and_a_missing_manifest(frozen, tmp_path):
     man = json.loads(lockbox5.MANIFEST.read_text())
     open(man["swap_model"]["path"], "ab").write(b"x")

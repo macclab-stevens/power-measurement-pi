@@ -73,6 +73,7 @@ class Context:
     lm_has_data: bool = False
     lm_timings: dict = dataclasses.field(default_factory=dict)  # (model, seq, quant) -> valid LM timing record (at the mission clock)
     lm_quants: frozenset = frozenset()      # the LM model's training precisions (lm_model.json gated_quants); empty = not checked
+    lm_pinned: bool = True                  # the mission clock is pinned (False for ondemand: the LM model has no clock transfer)
     lm_calibrated_ok: bool = True           # P4-c met (lm_model.json calibrated_ok): calibrated generate phases may be quoted
 
 
@@ -150,8 +151,9 @@ def with_lm_rates(phases, ctx: Context, refuse) -> tuple:
                 raise ValueError(f"{name}: the profile gives only one rate, {missing} is missing (both from one source)")
             else:
                 rec = ctx.lm_timings.get((req.model, req.seq, req.quant))
+                import lm
                 miss = [m for m, v in (("prefill", getattr(rec, "prefill_ms_per_token", None)),
-                                       ("decode", getattr(rec, "decode_ms_per_token", None))) if not v]
+                                       ("decode", getattr(rec, "decode_ms_per_token", None))) if not lm.rate_usable(v)]
                 if rec is None or miss:
                     raise ValueError(f"{name}: no usable LM timing record, missing {', '.join(miss) if rec is not None else 'prefill, decode'}")
                 p["tokens_per_s"] = 1000.0 / rec.decode_ms_per_token
@@ -178,7 +180,7 @@ def quote_context(bundle: dict, *, timings=None, lm_model=None, lm_timings=None,
     return Context(timings=dict(timings or {}), train_models=frozenset(bundle["ctx"].train_models), train_precisions=frozenset({prec}),
                    macs_lo=getattr(guard, "macs_lo", 0.0), macs_hi=getattr(guard, "macs_hi", float("inf")),
                    lm_has_data=lm_model is not None, lm_quants=frozenset(meta.get("gated_quants", ())),
-                   lm_calibrated_ok=bool(meta.get("calibrated_ok", True)),
+                   lm_calibrated_ok=bool(meta.get("calibrated_ok", True)), lm_pinned=clock is not None,
                    lm_timings={k[:3]: v for k, v in (lm_timings or {}).items() if clock is not None and k[3] == clock})
 
 
@@ -201,6 +203,8 @@ def tier_of(req: Request, ctx: Context) -> Tier:
             return Tier(REFUSE, f"refuse rule batch: batch {req.batch} (trained at 1 only)")
         if ctx.lm_quants and req.quant not in ctx.lm_quants:
             return Tier(REFUSE, f"LM precision {req.quant} is not a training precision")
+        if not ctx.lm_pinned:           # whatever the rates: mission._generate needs a pinned clock, so refuse instead of crashing
+            return Tier(REFUSE, "a generate phase needs a pinned cpu_mhz (the LM model is fitted at pinned clocks)")
         key = (req.model, int(req.seq), req.quant)
         if req.profile_rates == 1:      # S8: both rates from one source, so a mix with a timing record is refused too
             return Tier(REFUSE, "LM rates: the profile gives only one of tokens_per_s / prefill_tokens_per_s; a calibrated generate "
@@ -210,7 +214,8 @@ def tier_of(req: Request, ctx: Context) -> Tier:
         elif key in ctx.lm_timings:
             rec = ctx.lm_timings[key]
             if not getattr(rec, "complete", True):      # an object() record counts as complete
-                miss = "prefill" if getattr(rec, "prefill_ms_per_token", None) is None else "decode"
+                import lm
+                miss = "prefill" if not lm.rate_usable(getattr(rec, "prefill_ms_per_token", None)) else "decode"
                 return Tier(REFUSE, f"LM timing record for {req.model} seq {req.seq} {req.quant} at the mission clock lacks "
                                     f"{miss} (both modes needed)")
             reason = "valid LM timing record"
