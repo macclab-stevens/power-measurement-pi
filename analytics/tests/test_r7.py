@@ -458,3 +458,293 @@ def test_table_report_fails_loudly_without_the_pooled_row():
                       "cell_ids": ["r7q_a_r00"], "config_key": ["k"], "n_cells": [1]})
     with pytest.raises(ValueError, match="pooled"):
         r7.table_report(t, _dcat([{"cell_id": "r7q_a_r00", "source": "v7"}]), pd.DataFrame({"cell_id": ["r7q_a_r00"], "mode": ["forward"]}))
+
+
+# ------------------------------------------------------------------ Task 3: grids, the mode-a CLI, scoring, phase3
+
+import copy
+import json
+
+import mode_a
+import mode_a_models as mm
+import runlog
+
+
+def test_grids_r7_changes_only_the_m4_power_grid_and_the_copy_is_deep():
+    g = r7.GRIDS_R7["M4Physics"]["mean_P_W"]
+    assert len(g) == 10 and {(p["alpha"], p["mem_terms"]) for p in g} == {(a, m) for a in (0.01, 0.1, 1, 10, 100) for m in (False, True)}
+    assert [p["mem_terms"] for p in g] == [False] * 5 + [True] * 5
+    assert len(mm.GRIDS["M4Physics"]["mean_P_W"]) == 5 and all("mem_terms" not in p for p in mm.GRIDS["M4Physics"]["mean_P_W"])
+    for name in mm.GRIDS:
+        if name == "M4Physics":
+            assert {k: v for k, v in r7.GRIDS_R7[name].items() if k != "mean_P_W"} == {k: v for k, v in mm.GRIDS[name].items() if k != "mean_P_W"}
+        else:
+            assert r7.GRIDS_R7[name] == mm.GRIDS[name]
+    assert r7.GRIDS["r7"] is r7.GRIDS_R7 and r7.GRIDS["r6"] is mm.GRIDS
+    assert r7.GRIDS_R7["M4Physics"] is not mm.GRIDS["M4Physics"]
+
+
+def test_runs_table_is_the_protocol_p3_table():
+    assert r7.RUNS == {1: ("S-LOMO", "energy_mJ", "r7"), 2: ("S-LOMO", "mean_P_W", "r7"), 3: ("S-LVO", "energy_mJ", "r7"),
+                       4: ("S-LVO", "mean_P_W", "r7"), 5: ("S-LOMO", "latency_ms", "r7"), 6: ("S-LVO", "latency_ms", "r7"),
+                       7: ("S-LOMO", "energy_mJ", "r6"), 8: ("S-LOMO", "mean_P_W", "r6")}
+    assert r7.RUN_ORDER == (2, 1, 4, 3, 5, 6, 8, 7)
+
+
+def _synth(models=("m0", "m1", "m2", "m3")):
+    from test_mode_a import make_dataset
+    t, desc = make_dataset(list(models), clocks=(1500, 2400), threads=(4,))
+    return t, desc
+
+
+@pytest.fixture
+def run_env(tmp_path, monkeypatch):
+    """A tmp derived dir, runlog and report folder, and a small synthetic table behind r7.load_table."""
+    monkeypatch.setenv("ANALYTICS_DATA", str(tmp_path))
+    log = tmp_path / "runs.jsonl"
+    monkeypatch.setattr(runlog, "DEFAULT_LOG", log)
+    monkeypatch.setattr(r7, "OUT", tmp_path / "r7out")
+    t, desc = _synth()
+    sha = hashlib.sha256(t.to_csv(index=False).encode()).hexdigest()
+    monkeypatch.setattr(r7, "load_table", lambda: (t, desc, sha))
+    return tmp_path, log, t, desc, sha
+
+
+def test_mode_a_cli_writes_parquet_and_a_full_runlog_line(run_env, monkeypatch):
+    tmp, log, t, desc, sha = run_env
+    fixed = pd.DataFrame({c: [1.0] for c in mode_a.OUT_COLS})
+    fixed["candidate"] = "AUTO_R6"
+    fixed["extrapolated"] = True
+    calls = {}
+
+    def fake(t_, folds, target, seed, desc_, n_jobs=1, grids=None):
+        calls.update(target=target, seed=seed, n_jobs=n_jobs, grids=grids, n_folds=len(folds))
+        return fixed
+    monkeypatch.setattr(mode_a, "run_split", fake)
+    assert r7.main(["mode-a", "--split", "S-LOMO", "--target", "mean_P_W", "--grids", "r7", "--n-jobs", "3"]) == 0
+    assert calls["grids"] is r7.GRIDS_R7 and calls["n_jobs"] == 3 and calls["seed"] == settings.seed()
+    rec = json.loads(log.read_text().splitlines()[-1])
+    for k in ("run_id", "command", "label", "split", "target", "grids", "seed", "table_sha256", "n_folds", "wall_s",
+              "protocol_commit", "code_sha256", "commit"):
+        assert k in rec, k
+    assert (rec["command"], rec["label"], rec["split"], rec["target"], rec["grids"]) == ("mode-a-r7", "monsoon", "S-LOMO", "mean_P_W", "r7")
+    assert rec["table_sha256"] == sha and rec["protocol_commit"] == r7.PROTOCOL_COMMIT and rec["n_folds"] == calls["n_folds"] == 4
+    pq = settings.derived_dir() / "mode_a_r7" / f"{rec['run_id']}.parquet"
+    assert pq.is_file() and len(pd.read_parquet(pq)) == 1
+
+
+def test_mode_a_cli_rejects_an_unknown_split_or_grid(run_env):
+    for bad in (["--split", "RANDOM"], ["--grids", "r8"], ["--target", "power"]):
+        args = ["mode-a", "--split", "S-LOMO", "--target", "mean_P_W", "--grids", "r7"]
+        i = args.index(bad[0])
+        args[i + 1] = bad[1]
+        with pytest.raises(SystemExit):
+            r7.main(args)
+
+
+def test_mode_a_end_to_end_on_a_small_synthetic_table(run_env, monkeypatch, capsys):
+    """The whole driver (real mode_a.run_split, n_jobs=1) on 4 synthetic models, then mem_terms_picks on its parquet."""
+    tmp, log, t, desc, sha = run_env
+    small = copy.deepcopy(r7.GRIDS_R7)
+    small["M1Ridge"] = [{"alpha": 1.0}]
+    small["M2Trees"] = [{"max_depth": 2, "learning_rate": 0.1, "max_iter": 20, "min_samples_leaf": 3}]
+    monkeypatch.setitem(r7.GRIDS, "r7", small)
+    assert r7.main(["mode-a", "--split", "S-LOMO", "--target", "mean_P_W", "--grids", "r7", "--n-jobs", "1"]) == 0
+    assert "AUTO_R6 MdAPE" in capsys.readouterr().out
+    rec = r7.latest_run("S-LOMO", "mean_P_W", "r7", sha)
+    assert rec is not None and rec["wall_s"] >= 0
+    res = pd.read_parquet(rec["path"])
+    assert list(res.columns) == mode_a.OUT_COLS and set(res["split"]) == {"S-LOMO"} and res["fold"].nunique() == 4
+    picks = r7.mem_terms_picks({2: res})
+    assert list(picks["fold"].sort_values()) == sorted(res["fold"].unique()) and picks["mem_terms"].dtype == bool
+    assert (picks["run"] == 2).all()
+
+
+def _log_line(log, **kw):
+    rec = {"command": "mode-a-r7", "split": "S-LOMO", "target": "mean_P_W", "grids": "r7", "table_sha256": "A"}
+    rec.update(kw)
+    with open(log, "a") as fh:
+        fh.write(json.dumps(rec) + "\n")
+
+
+def test_latest_run_picks_the_latest_matching_line_with_a_parquet(run_env):
+    tmp, log, *_ = run_env
+    out = settings.derived_dir() / "mode_a_r7"
+    out.mkdir(parents=True, exist_ok=True)
+    for rid in ("old", "new"):
+        pd.DataFrame({"a": [1]}).to_parquet(out / f"{rid}.parquet")
+    _log_line(log, run_id="old")
+    _log_line(log, run_id="other_target", target="energy_mJ")
+    _log_line(log, run_id="other_grids", grids="r6")
+    _log_line(log, run_id="stale", table_sha256="B")
+    _log_line(log, run_id="new")
+    _log_line(log, run_id="gone")                                # parquet missing: ignored
+    _log_line(log, run_id="r6cmd", command="mode-a-r6")
+    r = r7.latest_run("S-LOMO", "mean_P_W", "r7", "A")
+    assert r["run_id"] == "new" and Path(r["path"]) == out / "new.parquet"
+    assert r7.latest_run("S-LOMO", "mean_P_W", "r7", "B") is None          # "stale" has no parquet either
+    assert r7.latest_run("S-LVO", "mean_P_W", "r7", "A") is None
+
+
+def test_stale_runs_are_not_used(run_env):
+    tmp, log, t, desc, sha = run_env
+    out = settings.derived_dir() / "mode_a_r7"
+    out.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame({"a": [1]}).to_parquet(out / "x.parquet")
+    _log_line(log, run_id="x", table_sha256="someone-elses-table")
+    assert r7.latest_run("S-LOMO", "mean_P_W", "r7", sha) is None
+
+
+def _res(rows, target="mean_P_W", fold="f0"):
+    """rows: (config_key, base_model, candidate, y_true, y_pred[, params])."""
+    d = pd.DataFrame([{"split": "S-LOMO", "fold": fold, "config_key": r[0], "base_model": r[1], "candidate": r[2],
+                       "target": target, "y_true": r[3], "y_pred": r[4],
+                       "params": r[5] if len(r) > 5 else "{}"} for r in rows])
+    return d
+
+
+def test_mem_terms_picks_reads_both_params_shapes():
+    p = _res([("a", "m0", "M4Physics", 1, 1, json.dumps({"alpha": 1, "mem_terms": True})),
+              ("b", "m0", "M4Physics", 1, 1, json.dumps({"alpha": 1, "mem_terms": True})),
+              ("c", "m0", "M1Ridge", 1, 1, json.dumps({"alpha": 1}))], fold="m0")
+    p = pd.concat([p, _res([("d", "m1", "M4Physics", 1, 1, json.dumps({"alpha": 1, "mem_terms": False}))], fold="m1")])
+    e = _res([("a", "m0", "M4Physics", 1, 1, json.dumps({"latency": {"beta": 1.0}, "power": {"alpha": 1, "mem_terms": True}}))],
+             target="energy_mJ", fold="m0")
+    e = pd.concat([e, _res([("d", "m1", "M4Physics", 1, 1, json.dumps({"latency": {"beta": 1.0}, "power": {"alpha": 1}}))],
+                           target="energy_mJ", fold="m1")])
+    lat = _res([("a", "m0", "M4Physics", 1, 1, json.dumps({"beta": 1.0}))], target="latency_ms", fold="m0")
+    got = r7.mem_terms_picks({2: p, 1: e, 5: lat}).set_index(["run", "fold"])["mem_terms"]
+    assert got.to_dict() == {(1, "m0"): True, (1, "m1"): False, (2, "m0"): True, (2, "m1"): False}   # latency runs have no pick
+
+
+def _table():
+    rows = [("r18", "resnet18", "fp32", "fp32", 224, "lockbox3_r18_r00"),
+            ("r18i", "resnet18", "int8", "int8-static", 224, "v3_r18i_r00;r7q_r18i_r00"),
+            ("r50i", "resnet50", "int8", "int8-static", 224, "v3_r50i_r00"),
+            ("vb16", "vitb16", "fp32", "fp32", 224, "v4_vb16_r00"),
+            ("vb16i", "vitb16", "int8", "int8-dynamic", 224, "r7q_vb16i_r00"),
+            ("vb288", "vitb16", "fp32", "fp32", 288, "r7q_vb288_r00"),
+            ("st288", "swint", "fp32", "fp32", 288, "r7q_st288_r00"),
+            ("mv", "maxvitt", "fp32", "fp32", 224, "v4_mv_r00"),
+            ("r18h", "resnet18", "fp16", "fp16", 224, "v4_r18h_r00")]
+    return pd.DataFrame(rows, columns=["config_key", "base_model", "precision", "quant", "imgsz", "cell_ids"])
+
+
+def _p3_results():
+    """Run 1 (energy, AUTO_R6 and M4Physics) and run 2 (power, M4Physics, AUTO_R6) with known APEs, in percent of y_true=100."""
+    t = _table()
+    ape = {"AUTO_R6": {"r18": 50, "r18i": 2, "r50i": 4, "vb16i": 6, "r18h": 30, "vb16": 1, "vb288": 3, "st288": 5, "mv": 7},
+           "M4Physics": {"r18": 9, "r18i": 90, "r50i": 80, "vb16i": 7, "r18h": 5, "vb16": 4, "vb288": 7.5, "st288": 2, "mv": 6}}
+    base = {k: v for k, v in t.set_index("config_key")["base_model"].items()}
+
+    def frame(cands, target, apes):
+        parts = []
+        for c in cands:
+            parts.append(_res([(k, base[k], c, 100.0, 100.0 * (1 + apes[c][k] / 100)) for k in t["config_key"]], target=target))
+        return pd.concat(parts, ignore_index=True)
+    r1 = frame(["AUTO_R6", "M4Physics"], "energy_mJ", ape)
+    r2 = frame(["AUTO_R6", "M4Physics"], "mean_P_W", ape)
+    return t, {1: r1, 2: r2}
+
+
+def test_phase3_scores_groups_and_worst_config():
+    t, res = _p3_results()
+    s = r7.phase3_scores(res, t)
+    assert list(s.columns) == r7.SCORE_COLUMNS
+    g = lambda run, cand, grp: s[(s["run"] == run) & (s["candidate"] == cand) & (s["group"] == grp)].iloc[0]   # noqa: E731
+    assert g(1, "AUTO_R6", "all")["n"] == 9
+    assert g(1, "AUTO_R6", "int8")["n"] == 3 and g(1, "AUTO_R6", "int8")["mdape_pct"] == pytest.approx(4.0)
+    assert g(1, "AUTO_R6", "int8")["worst_config"] == "vb16i" and g(1, "AUTO_R6", "int8")["maxape_pct"] == pytest.approx(6.0)
+    assert g(1, "AUTO_R6", "int8-static")["n"] == 2 and g(1, "AUTO_R6", "int8-dynamic")["n"] == 1
+    assert g(1, "AUTO_R6", "fp16")["n"] == 1 and g(1, "AUTO_R6", "fp32")["n"] == 5
+    assert g(1, "AUTO_R6", "origin v7")["n"] == 4 and g(1, "AUTO_R6", "origin R6")["n"] == 5        # r18i has a v3 and an r7q cell: v7
+    assert g(1, "AUTO_R6", "ViT set")["n"] == 5 and g(1, "AUTO_R6", "vit-only")["n"] == 3
+    assert g(1, "AUTO_R6", "new sizes")["n"] == 2 and g(1, "AUTO_R6", "new sizes")["worst_config"] == "st288"
+    assert g(2, "M4Physics", "ViT set")["maxape_pct"] == pytest.approx(7.5)
+
+
+def test_phase3_exit_uses_the_right_candidate_and_rows():
+    t, res = _p3_results()
+    ids = {1: "id1", 2: "id2"}
+    ex = r7.phase3_exit(r7.phase3_scores(res, t), ids)
+    assert list(ex.columns) == r7.EXIT_COLUMNS and list(ex["criterion_id"]) == ["P3-a", "P3-b"]
+    a, b = (ex.iloc[0], ex.iloc[1])
+    assert a["value_pct"] == pytest.approx(4.0) and a["bound_pct"] == 10.0 and a["status"] == "met" and a["n"] == 3   # AUTO_R6, int8 rows only
+    assert b["value_pct"] == pytest.approx(7.5) and b["bound_pct"] == 8.0 and b["status"] == "met" and b["n"] == 5     # M4Physics, vit/swin/maxvit
+    assert "id1" in a["evidence"] and "id2" in b["evidence"] and a["protocol_ref"].startswith("P3-a")
+
+
+def test_phase3_exit_bound_is_inclusive_and_a_miss_is_not_met():
+    t, res = _p3_results()
+    res[2].loc[(res[2]["candidate"] == "M4Physics") & (res[2]["config_key"] == "vb288"), "y_pred"] = 108.00001
+    res[1].loc[(res[1]["candidate"] == "AUTO_R6") & (res[1]["config_key"] == "vb16i"), "y_pred"] = 400.0
+    res[1].loc[(res[1]["candidate"] == "AUTO_R6") & (res[1]["config_key"] == "r50i"), "y_pred"] = 400.0
+    ex = r7.phase3_exit(r7.phase3_scores(res, t), {1: "a", 2: "b"}).set_index("criterion_id")
+    assert ex.loc["P3-b", "status"] == "not met" and ex.loc["P3-a", "status"] == "not met"
+    sc = pd.DataFrame([dict(run=1, split="S-LOMO", target="energy_mJ", grids="r7", candidate="AUTO_R6", group="int8", n=36,
+                            mdape_pct=10.0, maxape_pct=20.0, worst_config="k"),
+                       dict(run=2, split="S-LOMO", target="mean_P_W", grids="r7", candidate="M4Physics", group="ViT set", n=28,
+                            mdape_pct=1.0, maxape_pct=8.0, worst_config="k")])
+    ex = r7.phase3_exit(sc, {1: "a", 2: "b"}).set_index("criterion_id")
+    assert ex.loc["P3-a", "status"] == "met" and ex.loc["P3-b", "status"] == "met"
+
+
+def test_phase3_exit_refuses_a_missing_run_and_marks_empty_rows_not_evaluable():
+    t, res = _p3_results()
+    sc = r7.phase3_scores({1: res[1]}, t)
+    with pytest.raises(ValueError, match="run 2"):
+        r7.phase3_exit(sc, {1: "a"})
+    sc = r7.phase3_scores(res, t)
+    ex = r7.phase3_exit(sc[sc["group"] != "int8"], {1: "a", 2: "b"}).set_index("criterion_id")
+    assert ex.loc["P3-a", "status"] == "not evaluable" and ex.loc["P3-b", "status"] == "met"
+
+
+def test_phase3_cli_refuses_until_all_eight_runs_exist_and_writes_the_outputs(run_env, monkeypatch, capsys):
+    tmp, log, t0, desc, sha = run_env
+    t, res = _p3_results()
+    monkeypatch.setattr(r7, "load_table", lambda: (t, desc, sha))
+    monkeypatch.setattr(r7, "check_pins", lambda *a, **k: None)
+    out = settings.derived_dir() / "mode_a_r7"
+    out.mkdir(parents=True, exist_ok=True)
+    pd.concat([res[1].assign(candidate=res[1]["candidate"])]).to_parquet(out / "r1.parquet")
+    _log_line(log, run_id="r1", split="S-LOMO", target="energy_mJ", grids="r7", table_sha256=sha, wall_s=1.0)
+    assert r7.main(["phase3"]) == 1
+    msg = capsys.readouterr().out
+    assert "missing" in msg and "run 2" in msg and not (r7.OUT / "phase3_exit.md").exists()
+    # all eight present (the fixture frames stand in for every run; M4Physics params carry mem_terms where the grid had them)
+    for n, (split, target, grids) in r7.RUNS.items():
+        df = res[1] if target == "energy_mJ" else res[2]
+        df = df.assign(target=target, split=split, params=json.dumps({"alpha": 1, "mem_terms": True} if target == "mean_P_W"
+                                                                     else {"beta": 1.0} if target == "latency_ms"
+                                                                     else {"power": {"alpha": 1, "mem_terms": True}}))
+        df.to_parquet(out / f"r{n}.parquet")
+        _log_line(log, run_id=f"r{n}", split=split, target=target, grids=grids, table_sha256=sha, wall_s=60.0 * n)
+    assert r7.main(["phase3"]) == 0
+    for f in ("phase3_scores.csv", "phase3_rows.csv", "phase3_exit.csv", "phase3_exit.md"):
+        assert (r7.OUT / f).is_file(), f
+    ex = pd.read_csv(r7.OUT / "phase3_exit.csv")
+    assert list(ex.columns) == r7.EXIT_COLUMNS and list(ex["criterion_id"]) == ["P3-a", "P3-b"]
+    rows = pd.read_csv(r7.OUT / "phase3_rows.csv")
+    assert {"config_key", "y_true", "y_pred", "ape", "criterion_id"} <= set(rows.columns) and len(rows) == 3 + 5
+    sc = pd.read_csv(r7.OUT / "phase3_scores.csv")
+    assert list(sc.columns) == r7.SCORE_COLUMNS and set(sc["run"]) == set(range(1, 9))
+    md = (r7.OUT / "phase3_exit.md").read_text()
+    assert md.startswith(r7.header_line() + "\n") and "pins OK" in md and sha in md
+    assert "Feature notes (rulings before any fit)" in md
+    assert "whole-model" in md and "Ruling 55" in md and "Ruling S6/9" in md
+    for h in ("P3-a", "P3-b", "S-LOMO", "S-LVO", "mem_terms", "Worst rows", "Losers"):
+        assert h in md, h
+
+
+def test_feature_notes_state_ruling_55():
+    n = r7.FEATURE_NOTES
+    assert n.startswith("Feature notes (rulings before any fit)") and "55c" in n and "whole-model" in n and "S6/9" in n
+
+
+def test_real_m4_mem_terms_predicts_a_held_out_model(r7_table):
+    """M4Physics with mem_terms on the real R7 table minus resnet50: finite, positive predictions, no _check_converted error."""
+    t, _ = r7_table
+    test = t[t["base_model"] == "resnet50"]
+    m = mm.M4Physics().fit(t[t["base_model"] != "resnet50"].reset_index(drop=True), "mean_P_W", {"alpha": 1, "mem_terms": True})
+    p = np.asarray(m.predict(test.reset_index(drop=True)), float)
+    assert len(p) == len(test) > 0 and np.isfinite(p).all() and (p > 0).all()

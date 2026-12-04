@@ -11,11 +11,19 @@ nor Mode L eligible, see data.R7_SOURCES). This module fits nothing.
   python r7.py table         check the pins, write reports/r7/mode_a_configs_r7.csv (the R7 Mode A table, protocol P3 "Rows":
                              R6's cell rule over r6.TRAIN_SOURCES plus the v7 record r7q cells, int8 share on whole-model
                              MACs) and print its composition. Fits nothing.
+  python r7.py mode-a --split S --target T --grids {r7,r6} [--n-jobs N]
+                             one Phase 3 Mode A run (protocol P3 "Runs") on the committed R7 table: parquet under
+                             derived/mode_a_r7/, a runs.jsonl line (command "mode-a-r7"). Hours long: run it in the background.
+  python r7.py phase3        refuse unless all eight runs exist for the current table sha, then score P3-a and P3-b and write
+                             reports/r7/{phase3_scores,phase3_rows,phase3_exit}.csv and phase3_exit.md
 """
 import argparse
+import copy
 import hashlib
 import json
 import sys
+import time
+import uuid
 from pathlib import Path
 
 import numpy as np
@@ -23,9 +31,12 @@ import pandas as pd
 
 import data
 import derive
+import evaluate
 import lm
+import mode_a_models
 import qc
 import r6
+import runlog
 import settings
 import static
 import tables
@@ -57,6 +68,27 @@ TRAIN_SOURCES = r6.TRAIN_SOURCES + (SOURCE,)             # the lockbox 2-4 cells
 HOLDOUTS = r6.HOLDOUTS                                   # lockbox, lockbox5, mission2
 MODELS = r6.MODELS                                       # covers resnet50, mbv2, mbv3l, googlenet, shufv2 (VISION_MODELS lacks them)
 STATIC_DIRS = r6.STATIC_DIRS + ("v7_static",)            # + the ViT-B/16 288 and 384 and Swin-T 288 layer tables
+# Phase 3 (protocol P3): the M4Physics power grid gains mem_terms, every other grid is R6's. The deep copy matters: the
+# M4Physics entry is a nested dict that mode_a_models.GRIDS shares, and the r6 comparison runs use that object unchanged.
+GRIDS_R7 = copy.deepcopy(mode_a_models.GRIDS)
+GRIDS_R7["M4Physics"]["mean_P_W"] = [{"alpha": a, "mem_terms": m} for m in (False, True) for a in (0.01, 0.1, 1, 10, 100)]
+GRIDS = {"r7": GRIDS_R7, "r6": mode_a_models.GRIDS}
+RUNS = {1: ("S-LOMO", "energy_mJ", "r7"), 2: ("S-LOMO", "mean_P_W", "r7"), 3: ("S-LVO", "energy_mJ", "r7"),
+        4: ("S-LVO", "mean_P_W", "r7"), 5: ("S-LOMO", "latency_ms", "r7"), 6: ("S-LVO", "latency_ms", "r7"),
+        7: ("S-LOMO", "energy_mJ", "r6"), 8: ("S-LOMO", "mean_P_W", "r6")}
+RUN_ORDER = (2, 1, 4, 3, 5, 6, 8, 7)                     # the order the chain runs them in
+RUN_COMMAND = "mode-a-r7"
+RUN_DIR = "mode_a_r7"
+VIT_FAMILIES = ("vit", "swin", "maxvit")                 # P3-b's rows
+NEW_SIZES = {("vitb16", 288), ("vitb16", 384), ("swint", 288)}
+P3A = {"run": 1, "candidate": "AUTO_R6", "group": "int8", "bound": 10.0, "n_expected": 36}
+P3B = {"run": 2, "candidate": "M4Physics", "group": "ViT set", "bound": 8.0, "n_expected": 28}
+SCORE_COLUMNS = ["run", "split", "target", "grids", "candidate", "group", "n", "mdape_pct", "maxape_pct", "worst_config"]
+FEATURE_NOTES = (
+    "Feature notes (rulings before any fit)\n\n"
+    "- `params` (and `log_params`, `weight_bytes`) are whole-model counts: the parameters the inference forward reads "
+    "(Ruling 55, with 55b and 55c; `static_params_r7.csv`, `params_basis=\"total\"`). The layer table's count is kept as `params_layer`.\n"
+    "- The int8 share `quant_mac_share` is the quantized layers' fraction of whole-model MACs (Ruling S6/9, `share_basis=\"total\"`).\n")
 UNIT_COLUMNS = ["stem", "quant", "seq", "cpu_mhz"]       # the unit tuple split out, empty for non-LM cells in the ledger
 
 
@@ -373,13 +405,263 @@ def cmd_table(a) -> int:
     return 0
 
 
+# ------------------------------------------------------------------ Phase 3: the Mode A runs and the exit report
+
+def load_table() -> tuple[pd.DataFrame, pd.DataFrame, str]:
+    """(committed R7 Mode A table, model descriptor, sha256 of its CSV text as r6.load_table computes it). The sha is what a
+    run's runlog line carries and what `latest_run` matches, so a rebuilt table never reuses an old run."""
+    t = pd.read_csv(TABLE)
+    sha = hashlib.sha256(t.to_csv(index=False).encode()).hexdigest()
+    return t, static.model_descriptor(static_features(data.catalogue())), sha
+
+
+def latest_run(split: str, target: str, grids: str, table_sha: str) -> dict | None:
+    """The latest runlog line of command mode-a-r7 for (split, target, grids) on table `table_sha` whose parquet exists, with
+    its `path` added; None when there is none. The log is read at call time (tests monkeypatch runlog.DEFAULT_LOG)."""
+    log = Path(runlog.DEFAULT_LOG)
+    if not log.is_file():
+        return None
+    best = None
+    for line in log.read_text().splitlines():
+        if not line.strip():
+            continue
+        r = json.loads(line)
+        if (r.get("command"), r.get("split"), r.get("target"), r.get("grids"), r.get("table_sha256")) \
+                != (RUN_COMMAND, split, target, grids, table_sha):
+            continue
+        p = settings.derived_dir() / RUN_DIR / f"{r['run_id']}.parquet"
+        if p.is_file():
+            best = {**r, "path": str(p)}
+    return best
+
+
+def cmd_mode_a(a) -> int:
+    import mode_a
+    import splits
+    t, desc, sha = load_table()
+    seed = settings.seed()
+    sp = splits.make_splits(t, seed)[a.split]
+    out = settings.derived_dir() / RUN_DIR
+    out.mkdir(parents=True, exist_ok=True)
+    t0 = time.perf_counter()
+    res = mode_a.run_split(t, sp, a.target, seed, desc, a.n_jobs, grids=GRIDS[a.grids])
+    wall = time.perf_counter() - t0
+    run_id = uuid.uuid4().hex
+    res.to_parquet(out / f"{run_id}.parquet", index=False)
+    runlog.append({"run_id": run_id, "command": RUN_COMMAND, "label": "monsoon", "split": a.split, "target": a.target,
+                   "grids": a.grids, "seed": seed, "table_sha256": sha, "n_folds": len(sp), "wall_s": round(wall, 1),
+                   "protocol_commit": PROTOCOL_COMMIT})
+    g = res[res["candidate"] == "AUTO_R6"]
+    print(f"monsoon {a.split} {a.target} grids {a.grids}: {len(sp)} folds, AUTO_R6 MdAPE "
+          f"{evaluate.metrics(g['y_true'], g['y_pred'])['mdape']:.4f}, "
+          f"{int(g['extrapolated'].sum())} extrapolated rows, {wall:.0f} s", flush=True)
+    return 0
+
+
+def _is_v7_row(cell_ids: str) -> bool:
+    """A table row's origin is v7 when any of its cells is a v7 cell (a v7 group prefix r7q / r7lm... / r7p)."""
+    return any(c.split("_", 1)[0].startswith("r7") for c in str(cell_ids).split(";"))
+
+
+def _group_masks(d: pd.DataFrame) -> dict:
+    """The score groups of P3 "Reported beside them", as boolean masks over `d` (results joined to the table)."""
+    fam = d["base_model"].map(mode_a_models.family_of)
+    v7 = d["cell_ids"].map(_is_v7_row)
+    size = pd.Series([(m, int(i)) in NEW_SIZES for m, i in zip(d["base_model"], d["imgsz"])], index=d.index)
+    return {"all": pd.Series(True, index=d.index), "fp32": d["precision"] == "fp32", "int8": d["precision"] == "int8",
+            "fp16": d["precision"] == "fp16", "int8-static": d["quant"] == "int8-static",
+            "int8-dynamic": d["quant"] == "int8-dynamic", "origin R6": ~v7, "origin v7": v7,
+            "ViT set": fam.isin(VIT_FAMILIES), "vit-only": fam == "vit", "new sizes": size}
+
+
+def _joined(res: pd.DataFrame, t: pd.DataFrame) -> pd.DataFrame:
+    cols = ["config_key", "precision", "quant", "imgsz", "cell_ids"]
+    d = res.merge(t[cols], on="config_key", how="left", validate="many_to_one")
+    d["ape"] = (d["y_pred"] / d["y_true"] - 1).abs()
+    return d
+
+
+def phase3_scores(results: dict, t: pd.DataFrame) -> pd.DataFrame:
+    """One row per (run, candidate, group): n, MdAPE and MaxAPE in percent, and the worst row's config_key. `results` is
+    keyed by run number (RUNS); the groups are `_group_masks`'. A group with no rows has no row."""
+    rows = []
+    for n in sorted(results):
+        split, target, grids = RUNS[n]
+        d = _joined(results[n], t)
+        masks = _group_masks(d)
+        for cand, dc in d.groupby("candidate", sort=False):
+            for name, m in masks.items():
+                g = dc[m.loc[dc.index]]
+                if not len(g):
+                    continue
+                rows.append({"run": n, "split": split, "target": target, "grids": grids, "candidate": cand, "group": name,
+                             "n": len(g), "mdape_pct": 100 * g["ape"].median(), "maxape_pct": 100 * g["ape"].max(),
+                             "worst_config": g.loc[g["ape"].idxmax(), "config_key"]})
+    return pd.DataFrame(rows, columns=SCORE_COLUMNS)
+
+
+def phase3_exit(scores: pd.DataFrame, run_ids: dict) -> pd.DataFrame:
+    """Rows P3-a (run 1, AUTO_R6, int8 rows, MdAPE <= 10 %) and P3-b (run 2, M4Physics, vit / swin / maxvit rows, MaxAPE
+    <= 8 %), computed on unrounded values; a bound is inclusive. A run absent from `scores` is a refusal (ValueError), a run
+    without rows of the group is `not evaluable`."""
+    missing = [r for r in (P3A["run"], P3B["run"]) if r not in set(scores["run"])]
+    if missing:
+        raise ValueError("phase3_exit: " + ", ".join(f"run {r} ({RUNS[r][0]} {RUNS[r][1]} {RUNS[r][2]})" for r in missing)
+                         + " missing from the scores")
+    out = []
+    for crit, ref, stat, col, what in ((P3A, "P3-a", "MdAPE", "mdape_pct", "int8 energy, S-LOMO"),
+                                       (P3B, "P3-b", "MaxAPE", "maxape_pct", "ViT power worst, S-LOMO")):
+        g = scores[(scores["run"] == crit["run"]) & (scores["candidate"] == crit["candidate"]) & (scores["group"] == crit["group"])]
+        n, val = (int(g["n"].iloc[0]), float(g[col].iloc[0])) if len(g) else (0, float("nan"))
+        status = "not evaluable" if not len(g) or not np.isfinite(val) else ("met" if val <= crit["bound"] else "not met")
+        note = f"{crit['candidate']} on the {crit['group']} rows of run {crit['run']}; n {n} (expected {crit['n_expected']})"
+        if len(g):
+            note += f"; worst row {g['worst_config'].iloc[0]}"
+        out.append(exit_row(criterion_id=ref, phase="3", criterion=what, statistic=f"{stat} {crit['candidate']}",
+                            value_pct=val, bound_pct=crit["bound"], status=status, n=n, protocol_ref=f"{ref} (protocol P3 Metrics)",
+                            evidence=f"run {crit['run']} {run_ids.get(crit['run'], '')}".strip(), note=note))
+    return pd.DataFrame(out, columns=EXIT_COLUMNS)
+
+
+def mem_terms_picks(results: dict) -> pd.DataFrame:
+    """Per run and outer fold: did M4Physics's inner CV choose mem_terms True? Read from the M4Physics rows' `params` JSON:
+    the power params for mean_P_W runs, params["power"] for energy runs; latency runs have no power part and give no row, and a
+    grid without the key (the r6 grids) reads as False."""
+    rows = []
+    for n in sorted(results):
+        _, target, _ = RUNS[n]
+        if target == "latency_ms":
+            continue
+        d = results[n]
+        d = d[d["candidate"] == "M4Physics"]
+        for fold, g in d.groupby("fold", sort=True):
+            p = json.loads(g["params"].iloc[0])
+            pw = p.get("power", {}) if target == "energy_mJ" else p
+            rows.append({"run": n, "fold": fold, "mem_terms": bool(pw.get("mem_terms", False))})
+    return pd.DataFrame(rows, columns=["run", "fold", "mem_terms"]).astype({"mem_terms": bool})
+
+
+def _md_table(df: pd.DataFrame, floatfmt: str = "{:.2f}") -> str:
+    cols = list(df.columns)
+    fmt = lambda v: floatfmt.format(v) if isinstance(v, (float, np.floating)) else str(v)   # noqa: E731
+    lines = ["| " + " | ".join(map(str, cols)) + " |", "|" + "|".join("---" for _ in cols) + "|"]
+    lines += ["| " + " | ".join(fmt(v) for v in r) + " |" for r in df.itertuples(index=False)]
+    return "\n".join(lines)
+
+
+def _score_grid(scores: pd.DataFrame, run: int, cands, groups) -> pd.DataFrame:
+    """Rows = candidate x group, columns n, MdAPE %, MaxAPE %, worst config, of one run."""
+    s = scores[(scores["run"] == run) & scores["candidate"].isin(cands) & scores["group"].isin(groups)].copy()
+    s["_c"] = s["candidate"].map({c: i for i, c in enumerate(cands)})
+    s["_g"] = s["group"].map({g: i for i, g in enumerate(groups)})
+    return s.sort_values(["_c", "_g"])[["candidate", "group", "n", "mdape_pct", "maxape_pct", "worst_config"]]
+
+
+def phase3_rows(results: dict, t: pd.DataFrame) -> pd.DataFrame:
+    """The scored rows of P3-a and P3-b: config_key, y_true, y_pred and ape (a fraction), with the criterion id."""
+    parts = []
+    for crit, ref in ((P3A, "P3-a"), (P3B, "P3-b")):
+        d = _joined(results[crit["run"]], t)
+        d = d[(d["candidate"] == crit["candidate"]) & _group_masks(d)[crit["group"]]]
+        parts.append(d.assign(criterion_id=ref, run=crit["run"])[["criterion_id", "run", "candidate", "base_model", "config_key",
+                                                                   "y_true", "y_pred", "ape"]])
+    return pd.concat(parts, ignore_index=True)
+
+
+def phase3_md(scores, exit_df, rows, picks, run_ids, walls, sha) -> str:
+    """phase3_exit.md: header, pins and ids, feature notes, the two criteria, per-precision tables, losers, mem_terms picks,
+    r7 against r6 grids and the worst rows."""
+    L = [header_line(), "", "# Phase 3 exit report (protocol P3): int8, fp16 and ViT input sizes", "",
+         "pins OK (`check_pins()`: the four v7 files and host/r7_exclusions.json match the pinned sha256).", "",
+         f"table sha256 `{sha}` (`mode_a_configs_r7.csv`)", "",
+         _md_table(pd.DataFrame([{"run": n, "split": RUNS[n][0], "target": RUNS[n][1], "grids": RUNS[n][2],
+                                  "run_id": run_ids[n], "wall_s": walls.get(n)} for n in sorted(run_ids)]), "{:.1f}"), "",
+         "## " + FEATURE_NOTES.rstrip(), "",
+         "## The two criteria", "",
+         "Met when the unrounded value is <= the bound. A miss changes nothing in the quote path (protocol P3 On a miss).", "",
+         _md_table(exit_df[["criterion_id", "criterion", "statistic", "value_pct", "bound_pct", "status", "n", "evidence"]], "{:.4f}"), ""]
+    for _, r in exit_df.iterrows():
+        L.append(f"- {r['criterion_id']}: {r['statistic']} {r['value_pct']:.4f} % against {r['bound_pct']} %, "
+                 f"**{r['status']}**, n {r['n']}. {r['note']}")
+    L += ["", "## Per precision, per split (AUTO_R6 and M4Physics, r7 grids)", ""]
+    groups = ["all", "fp32", "fp16", "int8"]
+    for split in ("S-LOMO", "S-LVO"):
+        for target in ("energy_mJ", "mean_P_W", "latency_ms"):
+            n = next(k for k, v in RUNS.items() if v == (split, target, "r7"))
+            L += [f"### {split} {target} (run {n})", "", _md_table(_score_grid(scores, n, ["AUTO_R6", "M4Physics"], groups)), ""]
+    L += ["## Further breakdowns (int8 kind, row origin, ViT sets, new sizes)", ""]
+    more = ["int8-static", "int8-dynamic", "origin R6", "origin v7", "ViT set", "vit-only", "new sizes"]
+    for n in (1, 2):
+        L += [f"### run {n} ({RUNS[n][1]})", "", _md_table(_score_grid(scores, n, ["AUTO_R6", "M4Physics"], more)), ""]
+    L += ["## Losers: every candidate on the criterion rows", ""]
+    for crit, ref in ((P3A, "P3-a"), (P3B, "P3-b")):
+        g = scores[(scores["run"] == crit["run"]) & (scores["group"] == crit["group"])].sort_values("mdape_pct")
+        L += [f"### {ref}: run {crit['run']}, group {crit['group']}", "",
+              _md_table(g[["candidate", "n", "mdape_pct", "maxape_pct", "worst_config"]]), ""]
+    L += ["### Every candidate, all rows, runs 1-8", "",
+          _md_table(scores[scores["group"] == "all"].sort_values(["run", "mdape_pct"])[["run", "split", "target", "grids", "candidate", "n", "mdape_pct", "maxape_pct"]]), ""]
+    L += ["## mem_terms picks (M4Physics power part, outer folds that chose mem_terms True)", ""]
+    if len(picks):
+        pk = picks.groupby("run")["mem_terms"].agg(["sum", "count"]).reset_index()
+        pk.columns = ["run", "folds_true", "folds"]
+        pk["split"] = pk["run"].map(lambda n: RUNS[n][0])
+        pk["target"] = pk["run"].map(lambda n: RUNS[n][1])
+        pk["grids"] = pk["run"].map(lambda n: RUNS[n][2])
+        L += [_md_table(pk[["run", "split", "target", "grids", "folds_true", "folds"]]), ""]
+    L += ["## r7 grids against r6 grids (S-LOMO)", ""]
+    for a, b, cand in ((1, 7, "AUTO_R6"), (2, 8, "M4Physics"), (1, 7, "M4Physics"), (2, 8, "AUTO_R6")):
+        sa, sb = (scores[(scores["run"] == k) & (scores["candidate"] == cand)].set_index("group") for k in (a, b))
+        cmp = pd.DataFrame({"n": sa["n"], "mdape_r7": sa["mdape_pct"], "mdape_r6": sb["mdape_pct"],
+                            "maxape_r7": sa["maxape_pct"], "maxape_r6": sb["maxape_pct"]}).reindex(
+            ["all", "fp32", "fp16", "int8", "ViT set", "vit-only", "new sizes"]).dropna().reset_index()
+        L += [f"### {cand}, {RUNS[a][1]}: run {a} (r7) against run {b} (r6)", "", _md_table(cmp), ""]
+    L += ["## Worst rows", ""]
+    for ref in ("P3-a", "P3-b"):
+        w = rows[rows["criterion_id"] == ref].sort_values("ape", ascending=False).head(8).copy()
+        w["ape_pct"] = 100 * w["ape"]
+        L += [f"### {ref}", "", _md_table(w[["config_key", "y_true", "y_pred", "ape_pct"]], "{:.4g}"), ""]
+    return "\n".join(L) + "\n"
+
+
+def cmd_phase3(a) -> int:
+    t, _, sha = load_table()
+    recs = {n: latest_run(*RUNS[n], sha) for n in RUNS}
+    miss = [n for n, r in recs.items() if r is None]
+    if miss:
+        print(f"phase3 refuses: {len(miss)} of 8 runs missing for table sha {sha}: "
+              + ", ".join(f"run {n} ({RUNS[n][0]} {RUNS[n][1]} grids {RUNS[n][2]})" for n in miss))
+        return 1
+    check_pins()
+    results = {n: pd.read_parquet(r["path"]) for n, r in recs.items()}
+    run_ids = {n: r["run_id"] for n, r in recs.items()}
+    walls = {n: r.get("wall_s") for n, r in recs.items()}
+    scores = phase3_scores(results, t)
+    ex = phase3_exit(scores, run_ids)
+    rows = phase3_rows(results, t)
+    picks = mem_terms_picks(results)
+    OUT.mkdir(parents=True, exist_ok=True)
+    scores.to_csv(OUT / "phase3_scores.csv", index=False)
+    rows.to_csv(OUT / "phase3_rows.csv", index=False)
+    ex.to_csv(OUT / "phase3_exit.csv", index=False)
+    (OUT / "phase3_exit.md").write_text(phase3_md(scores, ex, rows, picks, run_ids, walls, sha))
+    print(ex[["criterion_id", "value_pct", "bound_pct", "status", "n"]].to_string(index=False))
+    print(f"-> {OUT}")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("ingest")
     sub.add_parser("table")
+    p = sub.add_parser("mode-a")
+    p.add_argument("--split", choices=["S-LOMO", "S-LVO"], required=True)
+    p.add_argument("--target", choices=["energy_mJ", "mean_P_W", "latency_ms"], required=True)
+    p.add_argument("--grids", choices=sorted(GRIDS), required=True)
+    p.add_argument("--n-jobs", type=int, default=4)
+    sub.add_parser("phase3")
     a = ap.parse_args(argv)
-    return {"ingest": cmd_ingest, "table": cmd_table}[a.cmd](a)
+    return {"ingest": cmd_ingest, "table": cmd_table, "mode-a": cmd_mode_a, "phase3": cmd_phase3}[a.cmd](a)
 
 
 if __name__ == "__main__":
