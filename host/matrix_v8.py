@@ -23,8 +23,8 @@ phases plus 30 s per load and a generate phase R x (P x prefill_s / seq + N x de
 Pre-registered substitutes (`--substitute ID`, only for a configuration that cannot be built or runs out of memory on the Pi; the
 plan's holdout_changes.md records it) and drops (`--drop ID`) are printed and recorded in each row (`p7_change`).
 
-Ruling 68: for every generate row, prompt_tokens + new_tokens <= the row's --seq and every generate phase's model equals the row's
---model, checked here so a bad row never reaches the rig (the Pi checks only after load, sync and baselines).
+Ruling 68a: every generate phase is checked as the runtime does (model == the row's --model, 1 <= prompt_tokens <= --seq, new_tokens >= 1,
+prompt + new <= max_position_embeddings of data/hf_configs/<stem>.json), here so a bad row never reaches the rig (the Pi checks only after load, sync and baselines).
 
 Usage (from host/): ../analytics/.venv/bin/python matrix_v8.py {l6,m3,m3-radio,lmh,lmgen} --out manifests_p7/<group>.jsonl
        [--timing-dir D] [--substitute ID]... [--drop ID]... [--write-profiles]   (m3-radio / --write-profiles need R7_RADIO_TARGET)
@@ -321,18 +321,31 @@ def generate_args8(g: tuple) -> list[str]:
             "--warmup", "2", "--no-bench", "--layer-hooks", "off", "--sysfs-period-s", m3.SYSFS_PERIOD_S, "--mission", f"{MOUNT}/{name}.json"]
 
 
+def max_positions(stem: str) -> int | None:
+    """max_position_embeddings of data/hf_configs/<stem>.json (the runtime's limit on prompt + new tokens), or None when the config has none."""
+    cfg = json.loads((m5.HERE.parent / "data" / "hf_configs" / f"{stem}.json").read_text())
+    return cfg.get("max_position_embeddings")
+
+
 def check_generate_row(row: dict, profile: dict) -> None:
-    """Ruling 68: every generate phase of `profile` (repeats included) has model == the row's --model and prompt_tokens + new_tokens <= --seq."""
+    """Ruling 68a: the checks the runtime makes of every generate phase of `profile` (repeats included): model == the row's --model
+    (mission_profile._generate_phase), 1 <= prompt_tokens <= --seq, new_tokens >= 1 and prompt_tokens + new_tokens <=
+    max_position_embeddings (TokenLMTask.generate_request). prompt + new <= --seq is NOT a runtime rule (each request has its own cache)."""
     a = row["args"]
     model, seq = a[a.index("--model") + 1], int(a[a.index("--seq") + 1])
     for it in m5.src_mission.expand(profile):
         if it["kind"] != "generate":
             continue
+        P, N, where = it["prompt_tokens"], it["new_tokens"], f"Ruling 68a: {row['cell_id']}: generate phase {it['label']}"
         if it["model"] != model:
-            raise ValueError(f"Ruling 68: {row['cell_id']}: generate phase {it['label']} model {it['model']!r} is not the row's --model {model!r}")
-        if it["prompt_tokens"] + it["new_tokens"] > seq:
-            raise ValueError(f"Ruling 68: {row['cell_id']}: generate phase {it['label']} prompt_tokens {it['prompt_tokens']} + new_tokens "
-                             f"{it['new_tokens']} = {it['prompt_tokens'] + it['new_tokens']} exceeds the row's --seq {seq}")
+            raise ValueError(f"{where} model {it['model']!r} is not the row's --model {model!r}")
+        if not 1 <= P <= seq:
+            raise ValueError(f"{where} prompt_tokens {P} is outside 1..--seq ({seq})")
+        if N < 1:
+            raise ValueError(f"{where} new_tokens {N} must be >= 1")
+        maxpos = max_positions(model.split(":", 1)[1])
+        if maxpos and P + N > maxpos:
+            raise ValueError(f"{where} prompt_tokens {P} + new_tokens {N} exceeds max_position_embeddings {maxpos}")
 
 
 def mission_row(name: str, mhz: int, radio: bool, r: int) -> dict:

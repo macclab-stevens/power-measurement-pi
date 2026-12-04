@@ -1,5 +1,5 @@
 """v8 (R7 Phase 7) holdout manifests: registry = the P7-1 tables, counts and ids, helpers equal the v4 / v7 ones where those
-cover the case, Ruling 68 (generate rows), timing-day sizing, substitutes / drops, profiles, and that importing matrix_v8
+cover the case, Ruling 68a (generate rows), timing-day sizing, substitutes / drops, profiles, and that importing matrix_v8
 leaves the v4 / v6 / v7 outputs byte-identical."""
 import json
 import math
@@ -230,31 +230,38 @@ def test_generate_args8_shape():
                  "--mission", "host/missions/G2.json"]
 
 
-def _gen_row(model="hf-config:llama-160m", seq=512, p=256, n=128):
+def _gen_row(model="hf-config:llama-160m", seq=256, p=256, n=128):
     prof = {"name": "X", "phases": [{"kind": "generate", "model": model, "prompt_tokens": p, "new_tokens": n, "requests": 1}]}
     return {"cell_id": "x", "args": ["--model", "hf-config:llama-160m", "--seq", str(seq)]}, prof
 
 
-def test_ruling_68_rejects_bad_generate_rows():
-    m8.check_generate_row(*_gen_row())                                       # 256 + 128 <= 512
-    m8.check_generate_row(*_gen_row(seq=384))                                # equality is allowed
-    with pytest.raises(ValueError, match="Ruling 68"):
-        m8.check_generate_row(*_gen_row(seq=256))                            # 384 > 256
-    with pytest.raises(ValueError, match="Ruling 68"):
-        m8.check_generate_row(*_gen_row(model="hf-config:gemma-3-1b"))       # another model than the cell's
+def test_ruling_68a_mirrors_the_runtime():
+    m8.check_generate_row(*_gen_row())                                       # P + N > --seq is fine: only P <= --seq and max positions count
+    m8.check_generate_row(*_gen_row(p=1920, n=128, seq=2048))                # 2048 == max_position_embeddings of llama-160m
+    with pytest.raises(ValueError, match="Ruling 68a.*model"):
+        m8.check_generate_row(*_gen_row(model="hf-config:gemma-3-1b"))
+    with pytest.raises(ValueError, match="Ruling 68a.*outside 1..--seq"):
+        m8.check_generate_row(*_gen_row(seq=128))                            # P 256 > --seq 128
+    row, prof = _gen_row()
+    prof["phases"][0]["prompt_tokens"] = 0
+    with pytest.raises(ValueError, match="Ruling 68a.*outside 1..--seq"):
+        m8.check_generate_row(row, prof)
+    prof["phases"][0].update(prompt_tokens=256, new_tokens=0)
+    with pytest.raises(ValueError, match="Ruling 68a.*new_tokens"):
+        m8.check_generate_row(row, prof)
+    with pytest.raises(ValueError, match="Ruling 68a.*max_position_embeddings 2048"):
+        m8.check_generate_row(*_gen_row(p=256, n=1793))
     row, prof = _gen_row()
     prof["phases"] = [{"kind": "repeat", "times": 2, "phases": prof["phases"] + [{"kind": "idle", "duration_s": 1}]}]
     m8.check_generate_row(row, prof)                                         # nested generate phases are checked too
-    row["args"][row["args"].index("--seq") + 1] = "300"
-    with pytest.raises(ValueError, match="Ruling 68"):
+    prof["phases"][0]["phases"][0]["new_tokens"] = 5000
+    with pytest.raises(ValueError, match="Ruling 68a"):
         m8.check_generate_row(row, prof)
 
 
-@pytest.mark.xfail(strict=True, reason="BLOCKED: P7-1 lists G1-G3 with prompt == cell --seq (256/256, 128/128, 256/256), so prompt + new > --seq "
-                                       "violates Ruling 68 as worded; the controller must decide which of the two changes (protocol is pre-registered)")
 def test_lmgen_group_as_pre_registered():
     rows = m8.cells("lmgen")
-    assert len(rows) == 3 and {r["family"] for r in rows} == {"lmhold"}
+    assert len(rows) == 3 and {r["family"] for r in rows} == {"lmhold"} and len({r["cell_id"] for r in rows}) == 3
 
 
 def test_lmgen_profiles_are_the_protocol_ones():
@@ -270,7 +277,7 @@ def test_lmgen_profiles_are_the_protocol_ones():
 
 
 def test_lmgen_rows_without_the_check():
-    """The row builder itself (everything but the Ruling 68 verdict): ids, family, args, no --frames-by-mode (run.py rejects it with --mission)."""
+    """The row builder itself (everything but the Ruling 68a verdict): ids, family, args, no --frames-by-mode (run.py rejects it with --mission)."""
     rows = m8.lmgen_rows(check=False)
     assert [r["cell_id"] for r in sorted(rows, key=lambda r: r["cell_id"])] == ["lmgen_G1_2400_r00", "lmgen_G2_2000_r00", "lmgen_G3_2400_r00"]
     for r in rows:
@@ -322,13 +329,16 @@ def test_substitute_and_drop_are_recorded_and_printed():
 
 
 # ---- the CLI ---------------------------------------------------------------------------------------------------------------
-def test_main_writes_manifest_and_profiles(tmp_path, capsys):
+def test_main_writes_manifest_and_profiles(tmp_path, capsys, monkeypatch):
     out = tmp_path / "m" / "l6.jsonl"
     assert m8.main(["l6", "--out", str(out)]) == 0
     assert len(out.read_text().splitlines()) == 40 and "40 cells" in capsys.readouterr().out
     assert m8.main(["m3-radio", "--out", str(tmp_path / "r.jsonl")]) == 0
-    assert m8.main(["lmgen", "--out", str(tmp_path / "g.jsonl")]) == 2          # Ruling 68 conflict: refuses, writes nothing
-    assert not (tmp_path / "g.jsonl").exists() and "Ruling 68" in capsys.readouterr().out
+    assert m8.main(["lmgen", "--out", str(tmp_path / "g.jsonl")]) == 0
+    capsys.readouterr()
+    monkeypatch.setattr(m8, "GENERATE", [("G3", 2400, "llama-160m", "fp32", 128, 128)])     # P 256 > --seq 128: refused, nothing written
+    assert m8.main(["lmgen", "--out", str(tmp_path / "bad.jsonl")]) == 2
+    assert not (tmp_path / "bad.jsonl").exists() and "Ruling 68a" in capsys.readouterr().out
 
 
 # ---- v4 / v6 / v7 are untouched --------------------------------------------------------------------------------------------
