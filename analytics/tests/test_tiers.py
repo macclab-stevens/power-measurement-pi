@@ -397,7 +397,8 @@ def test_quote_context_reads_the_lm_model_and_the_clock_matching_records():
                              "man": {"fixed": {"precision": "fp16"}}}, cpu_mhz=2400)
     assert (c.macs_lo, c.macs_hi) == (0.0, float("inf")) and not c.lm_has_data and c.train_precisions == frozenset({"fp16"})
     assert c.lm_quants == frozenset() and c.lm_calibrated_ok and c.lm_timings == {}
-    assert tiers.quote_context(bundle, lm_model=object(), cpu_mhz=2400).lm_calibrated_ok is True      # no r7_meta_: defaults
+    with pytest.raises(ValueError, match="r7_meta_"):
+        tiers.quote_context(bundle, lm_model=object(), cpu_mhz=2400)      # M8: no r7_meta_ never defaults
     od = tiers.quote_context(bundle, lm_timings={("m", 128, "fp32", 2400): r1}, cpu_mhz="ondemand")
     assert od.lm_timings == {} and not od.lm_pinned and c.lm_pinned
 
@@ -464,3 +465,57 @@ def test_import_tiers_does_not_import_lockbox4():
     import sys
     r = subprocess.run([sys.executable, "-c", "import sys, tiers; sys.exit('lockbox4' in sys.modules)"], cwd=str(__import__("settings").HERE))
     assert r.returncode == 0
+
+
+# ------------------------------------------------------------------ final fix round: M3, M8, X3
+
+def _pi_n(flagged, novelty):
+    return mission.PerImage(1.0, 0.9, 1.1, 10.0, 9.0, 11.0, flagged, novelty)
+
+
+def test_macs_range_miss_has_its_own_reason_and_novelty_keeps_its_own():
+    """M3: on the R6 path `flagged` is also set for MACs extrapolation; the reason must say which it was, the tier stays wide."""
+    ph = [{"kind": "infer", "model": "resnet34", "imgsz": 224, "n_images": 1}]
+    big = _feats(("resnet34", 224, "fp32", 9e12))
+    ctx = dataclasses.replace(CTX, novelty_threshold=2.0)
+    only_macs = tiers.quote_tiers(ph, {("resnet34", 224): _pi_n(True, 0.5)}, big, ctx, {})[0]       # flagged by the guard, not novel
+    assert only_macs.tier == tiers.WIDE and "outside the training range" in only_macs.reason and "novelty" not in only_macs.reason
+    novel = tiers.quote_tiers(ph, {("resnet34", 224): _pi_n(True, 3.0)}, big, ctx, {})[0]            # novel and out of range: novelty
+    assert novel.tier == tiers.WIDE and novel.reason == "novelty flag set"
+    inside = tiers.quote_tiers(ph, {("resnet34", 224): _pi_n(True, 3.0)}, _feats(("resnet34", 224, "fp32", 3.6e9)), ctx, {})[0]
+    assert inside.tier == tiers.WIDE and inside.reason == "novelty flag set"
+    unknown = tiers.quote_tiers(ph, {("resnet34", 224): _pi_n(True, 0.5)}, big, CTX, {})[0]          # no threshold known: the MACs reason
+    assert unknown.tier == tiers.WIDE and "outside the training range" in unknown.reason
+
+
+def test_quote_context_carries_the_bundle_novelty_threshold():
+    import types
+    b = {"ctx": types.SimpleNamespace(train_models=[], threshold=1.5, new={"energy_mJ": {"model": object()}}), "man": {}}
+    assert tiers.quote_context(b, cpu_mhz=2400).novelty_threshold == 1.5
+    b["ctx"].threshold = None
+    del b["ctx"].threshold
+    assert tiers.quote_context(b, cpu_mhz=2400).novelty_threshold is None
+
+
+def test_lm_context_is_the_one_builder_of_the_lm_fields():
+    import types
+    lmm = types.SimpleNamespace(r7_meta_={"gated_quants": ["fp32", "int8-dynamic"], "calibrated_ok": False})
+    r1, r2 = _Rec(), _Rec(3.0, 30.0)
+    f = tiers.lm_context(lmm, {("m", 128, "fp32", 2400): r1, ("m", 128, "fp32", 1500): r2}, 2400)
+    assert f == {"lm_has_data": True, "lm_quants": frozenset({"fp32", "int8-dynamic"}), "lm_calibrated_ok": False, "lm_pinned": True,
+                 "lm_timings": {("m", 128, "fp32"): r1}}
+    assert dataclasses.replace(CTX, **f).lm_timings == f["lm_timings"]
+    od = tiers.lm_context(lmm, {("m", 128, "fp32", 2400): r1}, "ondemand")
+    assert od["lm_pinned"] is False and od["lm_timings"] == {}
+    none = tiers.lm_context(None, None, 2400)
+    assert none["lm_has_data"] is False and none["lm_quants"] == frozenset() and none["lm_timings"] == {}
+
+
+@pytest.mark.parametrize("meta", [{}, {"gated_quants": ["fp32"]}, {"calibrated_ok": True}])
+def test_lm_context_raises_on_missing_meta_instead_of_defaulting(meta):
+    """M8: an LM model's meta without calibrated_ok or gated_quants (lm_quants) never defaults, least of all to calibrated_ok True."""
+    import types
+    with pytest.raises(ValueError, match="calibrated_ok|gated_quants"):
+        tiers.lm_context(types.SimpleNamespace(r7_meta_=meta), {}, 2400)
+    with pytest.raises(ValueError, match="r7_meta_"):
+        tiers.lm_context(object(), {}, 2400)

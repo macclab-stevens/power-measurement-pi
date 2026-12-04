@@ -244,9 +244,10 @@ def predict_mission(profile: dict, ctx: lockbox4.Ctx, load_model: mission.LoadMo
         return {k: mdl.predict(k[0], k[1], k[2] if len(k) > 2 else "fp32", prof["cpu_mhz"], params=params[k][0],
                                weight_bytes=params[k][1] if len(k) > 2 else None)
                 for k in sorted({mission.phase_key(p) for p in live if p["kind"] in kinds})}
+    import peripheral                      # lazy: peripheral imports lockbox4 / lockbox5 in its function bodies
     res = mission.compose(prof, pimg, models(mission.LOAD_KINDS, load_model), lockbox4.idle_for(idle, prof, offsets),
                           offsets if prof["fan_mode"] != "full" else None, swaps=models(("swap",), swap_model),
-                          idle_model=idle_model, lm=lm, refuse=refuse)
+                          idle_model=idle_model, lm=lm, refuse=refuse, wifi_idle_W=peripheral.r6_idle_full_W(idle, prof["cpu_mhz"]))
     res["flags"] += lm_flags
     if phase_tiers is not None:
         res["tiers"] = tiers.tiers_result(phase_tiers)

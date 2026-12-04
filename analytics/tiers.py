@@ -75,6 +75,7 @@ class Context:
     lm_quants: frozenset = frozenset()      # the LM model's training precisions (lm_model.json gated_quants); empty = not checked
     lm_pinned: bool = True                  # the mission clock is pinned (False for ondemand: the LM model has no clock transfer)
     lm_calibrated_ok: bool = True           # P4-c met (lm_model.json calibrated_ok): calibrated generate phases may be quoted
+    novelty_threshold: float | None = None  # the bundle's novelty threshold: tells a novelty flag from the MACs-extrapolation flag (M3)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -179,7 +180,11 @@ def quote_tiers(phases, per_image: dict, feats: pd.DataFrame, ctx: Context, refu
         if ph["kind"] == "generate":
             out[i] = tier_of(request_of(ph), ctx)
         elif ph["kind"] in mission.MODEL_KINDS and (k := mission.phase_key(ph)) in per_image:
-            out[i] = tier_of(request_of(ph, macs=macs.get(k, float("nan")), novel=bool(per_image[k].flagged)), ctx)
+            m, pi = macs.get(k, float("nan")), per_image[k]
+            # R6's `flagged` is also set for MACs extrapolation: when the MACs are out of range and the novelty score is not above
+            # the bundle's threshold, the flag is the extrapolation's, so the tier says "MACs outside the training range" (M3)
+            ext = m == m and not (ctx.macs_lo <= m <= ctx.macs_hi) and (ctx.novelty_threshold is None or pi.novelty <= ctx.novelty_threshold)
+            out[i] = tier_of(request_of(ph, macs=m, novel=bool(pi.flagged) and not ext), ctx)
     return out
 
 
@@ -212,13 +217,29 @@ def quote_context(bundle: dict, *, timings=None, lm_model=None, lm_timings=None,
     if prec is None:
         import lockbox4                              # lazy: lockbox4 imports tiers
         prec = lockbox4.FIXED["precision"]
-    meta = getattr(lm_model, "r7_meta_", None) or {}
-    clock = None if str(cpu_mhz) == "ondemand" else int(float(cpu_mhz))
     return Context(timings=dict(timings or {}), train_models=frozenset(bundle["ctx"].train_models), train_precisions=frozenset({prec}),
                    macs_lo=getattr(guard, "macs_lo", 0.0), macs_hi=getattr(guard, "macs_hi", float("inf")),
-                   lm_has_data=lm_model is not None, lm_quants=frozenset(meta.get("gated_quants", ())),
-                   lm_calibrated_ok=bool(meta.get("calibrated_ok", True)), lm_pinned=clock is not None,
-                   lm_timings={k[:3]: v for k, v in (lm_timings or {}).items() if clock is not None and k[3] == clock})
+                   novelty_threshold=getattr(bundle["ctx"], "threshold", None), **lm_context(lm_model, lm_timings, cpu_mhz))
+
+
+def lm_context(lm_model, lm_timings, cpu_mhz) -> dict:
+    """The LM-side `Context` fields (`Context(**lm_context(...))` or `dataclasses.replace`): `lm_has_data` when an LM model is given,
+    its gated precisions (`lm_quants`) and `lm_calibrated_ok` from `lm_model.r7_meta_` (Task 4's `lm_model.json`), `lm_pinned` (the
+    LM model has no clock transfer, so `ondemand` is not) and `lm_timings`, the LM timing records at the pinned `cpu_mhz` re-keyed
+    (model, seq, quant). Raises ValueError when a given model has no `r7_meta_` or it lacks `calibrated_ok` or `gated_quants`: nothing
+    defaults (M8). Without a model every field is the Context default. Used by `quote_context` and the R7 composer."""
+    clock = None if str(cpu_mhz) == "ondemand" else int(float(cpu_mhz))
+    f = {"lm_pinned": clock is not None,
+         "lm_timings": {k[:3]: v for k, v in (lm_timings or {}).items() if clock is not None and k[3] == clock}}
+    if lm_model is None:
+        return {"lm_has_data": False, "lm_quants": frozenset(), "lm_calibrated_ok": True, **f}
+    meta = getattr(lm_model, "r7_meta_", None)
+    if meta is None:
+        raise ValueError("lm_context: the LM model has no r7_meta_ (load it with lm.load_r7_lm)")
+    miss = [k for k in ("calibrated_ok", "gated_quants") if k not in meta]
+    if miss:
+        raise ValueError(f"lm_context: r7_meta_ lacks {', '.join(miss)}: nothing defaults")
+    return {"lm_has_data": True, "lm_quants": frozenset(meta["gated_quants"]), "lm_calibrated_ok": bool(meta["calibrated_ok"]), **f}
 
 
 def trained_flops_fraction(graph: pd.DataFrame, trained) -> float:

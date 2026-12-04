@@ -48,10 +48,44 @@ def _trace_power(path, ph: dict, startup_s: float) -> dict:
                 startup_s=startup_s, startup_J=float(pp[~steady].sum() * dt), phase_s=float(m.sum() * dt))
 
 
+def _get(cell, name):
+    """`name` of a catalogue row given as a mapping, a Series or a namedtuple."""
+    return cell[name] if hasattr(cell, "keys") else getattr(cell, name)
+
+
+def phase_passes(cell, phase_index: int, qc_primary: bool | None = None) -> tuple[bool, str]:
+    """(passes, reason) of phase `phase_index` of a mission cell under the P5 pass filters: the cell's alignment, QC-primary, and
+    for a camera phase `fps_ok`, for a radio phase `rate_ok`, no radio link fault, `wlan0_state` up and, for tx, the egress and bound
+    device wlan0. `reason` joins the failed filters with "; " (empty on a pass); a phase that is not a camera or radio phase does
+    not pass ("not a camera or radio phase"). `cell` needs cell_id and path (a catalogue row, a mapping or a namedtuple);
+    `qc_primary` is the cell's flag, read from the committed reports/r7/qc_v7.csv when None. IndexError for a phase index the cell
+    does not have. `cell_rows` applies it to phase 0 of the single-phase r7p cells; Phase 7 applies it to every phase of a mission."""
+    path, cid = _get(cell, "path"), _get(cell, "cell_id")
+    meta = data.read_meta(path)
+    ph = meta["mission"]["phases"][phase_index]
+    kind = ph["kind"]
+    if kind not in ("camera", "radio"):
+        return False, f"not a camera or radio phase ({kind})"
+    if qc_primary is None:
+        import r7                                      # lazy: r7 imports this module
+        qc_primary = cid in r7.qc_primary_v7()
+    al = bool((data.read_json_opt(path, "alignment.json") or {}).get("pass"))
+    checks = [("alignment", al), ("not QC-primary", bool(qc_primary))]
+    if kind == "camera":
+        checks.append(("fps_ok", bool(ph.get("fps_ok"))))
+    else:
+        checks += [("rate_ok", bool(ph.get("rate_ok"))), ("radio_link_fault", not meta.get("radio_link_fault")),
+                   ("wlan0_state", ph.get("wlan0_state") == "up")]
+        if ph.get("mode") == "tx":
+            checks += [("egress_dev", ph.get("egress_dev") == "wlan0"), ("bound_dev", ph.get("bound_dev") == "wlan0")]
+    why = [n for n, ok in checks if not ok]
+    return not why, "; ".join(why)
+
+
 def cell_rows(cells: pd.DataFrame, qc: pd.DataFrame) -> pd.DataFrame:
     """One row per camera or radio cell of `cells` (needs cell_id, path; cpu_mhz from the catalogue when present): identity,
-    the achieved-rate and link fields of the phase record, the P5 pass filters with the reason for each failure (`why`), and
-    the powers. `qc` needs cell_id and primary (the v7 QC): a cell that is not QC-primary does not pass."""
+    the achieved-rate and link fields of the phase record, the P5 pass filters (`phase_passes`, phase 0) with the reason for each
+    failure (`why`), and the powers. `qc` needs cell_id and primary (the v7 QC): a cell that is not QC-primary does not pass."""
     prim = dict(zip(qc["cell_id"], qc["primary"].astype(bool)))
     rows = []
     for c in cells.itertuples():
@@ -64,14 +98,7 @@ def cell_rows(cells: pd.DataFrame, qc: pd.DataFrame) -> pd.DataFrame:
         pri = bool(prim.get(c.cell_id, False))
         fault = meta.get("radio_link_fault")
         tx = kind == "radio" and ph.get("mode") == "tx"
-        checks = [("alignment", al), ("not QC-primary", pri)]
-        if kind == "camera":
-            checks.append(("fps_ok", bool(ph.get("fps_ok"))))
-        else:
-            checks += [("rate_ok", bool(ph.get("rate_ok"))), ("radio_link_fault", not fault), ("wlan0_state", ph.get("wlan0_state") == "up")]
-            if tx:
-                checks += [("egress_dev", ph.get("egress_dev") == "wlan0"), ("bound_dev", ph.get("bound_dev") == "wlan0")]
-        why = [n for n, ok in checks if not ok]
+        passes, why = phase_passes(c, 0, pri)
         startup = float(ph["open_s"]) + float(ph["warm_s"]) if kind == "camera" else 0.0
         cpu = getattr(c, "cpu_mhz", None)
         rows.append(dict(
@@ -81,7 +108,7 @@ def cell_rows(cells: pd.DataFrame, qc: pd.DataFrame) -> pd.DataFrame:
             achieved_fps=ph.get("achieved_fps", NAN), achieved_mbps=ph.get("achieved_mbps", NAN), fps_ok=ph.get("fps_ok"),
             rate_ok=ph.get("rate_ok"), egress_dev=ph.get("egress_dev"), bound_dev=ph.get("bound_dev"),
             wlan0_state=ph.get("wlan0_state"), radio_link_fault=bool(fault), alignment_pass=al, qc_primary=pri,
-            passes=not why, why="; ".join(why), baseline_W=float(meta.get("baseline_W", NAN)),
+            passes=passes, why=why, baseline_W=float(meta.get("baseline_W", NAN)),
             **_trace_power(c.path, ph, startup)))
     return pd.DataFrame(rows, columns=CELL_COLUMNS).sort_values(["kind", "fps", "mode", "mbps", "cpu_mhz", "repeat"]).reset_index(drop=True)
 
@@ -145,10 +172,19 @@ def wifi_assoc_delta_W(table: pd.DataFrame | None = None, cpu_mhz=2400, idle_W: 
     if row is None:
         return None
     if idle_W is None:
-        import lockbox4
         import lockbox5
-        idle_W = lockbox4.idle_for(lockbox5.load_bundle()["idle"], {"rig": "nov2026", "cpu_mhz": cpu_mhz, "fan_mode": "full"}).P_W
+        idle_W = r6_idle_full_W(lockbox5.load_bundle()["idle"], cpu_mhz)
     return float(row["P_W"]) - float(idle_W)
+
+
+def r6_idle_full_W(idle: pd.DataFrame, cpu_mhz) -> float:
+    """The idle power (W) of the R6 frozen idle table `idle` for (nov2026, `cpu_mhz`, fan full): what `wifi_assoc_delta_W` subtracts.
+    NaN when the table has no such row (`mission.compose` then reports that the delta is not computed)."""
+    import lockbox4
+    try:
+        return float(lockbox4.idle_for(idle, {"rig": "nov2026", "cpu_mhz": cpu_mhz, "fan_mode": "full"}).P_W)
+    except lockbox4.lb.LockboxError:
+        return NAN
 
 
 # ------------------------------------------------------------------ the exploratory duty check

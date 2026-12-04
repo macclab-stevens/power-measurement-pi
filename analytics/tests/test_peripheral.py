@@ -235,3 +235,48 @@ def test_real_duty_check_is_six_exploratory_rows(real_v7, monkeypatch):
     dc = peripheral.duty_check(mission.load_peripheral(r7.OUT / "peripheral_power.csv"))
     assert len(dc) == 6 and (dc["label"] == "exploratory").all()
     assert np.isfinite(dc[["pred_J", "truth_J", "ape_pct"]].to_numpy(float)).all()
+
+
+# ------------------------------------------------------------------ final fix round X1: the P5 filters for any phase of a cell
+
+def _mission_cell(tmp_path, cid="mission_x_r00", **kw):
+    """A cell whose mission has idle (0), a good camera (1), a camera with fps_ok False (2) and a radio tx with the wrong egress (3)."""
+    cam = {"i": 1, "label": "mission:1:camera", "kind": "camera", "duration_s": 5, "fps": 15, "open_s": 1.0, "warm_s": 2.0,
+           "achieved_fps": 15.0, "fps_ok": True}
+    phases = [{"i": 0, "label": "mission:0:idle", "kind": "idle", "duration_s": 5}, cam, {**cam, "i": 2, "fps_ok": False},
+              {"i": 3, "label": "mission:3:radio", "kind": "radio", "mode": "tx", "mbps": 5, "duration_s": 5, "achieved_mbps": 5.0,
+               "wlan0_state": "up", "rate_ok": True, "egress_dev": "eth0", "bound_dev": "wlan0"}]
+    return _cell(tmp_path, cid, meta={"mission": {"phases": phases}, **kw.pop("meta", {})}, **kw)
+
+
+def test_phase_passes_applies_the_filters_to_any_phase_of_a_cell(tmp_path):
+    c = _mission_cell(tmp_path)
+    assert peripheral.phase_passes(c, 1, qc_primary=True) == (True, "")
+    ok, why = peripheral.phase_passes(c, 2, qc_primary=True)
+    assert not ok and why == "fps_ok"
+    ok, why = peripheral.phase_passes(c, 3, qc_primary=True)
+    assert not ok and why == "egress_dev"
+    ok, why = peripheral.phase_passes(c, 0, qc_primary=True)
+    assert not ok and "not a camera or radio phase" in why
+    assert peripheral.phase_passes(c, 1, qc_primary=False) == (False, "not QC-primary")
+    bad = _mission_cell(tmp_path, "mission_y_r00", align=False, meta={"radio_link_fault": ["wlan0 dropped"]})
+    assert peripheral.phase_passes(bad, 1, qc_primary=True) == (False, "alignment")                 # a cell-level failure fails every phase
+    assert peripheral.phase_passes(bad, 3, qc_primary=True)[1] == "alignment; radio_link_fault; egress_dev"
+    with pytest.raises(IndexError):
+        peripheral.phase_passes(c, 9, qc_primary=True)
+
+
+def test_phase_passes_without_qc_primary_reads_the_committed_v7_qc(tmp_path):
+    c = _cell(tmp_path, "r7p_camera_fps15_not_in_qc_r00")                                             # not in the committed qc_v7.csv
+    assert peripheral.phase_passes(c, 0) == (False, "not QC-primary")
+    real = sorted(r7.qc_primary_v7())[0]
+    assert real in r7.qc_primary_v7() and peripheral.phase_passes({**c, "cell_id": real}, 0) == (True, "")
+
+
+def test_cell_rows_uses_phase_passes_for_phase_zero(tmp_path, monkeypatch):
+    c = _cell(tmp_path, "r7p_camera_fps15_2400_r00")
+    seen = []
+    real = peripheral.phase_passes
+    monkeypatch.setattr(peripheral, "phase_passes", lambda *a, **k: seen.append((a[1], k)) or real(*a, **k))
+    r = peripheral.cell_rows(pd.DataFrame([c]), _qc(c["cell_id"])).iloc[0]
+    assert seen and seen[0][0] == 0 and r["passes"]

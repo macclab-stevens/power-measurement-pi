@@ -16,9 +16,11 @@ SOURCES = ("v1", "v2", "v3", "v4", "lockbox", "lockbox2", "lockbox3", "v5", "loc
 # the R6 training missions: mission cells, never Mode A rows).
 HOLDOUT_SOURCES = ("lockbox", "lockbox2", "lockbox3", "lockbox4", "mission", "lockbox5", "mission2")
 # R7 (r7.py): v7 cells are selected by r7.py's own rules (protocol P0). v7 is not a holdout source, so training_cells keeps
-# its rows: _row marks them neither Mode A nor Mode L eligible, which gates the Mode A / Mode L tables and static_table, but
-# lm.lm_table and the other training_cells readers do see them. R7 code must hand lm_table (and any ungated builder) the
-# P0 record-filtered catalogue; r6_cells (cli.py qc, deploy._primary) drops v7 for the R6 reports.
+# its rows. _row marks them neither Mode A nor Mode L eligible: `mode_a_eligible` gates the Mode A tables and static_table, but
+# `mode_l_eligible` is read nowhere in analytics, and windows.build_windows iterates training_cells, so the windows cache
+# covers the v7 cells too (its key includes the cell list). Downstream Mode L stays QC-gated, because qc_cells.csv has no v7 ids.
+# lm.lm_table and the other training_cells readers see the v7 rows as well, so R7 code must hand lm_table (and any ungated
+# builder) the P0 record-filtered catalogue; r6_cells (cli.py qc, deploy._primary) drops v7 for the R6 reports.
 R7_SOURCES = ("v7",)
 VISION_MODELS = ["yolov8n", "yolov8s", "yolov8m", "yolo11n", "yolo11s", "yolo11m",
                  "effb0", "mbv3", "resnet18",

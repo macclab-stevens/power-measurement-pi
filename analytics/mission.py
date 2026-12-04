@@ -69,6 +69,7 @@ PERIPHERAL_KINDS = ("camera", "radio")
 RADIO_MODES = ("idle", "tx")
 PERIPHERAL_CSV = HERE / "reports" / "r7" / "peripheral_power.csv"
 NO_PERIPHERAL_DATA = "no peripheral data"
+FAN_FLAG = "peripheral power measured at fan full"
 LOAD_KINDS = ("cold_start", "load")   # `load` is the R5 name of cold_start
 MODEL_KINDS = ("cold_start", "load", "swap", "infer")
 Z90 = 1.645
@@ -325,7 +326,8 @@ def _reproducible(prow) -> bool:
 
 def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: dict | None = None,
             soak: float | None = None, swaps: dict | None = None, idle_model: "IdleModel | None" = None,
-            lm=None, peripheral: pd.DataFrame | None = None, refuse: dict | None = None) -> dict:
+            lm=None, peripheral: pd.DataFrame | None = None, refuse: dict | None = None,
+            wifi_idle_W: float | None = None) -> dict:
     """Energy of the mission `profile` (see the module docstring for the interval rule).
 
     per_image {(model, imgsz): PerImage}, loads {(model, imgsz): LoadPred} for `cold_start` (and `load`) phases and swaps
@@ -337,7 +339,11 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
     prices camera and radio phases. Returns E_J, lo_J, hi_J, Wh, duration_s, complete, flags and phases ({i, kind, model,
     E_J, lo_J, hi_J, duration_s, share_pct}); an unsupported phase has E_J None and is left out of the totals. `refuse`
     ({phase index: reason}, Ruling 34: `tiers.refused_phases`) marks those phases refused (not priced, `complete` False, the reason
-    in the phase record and the flags); their predictions need not be in `per_image` / `loads` / `swaps`."""
+    in the phase record and the flags); their predictions need not be in `per_image` / `loads` / `swaps`. Camera and radio rows are
+    measured at fan full: a mission at another fan mode prices them unchanged and says so in a flag. `wifi_idle_W` is the idle the
+    Wi-Fi flag's delta is taken against, `peripheral.wifi_assoc_delta_W`'s definition (the R6 frozen idle, nov2026, fan full): the
+    caller passes it (NaN: not available, as on the R5 bundle). None: `idle.P_W` at fan full, and no delta at another fan mode,
+    where `idle.P_W` carries the fan offset."""
     validate_profile(profile)
     tab = _idle_df(profile, idle, offsets)
     groups: dict = {}                     # group key -> [sum of lower deltas, sum of upper deltas]
@@ -407,6 +413,8 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
             dlo = max(0.0, float(prow["P_W"] - prow["lo_W"])) * steady
             dhi = max(0.0, float(prow["hi_W"] - prow["P_W"])) * steady
             add(("peripheral",) + tuple(str(prow.get(c)) for c in ("kind", "fps", "mode", "mbps")), dlo, dhi)
+            if profile["fan_mode"] != "full" and (f := f"{FAN_FLAG} (priced unchanged at fan {profile['fan_mode']})") not in flags:
+                flags.append(f)
             if not _reproducible(prow) and (f := f"{k} power not reproducible within 3 % across repeats (Phase 5): band "
                                            f"\u00b1{100.0 * (float(prow['hi_W']) / float(prow['P_W']) - 1.0):.1f} %") not in flags:
                 flags.append(f)
@@ -426,10 +434,13 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
     hi = total + math.sqrt(sum(g[1] ** 2 for g in groups.values()))
     if peripheral is not None and any(x["kind"] == "radio" for x in profile["phases"]):
         import peripheral as _periph               # lazy, as in `peripheral.py` (which imports `mission` lazily too)
-        delta = _periph.wifi_assoc_delta_W(peripheral, profile["cpu_mhz"], idle.P_W)      # the one definition (Ruling S3)
-        if delta is not None:
+        base = idle.P_W if wifi_idle_W is None and profile["fan_mode"] == "full" else wifi_idle_W
+        if base is None or not np.isfinite(base):
+            flags.append(f"Wi-Fi association delta not computed at fan {profile['fan_mode']}: it is defined against the R6 fan-full idle")
+        elif (delta := _periph.wifi_assoc_delta_W(peripheral, profile["cpu_mhz"], base)) is not None:   # the one definition (Ruling S3)
             non_radio = sum(p["duration_s"] for p in phases if p["kind"] != "radio" and p["E_J"] is not None)
-            flags.append(f"non-radio phases priced with Wi-Fi off: if Wi-Fi stays associated add about {delta:.2f} W x {non_radio:.0f} s")
+            if non_radio > 0:                      # M1: with no priced non-radio time there is nothing under-quoted
+                flags.append(f"non-radio phases priced with Wi-Fi off: if Wi-Fi stays associated add about {delta:.2f} W x {non_radio:.0f} s")
     if dur_total > deploy.SOAK_RAMP_S:
         flags.append("soak extrapolated" if soak is not None and np.isfinite(soak) else SOAK_NOT_MODELLED)
     return {"E_J": total, "lo_J": lo, "hi_J": hi, "Wh": total / 3600.0, "duration_s": dur_total,

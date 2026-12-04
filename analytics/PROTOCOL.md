@@ -296,3 +296,12 @@ under-voltage bits were current in any cell (all non-zero words are the 0x50000 
     - R7 int8 weight bytes use the quantized share of whole-model MACs (`share_basis="total"`), and R7 prediction rows must use
       the same basis.
     - The Phase 3/4/5 exit checks follow this plan's protocol, with results in `reports/r7/exit_checks.md`.
+    - **Feature rulings (55, 55b, 55c).** R7 `params`, `log_params` and `weight_bytes` are whole-model counts
+      (`params_basis="total"`, `static_params_r7.csv`), so they include the parameters the layer table misses (attention
+      in_proj / out_proj, tokens, position tables). The layer table's count is kept as `params_layer`. R7 prediction rows
+      must use the same basis, as for `share_basis="total"`. `reports/r7/phase3_exit.md` (Feature notes) states both.
+    - The eight `mode-a-r7` runlog lines that Phase 3 cites are committed in `reports/r7/phase3_runlog.jsonl`
+      (`analytics/runs.jsonl` is never staged). `r7.latest_run` reads that file and the working log, which wins on a shared
+      run id. The parquets stay in `derived/mode_a_r7/`.
+    - `lm_model.json` stores the fitted coefficients of the picked variant. `lm.load_r7_lm` builds the model from them and
+      refuses when a refit from `lm_table.csv` differs.

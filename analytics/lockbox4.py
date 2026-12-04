@@ -293,9 +293,12 @@ def check_offsets(profile: dict, offsets) -> None:
 
 
 def predict_mission(profile: dict, ctx: Ctx, load_model: mission.LoadModel, idle: pd.DataFrame, offsets: dict | None = None,
-                    share: dict | None = None, train_precisions=None, lm=None, tier_ctx=None) -> dict:
+                    share: dict | None = None, train_precisions=None, lm=None, tier_ctx=None,
+                    wifi_idle_W: float = float("nan")) -> dict:
     """mission.compose of `profile` (analytics format; `repeat` items are expanded) with per-image predictions from `ctx`, the
-    load model and the frozen idle table. Adds profile (the expanded one), board_J and harness_share to the result. A model phase
+    load model and the frozen idle table. Adds profile (the expanded one), board_J and harness_share to the result. This idle
+    table is R5's, so `wifi_idle_W` (the R6 fan-full idle the Wi-Fi delta needs, `mission.compose`) is NaN by default and the
+    Wi-Fi flag says the delta is not computed. A model phase
     whose precision is not in `train_precisions` (default: the bundle's FIXED precision, fp32) is refused, not priced
     (Ruling 34: `tiers.precision_refusal`). `lm` (lm.LMModel) prices `generate` phases; with `tier_ctx` (`tiers.quote_context`) a
     generate phase is tiered first (Ruling 33, P4, S8): refused unless calibrated, and a timing record's rates fill it."""
@@ -318,7 +321,7 @@ def predict_mission(profile: dict, ctx: Ctx, load_model: mission.LoadModel, idle
                                    weight_bytes=params[k][1] if len(k) > 2 else None)
              for k in sorted({mission.phase_key(p) for p in live if p["kind"] == "load"})}
     res = mission.compose(prof, pimg, loads, idle_for(idle, prof, offsets), offsets if prof["fan_mode"] != "full" else None,
-                          lm=lm, refuse=refuse)
+                          lm=lm, refuse=refuse, wifi_idle_W=wifi_idle_W)
     res["flags"] += lm_flags
     if phase_tiers is not None:
         res["tiers"] = tiers.tiers_result(phase_tiers)

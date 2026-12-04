@@ -5,7 +5,7 @@ protocol_commit 58d64e524279359f3f97f787b9f9abdea850008f plan docs/superpowers/p
 pins OK (check_pins() OK: the four v7 files and host/r7_exclusions.json match the pinned sha256); `peripheral_power.csv` equals a fresh recomputation by `peripheral.build_table` (Ruling 65 drift guard).
 
 - R7 Mode A table sha256 `de51917289dd37049f6ea7c64be3cbf47902a3562e933712a0ac0f352a27281a` (`mode_a_configs_r7.csv`, as the runlog and phase3_exit.md carry it)
-- `lm_model.json` sha256 `45b4dcf6aee973769b02fe488b50f0275be2e16eaca0f3813eb5eb8d413f4279`
+- `lm_model.json` sha256 `54926f52e71efbaebfdfaf9acbb83294cac9c6b9989749b590ce6c41cb2619bf`
 - `peripheral_power.csv` sha256 `07b46b08d2d087fa393491a005f6ce2f044d694556cebaa71eafbd5fb664dad0`
 
 ## Criteria
@@ -24,14 +24,18 @@ Copied from `phase3_exit.csv`, `phase4_exit.csv` and `phase5_exit.csv` (statuses
 
 ## Consequences of a miss
 
-- P3-a not met: the R6 bundle stays the quote model; int8 stays refused (Ruling 34); the number goes to the Phase 7 freeze decision
+- P3-a not met: the R6 bundle stays the quote model; int8 stays refused (Ruling 34); the number goes to the Phase 7 freeze decision, which is the user's; no model iteration on these rows here
 - P3-b not met: the R6 bundle (AUTO_R6, fp32 only) stays the quote model and Ruling 34 keeps refusing int8 and fp16; the number and the worst rows go to the Phase 7 freeze decision, which is the user's; no model iteration on these rows here
 - P4-a not met: blind LLM quotes stay refused (Ruling 33), whatever the result; the number goes to the Phase 7 freeze decision; confirming blind LLM quotes is the LLM holdout's job (Phase 7)
+
+## Feature notes
+
+The R7 table's `params`, `log_params` and `weight_bytes` are whole-model counts (Ruling 55 with 55b and 55c) and its int8 share is on whole-model MACs (Ruling S6/9). `phase3_exit.md` has the section "Feature notes" that states both; read P3-a and P3-b with it.
 
 ## Exploratory outputs
 
 Each is labelled exploratory, never in a fit or a gated statistic.
-- `lm_exploratory.csv` (exploratory): Phase 4: the 21 kept hot-class r7lm cells (Ruling 43), the Ruling 47 / 48 side-by-sides, the probe cell, the bf16 configurations and the spent-holdout comparisons; none enters a fit or a statistic
+- `lm_exploratory.csv` (exploratory): Phase 4: the 21 kept hot-class r7lm cells (Ruling 43), the Ruling 47 / 48 side-by-sides, the probe cell and the bf16 configurations; none enters a fit or a statistic
 - `duty_check.csv` (exploratory): Phase 5: the six r7p duty cells priced with the mission-predict defaults and compared with their measured energy (Ruling 30: sequential duty cycles, one repeat each)
 - `peripheral_cells.csv, column rel_range_dynamic` (exploratory): Phase 5: the dynamic-power spread (P - baseline_W): a few tenths of a watt, so its relative spread is large
 

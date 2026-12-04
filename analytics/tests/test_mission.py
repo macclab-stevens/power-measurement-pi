@@ -496,3 +496,45 @@ def test_wifi_flag_uses_the_real_delta_function_on_the_table():
                         peripheral=t)
     d = peripheral.wifi_assoc_delta_W(t, 2400, FLAT_IDLE.P_W)
     assert d == pytest.approx(0.5) and f"add about {d:.2f} W x 10 s" in " ".join(r["flags"])
+
+
+# ------------------------------------------------------------------ final fix round: M1, M2
+
+def test_no_wifi_flag_when_the_non_radio_time_is_zero():
+    """M1: a radio-only profile prices no non-radio phase, so there is nothing to under-quote."""
+    r = mission.compose(_prof({"kind": "radio", "duration_s": 4, "mode": "idle"}), {}, {}, FLAT_IDLE, peripheral=_periph())
+    assert not any("Wi-Fi" in f for f in r["flags"])
+    r = mission.compose(_prof({"kind": "idle", "duration_s": 5}, {"kind": "radio", "duration_s": 4, "mode": "idle"}), {}, {}, FLAT_IDLE,
+                        peripheral=_periph())
+    assert any("add about 0.50 W x 5 s" in f for f in r["flags"])
+
+
+FAN_FLAG = mission.FAN_FLAG
+OFF = {"off": {"idle_W": 0.3, "active_W": 0.4}}
+
+
+def test_camera_and_radio_at_another_fan_mode_are_flagged_and_unchanged_at_full():
+    cam = {"kind": "camera", "duration_s": 10, "fps": 5}
+    full = mission.compose(_prof(cam), {}, {}, FLAT_IDLE, peripheral=_periph())
+    assert not any(FAN_FLAG in f for f in full["flags"])
+    off = mission.compose(_prof(cam, cam, {"kind": "radio", "duration_s": 4, "mode": "idle"}, fan="off"), {}, {}, Idle(4.3, 4.3, 4.3),
+                          offsets=OFF, peripheral=_periph())
+    hits = [f for f in off["flags"] if FAN_FLAG in f]
+    assert len(hits) == 1 and "fan off" in hits[0]                          # once, naming the mode
+    idle_only = mission.compose(_prof({"kind": "idle", "duration_s": 5}, fan="off"), {}, {}, Idle(4.3, 4.3, 4.3), offsets=OFF)
+    assert not any(FAN_FLAG in f for f in idle_only["flags"])               # no camera or radio phase priced
+
+
+def test_wifi_delta_uses_the_given_fan_full_idle_not_the_fan_offset_idle():
+    """M2: the delta is peripheral.wifi_assoc_delta_W's definition (radio idle minus the fan-full R6 idle), whatever the fan mode."""
+    p = _prof({"kind": "idle", "duration_s": 10}, {"kind": "radio", "duration_s": 4, "mode": "idle"}, fan="off")
+    r = mission.compose(p, {}, {}, Idle(4.3, 4.3, 4.3), offsets=OFF, peripheral=_periph(), wifi_idle_W=4.0)
+    assert any("add about 0.50 W x 10 s" in f for f in r["flags"])          # 4.5 - 4.0, not 4.5 - 4.3
+    assert any(FAN_FLAG in f for f in r["flags"])
+    no = mission.compose(p, {}, {}, Idle(4.3, 4.3, 4.3), offsets=OFF, peripheral=_periph())       # not given at a fan mode: no delta
+    assert not any("add about" in f for f in no["flags"]) and any("Wi-Fi association delta not computed" in f for f in no["flags"])
+    nan = mission.compose(p, {}, {}, Idle(4.3, 4.3, 4.3), offsets=OFF, peripheral=_periph(), wifi_idle_W=float("nan"))
+    assert not any("add about" in f for f in nan["flags"]) and any("Wi-Fi association delta not computed" in f for f in nan["flags"])
+    full = mission.compose(_prof({"kind": "idle", "duration_s": 10}, {"kind": "radio", "duration_s": 4, "mode": "idle"}), {}, {},
+                           FLAT_IDLE, peripheral=_periph())
+    assert any("add about 0.50 W x 10 s" in f for f in full["flags"])       # fan full, not given: idle.P_W, as before

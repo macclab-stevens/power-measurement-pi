@@ -17,7 +17,8 @@ nor Mode L eligible, see data.R7_SOURCES). This module fits nothing.
   python r7.py lm            Phase 4 (protocol P4): the LM table of the P0 record, QC-primary cells, leave-one-LM-out for L0 and L1,
                              the pick, P4-a / P4-b / P4-c; writes reports/r7/{lm_table,lm_lomo,lm_calibrated,lm_exploratory}.csv,
                              lm_model.json and phase4_exit.{csv,md}
-  python r7.py phase3        refuse unless all eight runs exist for the current table sha, then score P3-a and P3-b and write
+  python r7.py phase3        refuse unless all eight runs exist for the current table sha (in the committed reports/r7/phase3_runlog.jsonl
+                             or the working runs.jsonl), then score P3-a and P3-b and write
                              reports/r7/{phase3_scores,phase3_rows,phase3_exit}.csv and phase3_exit.md
   python r7.py peripheral    Phase 5 (protocol P5): camera and radio steady power, peripheral_power.csv, duty check, phase5_exit.{csv,md}
   python r7.py exit-checks   the exit summary: every P3/P4/P5 criterion (status copied from phase{3,4,5}_exit.csv), its consequence on a
@@ -226,6 +227,39 @@ def record_status(cells: pd.DataFrame, exclusions: dict | None = None) -> pd.Dat
     return pd.DataFrame(rows, columns=LEDGER_COLUMNS)
 
 
+P0_EXPECTED = {"cells": 254, "excluded": 1, "record LM cells": 104, "exploratory LM cells": 23, "r7q record cells": 100,
+               "r7p camera record cells": 12, "r7p radio record cells": 8, "r7p duty exploratory cells": 6}
+P3_EXPECTED = {"configurations": 153, "base models": 35, "fp32": 113, "int8": 36, "fp16": 4}
+
+
+def check_p0_counts(ledger: pd.DataFrame) -> list[str]:
+    """The protocol's P0 expected counts (as packaged, before QC) against a ledger (`record_status` plus group / kind); returns the
+    mismatches, empty when all hold. `ingest` refuses on any, as `lm` and `peripheral` do."""
+    lm_ = ledger["group"].str.startswith("r7lm")
+    rec, exp = ledger["status"] == "record", ledger["status"] == "exploratory"
+    p = ledger["group"] == "r7p"
+    got = {"cells": len(ledger), "excluded": int((ledger["status"] == "excluded").sum()), "record LM cells": int((lm_ & rec).sum()),
+           "exploratory LM cells": int((lm_ & exp).sum()), "r7q record cells": int(((ledger["group"] == "r7q") & rec).sum()),
+           "r7p camera record cells": int((p & rec & (ledger["kind"] == "camera")).sum()),
+           "r7p radio record cells": int((p & rec & (ledger["kind"] == "radio")).sum()),
+           "r7p duty exploratory cells": int((p & exp & (ledger["kind"] == "duty")).sum())}
+    return [f"{k}: {got[k]}, expected {v}" for k, v in P0_EXPECTED.items() if got[k] != v]
+
+
+def check_p3_counts(t: pd.DataFrame) -> list[str]:
+    """The protocol's P3 composition of the R7 Mode A table (153 configurations, 35 base models, 113 fp32 / 36 int8 / 4 fp16 rows);
+    returns the mismatches. `table` refuses on any."""
+    n = t["precision"].value_counts()
+    got = {"configurations": len(t), "base models": int(t["base_model"].nunique()), **{k: int(n.get(k, 0)) for k in ("fp32", "int8", "fp16")}}
+    return [f"{k}: {got[k]}, expected {v}" for k, v in P3_EXPECTED.items() if got[k] != v]
+
+
+QC_VOCAB_NOTE = ("v7 label vocabulary (Ruling 52): the known phase labels here are `qc.R7_KNOWN`, which extends R6's by the "
+                 "run-time mission phases `mission:<i>:<kind>` and the end-of-run marker `done` (a harness event that run.py writes "
+                 "in every cell; a trace sample falls inside its interval in 1 of 254 v7 cells by coincidence). R6's own QC, tables "
+                 "and frozen outputs do not use the extension.")
+
+
 # ------------------------------------------------------------------ QC and the derive check
 
 def qc_v7(cat: pd.DataFrame, der: pd.DataFrame) -> pd.DataFrame:
@@ -380,9 +414,13 @@ def cmd_ingest(a) -> int:
     ledger["seq"] = ledger["seq"].astype("Int64")
     ledger["cpu_mhz"] = ledger["cpu_mhz"].astype("Int64")
     chk = derive_check(v[v["task"] == "lm"], der7)
+    bad = check_p0_counts(ledger)
+    if bad:
+        print("ingest refuses: the counts differ from the protocol's (P0): " + "; ".join(bad))
+        return 1
     OUT.mkdir(parents=True, exist_ok=True)
     q.to_csv(OUT / "qc_v7.csv", index=False)
-    (OUT / "qc_v7.md").write_text(header_line() + "\n\n" + qc.report_md(q, cat[cat["source"] == SOURCE], qc.bounds_from_cfg(),
+    (OUT / "qc_v7.md").write_text(header_line() + "\n\n" + QC_VOCAB_NOTE + "\n\n" + qc.report_md(q, cat[cat["source"] == SOURCE], qc.bounds_from_cfg(),
                                                                         known=qc.R7_KNOWN))
     ledger.to_csv(OUT / "v7_ledger.csv", index=False)
     chk.to_csv(OUT / "v7_derive_check.csv", index=False)
@@ -407,7 +445,11 @@ def cmd_ingest(a) -> int:
 def cmd_table(a) -> int:
     cat, der = _inputs()
     t, _ = build_table((cat, der))
-    OUT.mkdir(parents=True, exist_ok=True)
+    bad = check_p3_counts(t)
+    if bad:
+        print("table refuses: the counts differ from the protocol's (P3): " + "; ".join(bad))
+        return 1
+    TABLE.parent.mkdir(parents=True, exist_ok=True)
     t.to_csv(TABLE, index=False)
     print(f"-> {TABLE}")
     print("\n".join(table_report(t, cat, der)))
@@ -424,17 +466,25 @@ def load_table() -> tuple[pd.DataFrame, pd.DataFrame, str]:
     return t, static.model_descriptor(static_features(data.catalogue())), sha
 
 
+PHASE3_RUNLOG = OUT / "phase3_runlog.jsonl"             # the eight `mode-a-r7` runlog lines Phase 3 cites, committed (Ruling 76)
+
+
+def _runlines(path) -> list:
+    path = Path(path)
+    return [json.loads(l) for l in path.read_text().splitlines() if l.strip()] if path.is_file() else []
+
+
 def latest_run(split: str, target: str, grids: str, table_sha: str) -> dict | None:
     """The latest runlog line of command mode-a-r7 for (split, target, grids) on table `table_sha` whose parquet exists, with
-    its `path` added; None when there is none. The log is read at call time (tests monkeypatch runlog.DEFAULT_LOG)."""
-    log = Path(runlog.DEFAULT_LOG)
-    if not log.is_file():
-        return None
+    its `path` added; None when there is none. Lines come from the committed `PHASE3_RUNLOG` (analytics/runs.jsonl is never staged,
+    so the run <-> table sha <-> code sha link is kept here) and from `runlog.DEFAULT_LOG`, which is read after it: a run id in both
+    takes the working log's line, and the working log's runs are the later ones. Both are read at call time (tests monkeypatch them)."""
+    by_id: dict = {}
+    for rec in _runlines(PHASE3_RUNLOG) + _runlines(runlog.DEFAULT_LOG):
+        by_id.pop(rec.get("run_id"), None)              # a re-listed run id moves to the working log's position
+        by_id[rec.get("run_id")] = rec
     best = None
-    for line in log.read_text().splitlines():
-        if not line.strip():
-            continue
-        r = json.loads(line)
+    for r in by_id.values():
         if (r.get("command"), r.get("split"), r.get("target"), r.get("grids"), r.get("table_sha256")) \
                 != (RUN_COMMAND, split, target, grids, table_sha):
             continue
@@ -1063,14 +1113,15 @@ def phase5_md(ex: pd.DataFrame, rp: pd.DataFrame, rows: pd.DataFrame, table: pd.
     return "\n".join(L) + "\n"
 
 
-def peripheral_rows() -> tuple[pd.DataFrame, pd.DataFrame]:
+def peripheral_rows(out=None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(v7 catalogue rows, per-cell rows) of the record r7p camera and radio cells: the one place `peripheral` is fed, so the
-    `peripheral` command and the exit-checks drift guard rebuild from the same inputs."""
+    `peripheral` command and the exit-checks drift guard rebuild from the same inputs. The QC flags are read from `out`/qc_v7.csv
+    (default OUT)."""
     cat = data.catalogue()
     v = v7_cells(cat)
     led = record_status(v, load_exclusions())
     ids = set(led.loc[(led["role"] == "p5") & (led["status"] == "record"), "cell_id"])
-    qcf = pd.read_csv(OUT / "qc_v7.csv")
+    qcf = pd.read_csv((Path(out) if out else OUT) / "qc_v7.csv")
     return v, peripheral.cell_rows(v[v["cell_id"].isin(ids)].reset_index(drop=True), qcf)
 
 
@@ -1106,7 +1157,8 @@ PHASE_FILES = {3: ("phase3_exit.csv", "Task 3", ("P3-a", "P3-b")), 4: ("phase4_e
                5: ("phase5_exit.csv", "Task 5", ("P5-a", "P5-b"))}
 # Protocol "On a miss", text only (numbers come from the exit rows). Printed for every criterion whose status is not met / not evaluable.
 CONSEQUENCE = {
-    "P3-a": "P3-a not met: the R6 bundle stays the quote model; int8 stays refused (Ruling 34); the number goes to the Phase 7 freeze decision",
+    "P3-a": "P3-a not met: the R6 bundle stays the quote model; int8 stays refused (Ruling 34); the number goes to the Phase 7 freeze "
+            "decision, which is the user's; no model iteration on these rows here",
     "P3-b": "P3-b not met: the R6 bundle (AUTO_R6, fp32 only) stays the quote model and Ruling 34 keeps refusing int8 and fp16; the number "
             "and the worst rows go to the Phase 7 freeze decision, which is the user's; no model iteration on these rows here",
     "P4-a": "P4-a not met: blind LLM quotes stay refused (Ruling 33), whatever the result; the number goes to the Phase 7 freeze decision; "
@@ -1117,11 +1169,11 @@ CONSEQUENCE = {
             "reason calibrated LLM check not met (Phase 4)",
     "P5-a": "P5-a not met: every unit stays in peripheral_power.csv with its widened band and reproducible False, and compose flags it in "
             "every quote that uses it; no unit is dropped silently",
-    "P5-b": "P5-b is deferred to Phase 7 (a mission-3 profile that uses both camera and radio); Phase 7 reads status deferred as not met",
+    "P5-b": "P5-b is deferred to Phase 7 (one mission-3 profile uses both camera and radio, protocol P5)",
 }
 EXPLORATORY_OUTPUTS = (
-    ("lm_exploratory.csv", "Phase 4: the 21 kept hot-class r7lm cells (Ruling 43), the Ruling 47 / 48 side-by-sides, the probe cell, the bf16 "
-                           "configurations and the spent-holdout comparisons; none enters a fit or a statistic"),
+    ("lm_exploratory.csv", "Phase 4: the 21 kept hot-class r7lm cells (Ruling 43), the Ruling 47 / 48 side-by-sides, the probe cell and "
+                           "the bf16 configurations; none enters a fit or a statistic"),
     ("duty_check.csv", "Phase 5: the six r7p duty cells priced with the mission-predict defaults and compared with their measured energy "
                        "(Ruling 30: sequential duty cycles, one repeat each)"),
     ("peripheral_cells.csv, column rel_range_dynamic", "Phase 5: the dynamic-power spread (P - baseline_W): a few tenths of a watt, so its "
@@ -1158,7 +1210,7 @@ def check_peripheral_drift(out=None, rebuilt: pd.DataFrame | None = None) -> Non
     DRIFT_TOL). Raises ValueError, naming the first difference. `rebuilt` lets a test pass the fresh table."""
     path = (Path(out) if out else OUT) / "peripheral_power.csv"
     if rebuilt is None:
-        _, rows = peripheral_rows()
+        _, rows = peripheral_rows(out)
         rebuilt = peripheral.build_table(rows, peripheral.repro(rows))
     got = pd.read_csv(path)
     if list(got.columns) != list(rebuilt.columns):
@@ -1202,6 +1254,10 @@ def exit_checks_md(ex: pd.DataFrame, out: Path) -> str:
          _md_table(t, "{:.4f}"), "",
          "## Consequences of a miss", ""]
     L += [f"- {CONSEQUENCE[r.criterion_id]}" for r in misses.itertuples()] or ["none: every criterion is met."]
+    L += ["", "## Feature notes", "",
+          "The R7 table's `params`, `log_params` and `weight_bytes` are whole-model counts (Ruling 55 with 55b and 55c) and its int8 share "
+          "is on whole-model MACs (Ruling S6/9). `phase3_exit.md` has the section \"Feature notes\" that states both; read P3-a and P3-b "
+          "with it."]
     L += ["", "## Exploratory outputs", "",
           "Each is labelled exploratory, never in a fit or a gated statistic."] + \
         [f"- `{f}` (exploratory): {why}" for f, why in EXPLORATORY_OUTPUTS]
@@ -1214,15 +1270,15 @@ def exit_checks_md(ex: pd.DataFrame, out: Path) -> str:
 
 def cmd_exit_checks(a) -> int:
     """Write exit_checks.csv and exit_checks.md; exit 1 and write nothing when a phase file is missing or malformed, or the
-    committed peripheral table has drifted."""
+    committed peripheral table has drifted. The markdown (which reads the shas of three committed files) is built inside the refusal."""
     try:
         check_pins()
         ex = exit_checks()
         check_peripheral_drift()
+        md = exit_checks_md(ex, OUT)
     except (FileNotFoundError, ValueError) as exc:
         print(f"exit-checks refuses: {exc}")
         return 1
-    md = exit_checks_md(ex, OUT)
     OUT.mkdir(parents=True, exist_ok=True)
     ex.to_csv(OUT / "exit_checks.csv", index=False)
     (OUT / "exit_checks.md").write_text(md)

@@ -502,3 +502,99 @@ def test_load_lm_timing_latest_wins_and_missing_path_raises(tmp_path):
     import lockbox
     with pytest.raises(lockbox.LockboxError):
         lm.load_lm_timing(tmp_path / "nope")
+
+
+# ------------------------------------------------------------------ the pinned R7 fit (final fix I2, M8; Ruling 77)
+
+def _lm_fixture(tmp_path, variant="L1", params=None):
+    t = _synthetic_table(quants=("fp32", "int8-dynamic", "bf16"))
+    t["n_cells"] = 2
+    t["role"] = np.where(t["quant"] == "bf16", "p4-bf16", "p4")
+    tp = tmp_path / "lm_table.csv"
+    t.to_csv(tp, index=False)
+    params = params or {"alpha": 1.0, "per_quant": True}
+    out = lm.write_lm_model(tp, variant, params, 0.2, {"P4-a": "met", "P4-b": "met", "P4-c": "met"}, "t", out=tmp_path / "lm_model.json")
+    return tp, out, params
+
+
+@pytest.mark.parametrize("params", [{"alpha": 1.0}, {"alpha": 1.0, "per_quant": True}])
+def test_state_round_trip_through_json_predicts_bit_identically(params):
+    g = _synthetic_table(quants=("fp32", "int8-dynamic"))
+    m = lm.LMModel().fit(g, params)
+    st = json.loads(json.dumps(m.state()))
+    n = lm.LMModel.from_state(st)
+    assert n.seen_ == m.seen_ and n.threads_ == m.threads_ and n.per_quant_ == m.per_quant_
+    pd.testing.assert_frame_equal(n.predict_table(g), m.predict_table(g), check_exact=True)
+    assert n.coefficients() == m.coefficients()
+
+
+def test_write_lm_model_stores_the_coefficients_and_load_builds_from_them(tmp_path):
+    tp, out, params = _lm_fixture(tmp_path)
+    meta = json.loads(out.read_text())
+    assert "coefficients" in meta and meta["coefficients"]["per_quant"] is True
+    m = lm.load_r7_lm(out)
+    g = pd.read_csv(tp)
+    g = g[g["quant"].isin(lm.GATED_QUANTS)].reset_index(drop=True)
+    pd.testing.assert_frame_equal(m.predict_table(g), lm.LMModel().fit(g, params).predict_table(g), check_exact=True)
+    # built from the stored numbers, not refitted: a model loaded from edited coefficients predicts from the edited ones
+    meta["coefficients"]["decode_coef"][0] *= 1.0 + 1e-12            # inside the check tolerance
+    out.write_text(json.dumps(meta))
+    assert lm.load_r7_lm(out).decode_coef_[0] == meta["coefficients"]["decode_coef"][0]
+
+
+@pytest.mark.parametrize("edit", ["decode_coef", "prefill_coef"])
+def test_load_r7_lm_raises_when_a_refit_differs_from_the_stored_coefficients(tmp_path, edit):
+    _, out, _ = _lm_fixture(tmp_path)
+    meta = json.loads(out.read_text())
+    meta["coefficients"][edit][0] *= 1.01
+    out.write_text(json.dumps(meta))
+    with pytest.raises(ValueError, match="refit"):
+        lm.load_r7_lm(out)
+
+
+def test_load_r7_lm_raises_when_the_stored_power_part_differs_from_a_refit(tmp_path):
+    _, out, _ = _lm_fixture(tmp_path)
+    meta = json.loads(out.read_text())
+    meta["coefficients"]["power"]["decode"]["intercept"] += 0.5
+    out.write_text(json.dumps(meta))
+    with pytest.raises(ValueError, match="refit"):
+        lm.load_r7_lm(out)
+
+
+@pytest.mark.parametrize("drop,match", [("calibrated_ok", "calibrated_ok"), ("gated_quants", "gated_quants"), ("coefficients", "coefficients")])
+def test_load_r7_lm_validates_the_schema_and_never_defaults(tmp_path, drop, match):
+    _, out, _ = _lm_fixture(tmp_path)
+    meta = json.loads(out.read_text())
+    del meta[drop]
+    out.write_text(json.dumps(meta))
+    with pytest.raises(ValueError, match=match):
+        lm.load_r7_lm(out)
+
+
+def test_load_r7_lm_refuses_an_unknown_schema(tmp_path):
+    _, out, _ = _lm_fixture(tmp_path)
+    meta = json.loads(out.read_text())
+    meta["schema"] = "r7-lm-0"
+    out.write_text(json.dumps(meta))
+    with pytest.raises(ValueError, match="schema"):
+        lm.load_r7_lm(out)
+
+
+# the committed fit: predictions of the loaded R7 LM on three real configurations (written when Ruling 77 pinned the fit)
+PINNED = {("smollm2-135m", "fp32", 128, 2400): dict(decode_ms_per_token=296.385397492502, prefill_ms_per_token=4.445475056808629,
+                                                    decode_P_W=9.102154916031171, prefill_P_W=11.648009367033922),
+          ("qwen2.5-0.5b", "int8-dynamic", 512, 1500): dict(decode_ms_per_token=277.7755004937918, prefill_ms_per_token=25.501770859498674,
+                                                            decode_P_W=5.608527795075403, prefill_P_W=5.666402311927879),
+          ("gemma-3-270m", "fp32", 32, 2400): dict(decode_ms_per_token=511.09857114687367, prefill_ms_per_token=7.96496557240542,
+                                                   decode_P_W=9.087241746279417, prefill_P_W=11.657944501612288)}
+
+
+def test_committed_r7_lm_predictions_are_pinned_and_come_from_the_stored_coefficients():
+    meta = json.loads(lm.R7_LM_JSON.read_text())
+    assert "coefficients" in meta                                   # Ruling 77: the JSON pins the fit, not only the table
+    m = lm.load_r7_lm()
+    for cfg, want in PINNED.items():
+        got = m.predict(*cfg)
+        for k, v in want.items():
+            assert got[k] == pytest.approx(v, rel=1e-9), (cfg, k)
+    assert m.decode_coef_.tolist() == meta["coefficients"]["decode_coef"]

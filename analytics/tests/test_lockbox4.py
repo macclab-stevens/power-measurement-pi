@@ -739,3 +739,37 @@ def test_cli_mission_predict_prints_the_generate_phase_tier(bundle, tmp_path, mo
     out = capsys.readouterr().out
     row = next(ln for ln in out.split("per image:")[0].splitlines() if ln.split()[:2] == ["1", "generate"])
     assert row.split()[-1] == "refuse" and "refuse: blind LLM not confirmed (LLM holdout pending) (phases 1)" in out
+
+
+# ------------------------------------------------------------------ final fix round: M7, M11
+
+def test_cli_mission_predict_does_not_load_the_lm_for_a_vision_only_profile(bundle, tmp_path, monkeypatch, capsys):
+    """M7: the R7 LM (lm_table.csv, a refit check) is loaded only when the profile has a generate phase."""
+    import lm
+    calls = []
+    real = lm.load_r7_lm
+    monkeypatch.setattr(lm, "load_r7_lm", lambda *a, **k: calls.append(1) or real(*a, **k))
+    vis = tmp_path / "vis.json"
+    vis.write_text(json.dumps({"name": "V", "rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [
+        {"kind": "idle", "duration_s": 10}, {"kind": "infer", "model": "shufv2x05", "imgsz": 224, "n_images": 4}]}))
+    assert cli.main(["mission-predict", str(vis)]) == 0 and calls == []
+    capsys.readouterr()
+    _lm_json(tmp_path, monkeypatch)                      # (its own load_r7_lm call is not the CLI's)
+    calls.clear()
+    gen = tmp_path / "gen.json"
+    gen.write_text(json.dumps(_gen_profile()))
+    assert cli.main(["mission-predict", str(gen)]) == 0 and calls == [1]
+
+
+def test_cli_lm_timing_is_repeatable_like_timing(bundle, tmp_path, monkeypatch, capsys):
+    """M11: `--lm-timing` appends (a prefill-only and a decode-only folder pair into one complete record) and may stand before the profile."""
+    _lm_json(tmp_path, monkeypatch)
+    pre, dec = _lm_timing_dir(tmp_path, ("prefill",), name="pre"), _lm_timing_dir(tmp_path, ("decode",), name="dec")
+    prof = tmp_path / "gen.json"
+    prof.write_text(json.dumps(_gen_profile()))
+    assert cli.main(["mission-predict", str(prof), "--lm-timing", str(pre), "--lm-timing", str(dec)]) == 0
+    assert "flag: LM timing scale uncalibrated" in capsys.readouterr().out
+    assert cli.main(["mission-predict", "--lm-timing", str(pre), "--lm-timing", str(dec), str(prof)]) == 0
+    assert "flag: LM timing scale uncalibrated" in capsys.readouterr().out
+    assert cli.main(["mission-predict", str(prof), "--lm-timing", str(pre)]) == 0                 # one folder alone is incomplete
+    assert "lacks decode" in capsys.readouterr().out

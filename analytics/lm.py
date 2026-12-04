@@ -355,6 +355,47 @@ class LMModel:
         names = lambda keys: [f"{k}[{q}]" for q in self.quants_ for k in keys]      # noqa: E731
         return {**dict(zip(names(self.LAT_DECODE), self.decode_coef_)), **dict(zip(names(self.LAT_PREFILL), self.prefill_coef_))}
 
+    def state(self) -> dict:
+        """The fitted model as plain JSON numbers (Ruling 77: `lm_model.json` pins the fit, not only the table it was fitted on):
+        threads, alpha, per_quant, quants, both latency coefficient vectors, the seen (model, quant) pairs and, per phase, the power
+        pipeline's scaler (mean, scale, var, n_samples_seen) and ridge (coef, intercept). Python floats round-trip exactly through
+        JSON, so `from_state(json.loads(json.dumps(m.state())))` predicts bit-identically. The band is not part of it."""
+        mam._need_fit(self)
+        f = lambda a: [float(x) for x in np.asarray(a, float).ravel()]                    # noqa: E731
+        power = {}
+        for ph, pipe in self.power_.items():
+            sc, rg = pipe.named_steps["scale"], pipe.named_steps["ridge"]
+            power[ph] = {"mean": f(sc.mean_), "scale": f(sc.scale_), "var": f(sc.var_), "n_samples_seen": int(sc.n_samples_seen_),
+                         "coef": f(rg.coef_), "intercept": float(rg.intercept_)}
+        return {"threads": int(self.threads_), "alpha": float(self.alpha_), "per_quant": bool(getattr(self, "per_quant_", False)),
+                "quants": list(self.quants_), "decode_coef": f(self.decode_coef_), "prefill_coef": f(self.prefill_coef_),
+                "seen": sorted([m, q] for m, q in self.seen_), "power": power}
+
+    @classmethod
+    def from_state(cls, st: dict) -> "LMModel":
+        """A fitted model built from `state()`'s numbers: nothing is refitted. Raises ValueError naming a missing key."""
+        need = ("threads", "alpha", "per_quant", "quants", "decode_coef", "prefill_coef", "seen", "power")
+        miss = [k for k in need if k not in st]
+        if miss or sorted(st["power"]) != sorted(cls.POWER_TARGETS):
+            raise ValueError(f"LMModel.from_state: coefficients lack {miss or 'a power phase'} (need {list(need)}, power phases "
+                             f"{sorted(cls.POWER_TARGETS)})")
+        m = cls()
+        m.threads_, m.alpha_, m.per_quant_ = int(st["threads"]), float(st["alpha"]), bool(st["per_quant"])
+        m.quants_ = [str(q) for q in st["quants"]]
+        m.decode_coef_, m.prefill_coef_ = np.array(st["decode_coef"], float), np.array(st["prefill_coef"], float)
+        m.power_ = {}
+        for ph, p in st["power"].items():
+            sc = StandardScaler()
+            sc.mean_, sc.scale_, sc.var_ = (np.array(p[k], float) for k in ("mean", "scale", "var"))
+            sc.n_samples_seen_, sc.n_features_in_ = int(p["n_samples_seen"]), len(p["mean"])
+            rg = Ridge(alpha=m.alpha_)
+            rg.coef_, rg.intercept_, rg.n_features_in_ = np.array(p["coef"], float), float(p["intercept"]), len(p["coef"])
+            m.power_[ph] = Pipeline([("scale", sc), ("ridge", rg)])
+        m.seen_ = {(str(a), str(b)) for a, b in st["seen"]}
+        m._fitted = True
+        m.set_band(0.0, "in-sample")                       # placeholder: the caller sets the validated band
+        return m
+
     def predict_table(self, df: pd.DataFrame) -> pd.DataFrame:
         """Per-token predictions for the descriptor rows of `df` (columns: the six measured ones, same names)."""
         mam._need_fit(self)
@@ -410,38 +451,74 @@ def _file_sha256(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def _gated_rows(table_path: Path) -> pd.DataFrame:
+    t = pd.read_csv(table_path)
+    return t[t["quant"].isin(GATED_QUANTS)].reset_index(drop=True)
+
+
 def write_lm_model(table_path, variant: str, params: dict, band: float, phase4: dict, protocol_commit: str, out=None) -> Path:
     """Write `lm_model.json` (schema r7-lm-1): the picked variant, its params, the leave-one-LM-out band, the sha256 of the
-    committed `lm_table.csv` it is fitted on, the Phase 4 statuses and `calibrated_ok` (P4-c met). `protocol_commit` is a
+    committed `lm_table.csv` it is fitted on, the Phase 4 statuses, `calibrated_ok` (P4-c met) and `coefficients` (Ruling 77: the
+    fitted model's own numbers, `LMModel.state()`, fitted here on the gated rows of the table). `protocol_commit` is a
     parameter because r7 imports this module. `out=None` resolves to `R7_LM_JSON` when called, so a monkeypatched path holds."""
     out = Path(R7_LM_JSON if out is None else out)
     table_path = Path(table_path)
     doc = {"schema": R7_LM_SCHEMA, "variant": variant, "params": dict(params), "band": float(band), "band_source": "lomo",
            "threads": 4, "gated_quants": list(GATED_QUANTS), "lm_table": table_path.name,
            "lm_table_sha256": _file_sha256(table_path), "phase4": dict(phase4),
-           "calibrated_ok": phase4.get("P4-c") == "met", "protocol_commit": protocol_commit}
+           "calibrated_ok": phase4.get("P4-c") == "met", "protocol_commit": protocol_commit,
+           "coefficients": LMModel().fit(_gated_rows(table_path), params).state()}
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(doc, indent=2) + "\n")
     return out
 
 
+REFIT_RTOL, REFIT_ATOL = 1e-6, 1e-12                 # the check's tolerance: a refit on another BLAS may differ in the last digits only
+R7_LM_KEYS = ("schema", "variant", "params", "band", "band_source", "gated_quants", "lm_table", "lm_table_sha256", "calibrated_ok",
+              "coefficients")
+
+
+def _state_diff(a: dict, b: dict, path: str = "") -> str | None:
+    """The first key path where two `LMModel.state()` dicts differ beyond REFIT_RTOL / REFIT_ATOL (numbers) or at all (the rest)."""
+    if isinstance(a, dict):
+        if not isinstance(b, dict) or sorted(a) != sorted(b):
+            return path or "/"
+        return next((d for k in sorted(a) if (d := _state_diff(a[k], b[k], f"{path}/{k}"))), None)
+    if isinstance(a, list) and a and isinstance(a[0], (int, float)):
+        ok = len(a) == len(b) and np.allclose(np.asarray(a, float), np.asarray(b, float), rtol=REFIT_RTOL, atol=REFIT_ATOL)
+        return None if ok else path
+    if isinstance(a, float) and isinstance(b, float):
+        return None if np.isclose(a, b, rtol=REFIT_RTOL, atol=REFIT_ATOL) else path
+    return None if a == b else path
+
+
 def load_r7_lm(path=None) -> "LMModel | None":
-    """The R7 LM: None when the JSON is missing, else the picked variant refitted deterministically on the gated rows of the
-    committed `lm_table.csv` (next to the JSON; its sha256 must match, else ValueError), with the lomo band and the JSON as
-    `model.r7_meta_`. `path=None` resolves to `R7_LM_JSON` when called. A refit of the same rows, not a new fit."""
+    """The R7 LM: None when the JSON is missing, else the model built from the stored `coefficients` (Ruling 77), with the lomo
+    band and the JSON as `model.r7_meta_`. Raises ValueError for an unknown schema or a missing key (`calibrated_ok`, `gated_quants`
+    and `coefficients` never default), for a changed `lm_table.csv` (sha256), and when a refit of the picked variant on the gated rows
+    of `lm_table.csv` differs from the stored numbers beyond REFIT_RTOL (the check that the code still reproduces the fit). The
+    stored numbers are the model; the refit only checks. `path=None` resolves to `R7_LM_JSON` when called."""
     path = Path(R7_LM_JSON if path is None else path)
     if not path.is_file():
         return None
     meta = json.loads(path.read_text())
+    if meta.get("schema") != R7_LM_SCHEMA:
+        raise ValueError(f"{path}: schema {meta.get('schema')!r} is not {R7_LM_SCHEMA!r}")
+    miss = [k for k in R7_LM_KEYS if k not in meta]
+    if miss:
+        raise ValueError(f"{path}: missing {', '.join(miss)} (schema {R7_LM_SCHEMA} requires {', '.join(R7_LM_KEYS)})")
     table = path.parent / meta["lm_table"]
     if not table.is_file():
         raise ValueError(f"{path}: lm_table {table} is missing")
     got = _file_sha256(table)
     if got != meta["lm_table_sha256"]:
         raise ValueError(f"{table}: sha256 {got} differs from the {meta['lm_table_sha256']} that {path.name} was written for")
-    t = pd.read_csv(table)
-    t = t[t["quant"].isin(meta["gated_quants"])].reset_index(drop=True)
-    model = LMModel().fit(t, meta["params"]).set_band(meta["band"], meta["band_source"])
+    model = LMModel.from_state(meta["coefficients"])
+    bad = _state_diff(meta["coefficients"], LMModel().fit(_gated_rows(table), meta["params"]).state())
+    if bad:
+        raise ValueError(f"{path}: a refit from {table.name} differs from the stored coefficients at {bad} "
+                         f"(rtol {REFIT_RTOL}): the fitting code or the table changed")
+    model.set_band(meta["band"], meta["band_source"])
     model.r7_meta_ = meta
     return model
 

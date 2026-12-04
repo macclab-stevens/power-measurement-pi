@@ -308,16 +308,17 @@ def cmd_mission_replay(args) -> int:
 
 
 def _lm_quote(args, bundle, prof, timings=None) -> tuple:
-    """(lm.LMModel or None, tiers.Context) of a mission-predict run: the R7 LM (`lm.load_r7_lm`, None when lm_model.json is missing)
-    and the `--lm-timing` records, with their warnings on stderr like `--timing`'s. `timings` (the `--timing` image records) make a
-    timed model phase calibrated in its quote tier."""
+    """(lm.LMModel or None, tiers.Context) of a mission-predict run: the R7 LM (`lm.load_r7_lm`, None when lm_model.json is missing
+    and None without a `generate` phase in the profile: a vision-only mission never reads lm_table.csv) and the `--lm-timing` records,
+    with their warnings on stderr like `--timing`'s. `timings` (the `--timing` image records) make a timed model phase calibrated in
+    its quote tier."""
     import lm
     import tiers
     warns: list = []
     lmt = lm.load_lm_timing(args.lm_timing, warns) if args.lm_timing else {}
     for w in warns:
         print(f"warning: {w}", file=sys.stderr)
-    lm_model = lm.load_r7_lm()
+    lm_model = lm.load_r7_lm() if any(ph["kind"] == "generate" for ph in prof["phases"]) else None      # M7: vision-only never touches lm_table.csv
     return lm_model, tiers.quote_context(bundle, timings=timings, lm_model=lm_model, lm_timings=lmt, cpu_mhz=prof["cpu_mhz"])
 
 
@@ -556,8 +557,8 @@ def add_mission_predict_args(p) -> None:
     p.add_argument("--timing", action="append", metavar="PATH",
                    help="R7 calibrated tier: an r7-timing-1 file from src/timing.py, or a directory of them (repeatable); a model "
                         "with a timing at its fp32 (model, imgsz) gets measured latency x predicted power, the others stay blind")
-    p.add_argument("--lm-timing", nargs="+", metavar="PATH",
-                   help="R7 calibrated LLM tier: r7-timing-1 files from src/timing.py --task lm (or folders of them); a generate "
+    p.add_argument("--lm-timing", action="append", metavar="PATH",
+                   help="R7 calibrated LLM tier: an r7-timing-1 file from src/timing.py --task lm, or a folder of them (repeatable); a generate "
                         "phase needs a record at the mission clock with both prefill and decode (or both rates in the profile), "
                         "and P4-c met in lm_model.json; blind LLM quotes stay refused")
     p.add_argument("--battery-wh", type=float, help="battery capacity in Wh (or --mah and --volts)")

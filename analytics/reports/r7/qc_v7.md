@@ -1,5 +1,7 @@
 protocol_commit 58d64e524279359f3f97f787b9f9abdea850008f plan docs/superpowers/plans/2026-12-03-r7-ingest.md
 
+v7 label vocabulary (Ruling 52): the known phase labels here are `qc.R7_KNOWN`, which extends R6's by the run-time mission phases `mission:<i>:<kind>` and the end-of-run marker `done` (a harness event that run.py writes in every cell; a trace sample falls inside its interval in 1 of 254 v7 cells by coincidence). R6's own QC, tables and frozen outputs do not use the extension.
+
 # QC report
 
 254 cells; included 254, primary 254, excluded 0. Rules are applied by `analytics/qc.py` with the bounds below (`analytics/config.toml`, `[qc]`). Per-cell values: `qc_cells.csv`.

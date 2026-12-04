@@ -506,6 +506,7 @@ def run_env(tmp_path, monkeypatch):
     log = tmp_path / "runs.jsonl"
     monkeypatch.setattr(runlog, "DEFAULT_LOG", log)
     monkeypatch.setattr(r7, "OUT", tmp_path / "r7out")
+    monkeypatch.setattr(r7, "PHASE3_RUNLOG", tmp_path / "phase3_runlog.jsonl")        # not the committed copy of the real runs
     t, desc = _synth()
     sha = hashlib.sha256(t.to_csv(index=False).encode()).hexdigest()
     monkeypatch.setattr(r7, "load_table", lambda: (t, desc, sha))
@@ -604,6 +605,41 @@ def test_latest_run_picks_the_latest_matching_line_with_a_parquet(run_env):
     assert r["run_id"] == "new" and Path(r["path"]) == out / "new.parquet"
     assert r7.latest_run("S-LOMO", "mean_P_W", "r7", "B") is None          # "stale" has no parquet either
     assert r7.latest_run("S-LVO", "mean_P_W", "r7", "A") is None
+
+
+def test_latest_run_reads_the_committed_runlog_too_and_prefers_the_working_log(run_env):
+    """I1 (Ruling 76): the Phase 3 run lines are committed in reports/r7/phase3_runlog.jsonl, not in the never-staged runs.jsonl."""
+    tmp, log, *_ = run_env
+    out = settings.derived_dir() / "mode_a_r7"
+    out.mkdir(parents=True, exist_ok=True)
+    for rid in ("c1", "c2", "w1"):
+        pd.DataFrame({"a": [1]}).to_parquet(out / f"{rid}.parquet")
+    _log_line(r7.PHASE3_RUNLOG, run_id="c1", wall_s=1.0)
+    _log_line(r7.PHASE3_RUNLOG, run_id="c2", target="energy_mJ", wall_s=2.0)
+    r = r7.latest_run("S-LOMO", "mean_P_W", "r7", "A")                                    # no working log at all
+    assert r["run_id"] == "c1" and r["wall_s"] == 1.0
+    assert r7.latest_run("S-LOMO", "energy_mJ", "r7", "A")["run_id"] == "c2"
+    _log_line(log, run_id="c1", wall_s=9.0)                                              # the same run in the working log: its line wins
+    r = r7.latest_run("S-LOMO", "mean_P_W", "r7", "A")
+    assert r["run_id"] == "c1" and r["wall_s"] == 9.0
+    _log_line(log, run_id="w1")                                                          # a later working-log run is the latest
+    assert r7.latest_run("S-LOMO", "mean_P_W", "r7", "A")["run_id"] == "w1"
+    assert r7.latest_run("S-LOMO", "mean_P_W", "r7", "B") is None
+
+
+def test_real_phase3_runs_resolve_from_the_committed_runlog_alone(tmp_path, monkeypatch):
+    """I1: with an empty working log all eight Phase 3 runs still resolve, to the run ids phase3_exit.csv cites."""
+    monkeypatch.setattr(runlog, "DEFAULT_LOG", tmp_path / "empty.jsonl")
+    sha = hashlib.sha256(pd.read_csv(r7.TABLE).to_csv(index=False).encode()).hexdigest()          # as load_table computes it
+    recs = {n: r7.latest_run(*r7.RUNS[n], sha) for n in r7.RUNS}
+    if not (settings.derived_dir() / r7.RUN_DIR).is_dir():
+        pytest.skip("the Phase 3 parquets (derived/mode_a_r7) are not present")
+    assert all(recs.values()), [n for n, r in recs.items() if r is None]
+    ex = pd.read_csv(r7.OUT / "phase3_exit.csv").set_index("criterion_id")
+    assert ex.loc["P3-a", "evidence"] == f"run 1 {recs[1]['run_id']}" and ex.loc["P3-b", "evidence"] == f"run 2 {recs[2]['run_id']}"
+    lines = [json.loads(l) for l in r7.PHASE3_RUNLOG.read_text().splitlines()]
+    assert len(lines) == 8 and {l["command"] for l in lines} == {r7.RUN_COMMAND} and {l["table_sha256"] for l in lines} == {sha}
+    assert {l["protocol_commit"] for l in lines} == {"58d64e524279359f3f97f787b9f9abdea850008f"}
 
 
 def test_stale_runs_are_not_used(run_env):
@@ -1007,12 +1043,14 @@ def test_exit_checks_out_resolves_at_call_time(tmp_path, monkeypatch):
         r7.exit_checks()
 
 
-def test_consequence_has_text_for_every_criterion_and_no_digits_of_numbers():
+def test_consequence_has_a_protocol_text_for_every_criterion():
     assert set(r7.CONSEQUENCE) == {"P3-a", "P3-b", "P4-a", "P4-b", "P4-c", "P5-a", "P5-b"}
     assert "Ruling 34" in r7.CONSEQUENCE["P3-a"] and "bundle stays the quote model" in r7.CONSEQUENCE["P3-a"]
     assert "calibrated LLM check not met (Phase 4)" in r7.CONSEQUENCE["P4-c"]
     assert "Ruling 33" in r7.CONSEQUENCE["P4-a"]
     assert "widened band" in r7.CONSEQUENCE["P5-a"]
+    assert "no model iteration" in r7.CONSEQUENCE["P3-a"] and "no model iteration" in r7.CONSEQUENCE["P3-b"]     # protocol P3 "On a miss"
+    assert "not met" not in r7.CONSEQUENCE["P5-b"] and "deferred" in r7.CONSEQUENCE["P5-b"]      # no unprotocolled "reads deferred as not met"
 
 
 def test_exit_checks_cli_writes_csv_and_md_with_consequences_only_for_misses(tmp_path, monkeypatch, capsys):
@@ -1108,3 +1146,148 @@ def test_mission_predict_timing_dir_makes_the_timed_phase_calibrated_in_the_tier
     out, timed = tier_rows(["--timing", str(d)])
     assert timed["resnet18"]["quote_tier"] == "calibrated" and timed["mbv3"]["quote_tier"] != "calibrated"
     assert "calibrated: valid timing record (phases 2)" in out.split("tiers (support tier")[1]
+
+
+# ------------------------------------------------------------------ final fix round (Rulings 75-78)
+
+def test_exit_checks_refuses_a_status_outside_exit_statuses(tmp_path, monkeypatch):
+    _exit_env(tmp_path, monkeypatch)
+    bad = FIXTURE_ROWS[4][0].copy()
+    bad["status"] = "mostly met"
+    pd.DataFrame([bad, FIXTURE_ROWS[4][1], FIXTURE_ROWS[4][2]], columns=r7.EXIT_COLUMNS).to_csv(tmp_path / "phase4_exit.csv", index=False)
+    with pytest.raises(ValueError, match=r"statuses \['mostly met'\]"):
+        r7.exit_checks()
+    assert r7.main(["exit-checks"]) == 1 and not (tmp_path / "exit_checks.md").exists()
+
+
+def test_exit_checks_cli_refuses_and_writes_nothing_when_a_hashed_file_is_missing(tmp_path, monkeypatch, capsys):
+    """The shas the markdown header reads are read inside the refusal: a missing lm_model.json is a refusal, not a traceback."""
+    _exit_env(tmp_path, monkeypatch)
+    (tmp_path / "lm_model.json").unlink()
+    assert r7.main(["exit-checks"]) == 1
+    assert "lm_model.json" in capsys.readouterr().out and not (tmp_path / "exit_checks.csv").exists() and not (tmp_path / "exit_checks.md").exists()
+
+
+def test_exit_checks_md_is_honest_about_lm_exploratory_and_points_at_the_feature_notes(tmp_path, monkeypatch):
+    _exit_env(tmp_path, monkeypatch)
+    assert r7.main(["exit-checks"]) == 0
+    md = (tmp_path / "exit_checks.md").read_text()
+    line = next(l for l in md.splitlines() if l.startswith("- `lm_exploratory.csv`"))
+    assert "spent-holdout" not in line and "spent holdout" not in line                       # M5: the file holds none
+    assert "hot-class" in line and "probe" in line and "bf16" in line
+    assert "phase3_exit.md" in md and "Feature notes" in md and "Ruling 55" in md           # M6: where the feature rulings are disclosed
+
+
+def test_p0_and_p3_count_guards():
+    led = pd.read_csv(r7.OUT / "v7_ledger.csv")
+    assert r7.check_p0_counts(led) == []
+    assert any("cells" in m for m in r7.check_p0_counts(led.iloc[1:]))
+    moved = led.copy()
+    moved.loc[moved["status"] == "excluded", "status"] = "record"
+    assert any("excluded" in m for m in r7.check_p0_counts(moved))
+    t = pd.read_csv(r7.TABLE)
+    assert r7.check_p3_counts(t) == []
+    assert any("configurations" in m for m in r7.check_p3_counts(t.iloc[1:]))
+    assert any("fp16" in m for m in r7.check_p3_counts(t[t["precision"] != "fp16"]))
+
+
+def test_table_cli_refuses_and_writes_nothing_when_the_counts_differ(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(r7, "TABLE", tmp_path / "mode_a_configs_r7.csv")
+    monkeypatch.setattr(r7, "OUT", tmp_path)
+    monkeypatch.setattr(r7, "_inputs", lambda: (None, None))
+    monkeypatch.setattr(r7, "build_table", lambda inputs=None: (pd.read_csv(REAL_TABLE).iloc[1:], None))
+    assert r7.main(["table"]) == 1
+    assert "table refuses" in capsys.readouterr().out and not (tmp_path / "mode_a_configs_r7.csv").exists()
+
+
+REAL_TABLE = settings.HERE / "reports" / "r7" / "mode_a_configs_r7.csv"
+
+
+def test_ingest_cli_refuses_and_writes_nothing_when_the_counts_differ(real_v7, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(r7, "OUT", tmp_path)
+    monkeypatch.setattr(r7, "check_p0_counts", lambda ledger: ["cells: 253, expected 254"])
+    assert r7.main(["ingest"]) == 1
+    assert "ingest refuses" in capsys.readouterr().out and list(tmp_path.iterdir()) == []
+
+
+def test_ingest_qc_report_states_the_extended_label_vocabulary(real_v7, tmp_path, monkeypatch):
+    monkeypatch.setattr(r7, "OUT", tmp_path)
+    assert r7.main(["ingest"]) == 0
+    md = (tmp_path / "qc_v7.md").read_text()
+    assert "Ruling 52" in md and "mission:" in md and "`done`" in md and "qc.R7_KNOWN" in md
+
+
+def test_peripheral_drift_guard_reads_its_qc_input_from_out(real_v7, tmp_path):
+    """M12: `check_peripheral_drift(out=...)` rebuilds from out/qc_v7.csv, not r7.OUT's."""
+    for f in ("peripheral_power.csv", "qc_v7.csv"):
+        (tmp_path / f).write_bytes((r7.OUT / f).read_bytes())
+    r7.check_peripheral_drift(out=tmp_path)
+    q = pd.read_csv(tmp_path / "qc_v7.csv")
+    q.loc[q["cell_id"] == "r7p_camera_fps15_2400_r00", "primary"] = False
+    q.to_csv(tmp_path / "qc_v7.csv", index=False)
+    with pytest.raises(ValueError, match="drifts"):
+        r7.check_peripheral_drift(out=tmp_path)
+    r7.check_peripheral_drift()                                                                # r7.OUT's own QC is untouched
+
+
+# every outputs the five cheap commands write, with how the committed copy is compared: bytes, except the fit-derived files, whose
+# floats are compared at rtol 1e-9 when the bytes differ (another BLAS may change the last digits of a ridge or NNLS fit)
+REGEN_FILES = ("qc_v7.csv", "qc_v7.md", "v7_ledger.csv", "v7_derive_check.csv", "mode_a_configs_r7.csv",
+               "lm_table.csv", "lm_lomo.csv", "lm_calibrated.csv", "lm_exploratory.csv", "lm_model.json", "phase4_exit.csv", "phase4_exit.md",
+               "peripheral_cells.csv", "peripheral_power.csv", "duty_check.csv", "phase5_exit.csv", "phase5_exit.md",
+               "phase3_scores.csv", "phase3_rows.csv", "phase3_exit.csv", "phase3_exit.md", "exit_checks.csv", "exit_checks.md")
+FLOAT_TOLERANT = ("lm_lomo.csv", "lm_calibrated.csv", "lm_exploratory.csv", "phase4_exit.csv", "lm_model.json")
+
+
+def _same_floats(name, got: Path, want: Path) -> bool:
+    if name == "lm_model.json":
+        import lm
+        a, b = json.loads(got.read_text()), json.loads(want.read_text())
+        return lm._state_diff(a.pop("coefficients"), b.pop("coefficients")) is None and a == b
+    a, b = pd.read_csv(got), pd.read_csv(want)
+    if list(a.columns) != list(b.columns) or len(a) != len(b):
+        return False
+    for c in a.columns:
+        if pd.api.types.is_float_dtype(a[c]) and pd.api.types.is_float_dtype(b[c]):
+            if not np.allclose(a[c], b[c], rtol=1e-9, atol=1e-12, equal_nan=True):
+                return False
+        elif not a[c].fillna("").astype(str).equals(b[c].fillna("").astype(str)):
+            return False
+    return True
+
+
+def test_regenerating_the_cheap_outputs_reproduces_the_committed_reports(real_v7, tmp_path, monkeypatch):
+    """Ruling 78: ingest, table, lm, peripheral, phase3 (from the committed runlog and the parquets) and exit-checks run into a tmp
+    folder; each output must equal the committed file byte for byte, the fit-derived ones (FLOAT_TOLERANT) at rtol 1e-9 when the
+    bytes differ. The failure names the file. A fit-derived file that passed on tolerance is replaced by the committed bytes before
+    exit-checks, so the shas exit_checks.md carries compare on bytes."""
+    import lockbox5
+    committed = r7.OUT
+    monkeypatch.setattr(lockbox5, "MANIFEST", settings.HERE / "reports" / "r6" / "lockbox5_frozen.json")      # the duty check prices on the R6 bundle
+    monkeypatch.setattr(r7, "OUT", tmp_path)
+    monkeypatch.setattr(r7, "TABLE", tmp_path / "mode_a_configs_r7.csv")
+    monkeypatch.setattr(runlog, "DEFAULT_LOG", tmp_path / "no_working_log.jsonl")          # phase3 finds its runs in the committed log
+    for cmd in ("ingest", "table", "lm", "peripheral"):
+        assert r7.main([cmd]) == 0, cmd
+    sha = hashlib.sha256(pd.read_csv(r7.TABLE).to_csv(index=False).encode()).hexdigest()
+    have_runs = all(r7.latest_run(*r7.RUNS[n], sha) is not None for n in r7.RUNS)
+    phase3_ran = r7.main(["phase3"]) == 0 if have_runs else False
+    if not phase3_ran:                                                                       # inputs of exit-checks, not compared
+        for f in ("phase3_exit.csv", "phase3_exit.md", "phase3_scores.csv", "phase3_rows.csv"):
+            (tmp_path / f).write_bytes((committed / f).read_bytes())
+    tolerated = []
+    for name in REGEN_FILES[:-2]:
+        got, want = tmp_path / name, committed / name
+        if got.read_bytes() == want.read_bytes():
+            continue
+        if name in FLOAT_TOLERANT and _same_floats(name, got, want):
+            tolerated.append(name)
+            got.write_bytes(want.read_bytes())
+            continue
+        pytest.fail(f"{name} differs from the committed reports/r7/{name}")
+    assert r7.main(["exit-checks"]) == 0
+    for name in REGEN_FILES[-2:]:
+        assert (tmp_path / name).read_bytes() == (committed / name).read_bytes(), f"{name} differs from the committed reports/r7/{name}"
+    print(f"float-tolerant comparisons used for: {tolerated or 'none (every file byte-identical)'}")
+    if not phase3_ran:
+        pytest.skip("the Phase 3 parquets (derived/mode_a_r7) are absent: every other output reproduced, phase3 was not regenerated")

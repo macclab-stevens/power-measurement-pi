@@ -650,3 +650,42 @@ def test_real_q1_quote_carries_tiers_and_keeps_the_pinned_total(monkeypatch, cap
     assert {r["quote_tier"] for r in rows} <= {"blind-supported", "wide"}
     assert "refuse" not in out.split("per image:")[0].replace("refused", "") and "flag: refused phase" not in out
     assert "tiers (support tier" in out
+
+
+# ------------------------------------------------------------------ final fix round M10: the R5 and R6 quote paths are copies
+
+def test_mixed_mission_gives_identical_tiers_refusals_and_flags_on_the_r5_and_r6_bundle_paths(frozen, tmp_path, monkeypatch):
+    """lockbox4.predict_mission and lockbox5.predict_mission carry copies of the tier / refusal / LM-rate block. One mission with
+    idle, infer (fp32, batch 2, fp16), camera, radio and generate phases (blind, timed, both profile rates, threads 2) goes through both;
+    the tiers, the refusals (which phases are unpriced, and why) and the flags agree. The Wi-Fi flag is the one intended difference:
+    the R5 bundle has no R6 idle to take the delta against (compose says so), so it is compared on its own."""
+    import lm
+    import tiers
+    from test_lockbox4 import GEN, _lm_json, _lm_timing_dir
+    m = _lm_json(tmp_path, monkeypatch)
+    b = lockbox5.load_bundle()
+    both = {"tokens_per_s": 25.0, "prefill_tokens_per_s": 500.0}
+    inf = lambda **kw: {"kind": "infer", "model": "mbv3", "imgsz": 224, "n_images": 3, **kw}      # noqa: E731
+    prof = {"rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [
+        {"kind": "idle", "duration_s": 20}, inf(), inf(batch=2), inf(quant="fp16"),
+        {"kind": "camera", "duration_s": 10, "fps": 15}, {"kind": "radio", "duration_s": 10, "mode": "idle"},
+        {"kind": "radio", "duration_s": 10, "mode": "tx", "mbps": 5, "target": "h:9"},
+        {**GEN},                                                                    # timed below (record at the clock)
+        {**GEN, "model": "smollm2-360m"},                                           # no record, no rates: blind, refused
+        {**GEN, **both}, {**GEN, **both, "threads": 2}]}
+    tc = tiers.quote_context(b, lm_model=m, lm_timings=lm.load_lm_timing(_lm_timing_dir(tmp_path)), cpu_mhz=2400)
+    r6 = lockbox5.predict_mission(prof, b["ctx"], b["load_model"], b["swap_model"], b["idle_model"], b["idle"], b["offsets"], b["share"],
+                                  lm=m, tier_ctx=tc)
+    r5 = lockbox4.predict_mission(prof, b["ctx"], b["load_model"], b["idle"], b["offsets"], b["share"], lm=m, tier_ctx=tc)
+    assert r5["tiers"] == r6["tiers"] and {v["tier"] for v in r6["tiers"].values()} >= {"calibrated", "refuse", "blind-supported"}
+    unpriced = lambda r: [(p["i"], p.get("reason")) for p in r["phases"] if p["E_J"] is None]       # noqa: E731
+    assert unpriced(r5) == unpriced(r6) and {i for i, _ in unpriced(r6)} == {2, 3, 8, 10}
+    assert r5["complete"] == r6["complete"] is False
+    keep = lambda r: [f for f in r["flags"] if "Wi-Fi" not in f]                                   # noqa: E731
+    assert keep(r5) == keep(r6)
+    gen = lambda r: [p["E_J"] for p in r["phases"] if p["kind"] == "generate"]                     # noqa: E731
+    assert gen(r5) == pytest.approx(gen(r6))
+    wifi6 = [f for f in r6["flags"] if "Wi-Fi" in f]
+    assert len(wifi6) == 1 and "add about" in wifi6[0]
+    assert [f for f in r5["flags"] if "Wi-Fi" in f] == ["Wi-Fi association delta not computed at fan full: it is defined against "
+                                                         "the R6 fan-full idle"]
