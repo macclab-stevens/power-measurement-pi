@@ -548,3 +548,119 @@ def test_explain_always_says_for_this_pi_5_unit():
                                     "phases": [{"kind": "idle", "duration_s": 10}]}, _ctx(), _load_model(), IDLE)
     out = lockbox4.explain(res)
     assert out.count("for this Pi 5 unit") == 1 and "battery:" not in out
+
+
+# ------------------------------------------------------------------ Task 6: generate phases in mission-predict (LM model + LM timings)
+
+def _lm_json(tmp_path, monkeypatch, ok=True):
+    """A fixture lm_model.json written by lm.write_lm_model from a synthetic table; lm.R7_LM_JSON points at it."""
+    import lm
+    from test_lm import _synthetic_table
+    t = _synthetic_table()
+    t["n_cells"] = 2
+    t["role"] = np.where(t["quant"] == "bf16", "p4-bf16", "p4")
+    d = tmp_path / "lmr7"
+    d.mkdir()
+    t.to_csv(d / "lm_table.csv", index=False)
+    monkeypatch.setattr(lm, "R7_LM_JSON", d / "lm_model.json")
+    lm.write_lm_model(d / "lm_table.csv", "L0", {"alpha": 1.0}, 0.2, {"P4-a": "met", "P4-b": "met", "P4-c": "met" if ok else "not met"}, "t")
+    return lm.load_r7_lm()
+
+
+def _lm_timing_dir(tmp_path, modes=("prefill", "decode"), mhz=2400, name="lmt"):
+    from test_lm import _timing
+    d = tmp_path / name
+    d.mkdir()
+    for m in modes:
+        _timing(d, f"{m}.json", mode=m, mean=2.0 * 128 if m == "prefill" else 40.0, cpu_mhz_requested=mhz, arm_mhz_max=mhz)
+    return d
+
+
+GEN = {"kind": "generate", "model": "smollm2-135m", "quant": "fp32", "prompt_tokens": 128, "new_tokens": 32}
+
+
+def _gen_profile(**kw):
+    return {"name": "G", "rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [{"kind": "idle", "duration_s": 5}, {**GEN, **kw}]}
+
+
+def _quote(prof, lm_model, tim_dir=None):
+    """lockbox4.predict_mission as the CLI calls it: tier_ctx from tiers.quote_context."""
+    import lm
+    import tiers
+    ctx = _ctx()
+    timings = lm.load_lm_timing(tim_dir) if tim_dir else {}
+    tc = tiers.quote_context({"ctx": ctx, "man": {}}, lm_model=lm_model, lm_timings=timings, cpu_mhz=prof["cpu_mhz"])
+    return lockbox4.predict_mission(prof, ctx, _load_model(), IDLE, None, {"nov2026": 0.07}, lm=lm_model, tier_ctx=tc)
+
+
+def test_generate_phase_quote_rules(tmp_path, monkeypatch):
+    import tiers
+    prof = _gen_profile()
+    r = lockbox4.predict_mission(prof, _ctx(), _load_model(), IDLE, None, None)               # no LM files at all
+    assert not r["complete"] and any("no LM training data" in f for f in r["flags"])
+    m = _lm_json(tmp_path, monkeypatch)
+    r = _quote(prof, m)                                                                       # LM data, no timing
+    assert not r["complete"] and any(f.startswith("refused phase 1 (generate smollm2-135m): " + tiers.LLM_BLIND_REFUSE) for f in r["flags"])
+    d = _lm_timing_dir(tmp_path)
+    r = _quote(prof, m, d)                                                                    # complete record at the clock
+    assert r["complete"] and r["phases"][1]["tier"] == "calibrated"
+    assert any(f.startswith("LM timing scale uncalibrated") for f in r["flags"])
+    pre, dec = m.predict("smollm2-135m", "fp32", 128, 2400), m.predict("smollm2-135m", "fp32", 128 + 16, 2400)
+    exp = (128 * 2.0 * pre["prefill_P_W"] + 32 * 40.0 * dec["decode_P_W"]) / 1000.0           # _generate: time per token x predicted power
+    assert r["phases"][1]["E_J"] == pytest.approx(exp, rel=1e-9)
+    r = _quote(prof, m, _lm_timing_dir(tmp_path, mhz=1500, name="other"))                     # record at another clock
+    assert not r["complete"] and tiers.LLM_BLIND_REFUSE in r["flags"][0]
+    (tmp_path / "bad").mkdir()
+    r = _quote(prof, _lm_json(tmp_path / "bad", monkeypatch, ok=False), d)                    # P4-c not met
+    assert not r["complete"] and "calibrated LLM check not met (Phase 4)" in " ".join(r["flags"])
+    r = _quote(_gen_profile(quant="bf16"), m, d)
+    assert not r["complete"] and "LM precision bf16 is not a training precision" in " ".join(r["flags"])
+
+
+def test_generate_phase_one_source_rule(tmp_path, monkeypatch):
+    m = _lm_json(tmp_path, monkeypatch)
+    for modes, word in ((("decode",), "prefill"), (("prefill",), "decode")):                  # incomplete record
+        r = _quote(_gen_profile(), m, _lm_timing_dir(tmp_path, modes, name="inc_" + word))
+        assert not r["complete"] and f"lacks {word} (both modes needed)" in " ".join(r["flags"])
+    both = {"tokens_per_s": 25.0, "prefill_tokens_per_s": 500.0}
+    for d in (None, _lm_timing_dir(tmp_path, name="full1")):                                  # both profile rates, with and without a record
+        r = _quote(_gen_profile(**both), m, d)
+        assert r["complete"] and "LM rates from the profile (no timing record used)" in r["flags"]
+        assert not any(f.startswith("LM timing scale") for f in r["flags"])
+        assert r["phases"][1]["E_J"] == pytest.approx(_quote(_gen_profile(**both), m)["phases"][1]["E_J"])
+    for d in (None, _lm_timing_dir(tmp_path, name="full2")):                                  # one profile rate, with and without a record (the mix)
+        r = _quote(_gen_profile(tokens_per_s=25.0), m, d)
+        assert not r["complete"] and "needs both from one source" in " ".join(r["flags"])
+
+
+def test_cli_mission_predict_lm_timing(bundle, tmp_path, monkeypatch, capsys):
+    _lm_json(tmp_path, monkeypatch)
+    prof = tmp_path / "gen.json"
+    prof.write_text(json.dumps(_gen_profile()))
+    assert cli.main(["mission-predict", str(prof)]) == 0
+    assert "flag: refused phase 1 (generate smollm2-135m): blind LLM not confirmed" in capsys.readouterr().out
+    assert cli.main(["mission-predict", str(prof), "--lm-timing", str(_lm_timing_dir(tmp_path))]) == 0
+    assert "flag: LM timing scale uncalibrated" in capsys.readouterr().out
+    assert cli.main(["mission-predict", str(prof), "--lm-timing", str(tmp_path / "missing")]) == 1
+    assert "error:" in capsys.readouterr().err
+    monkeypatch.setattr(__import__("lm"), "R7_LM_JSON", tmp_path / "none.json")              # no lm_model.json: no LM data
+    assert cli.main(["mission-predict", str(prof)]) == 0
+    assert "no LM training data" in capsys.readouterr().out
+
+
+def test_real_lm_quote_is_near_the_measured_energy(real_v7, tmp_path):
+    """Sanity (not an exit check): a timing record built from the real run_meta latencies of one cell, priced with the real
+    lm_model.json, lands within 10 % of 128 x prefill_mJ + 32 x decode_mJ from lm_table.csv."""
+    import lm
+    from test_lm import _timing
+    meta = json.loads((settings.data_root() / "v7" / "cells" / "r7lm_smollm2-135m_int8d_s128_2400_r00" / "run_meta.json").read_text())
+    for mode, v in meta["latency_ms_per_mode"].items():
+        _timing(tmp_path, f"{mode}.json", mode=mode, quant="int8-dynamic", seq=128, mean=float(v["mean"]),
+                cpu_mhz_requested=2400, arm_mhz_max=2400)
+    model = lm.load_r7_lm()
+    r = _quote(_gen_profile(quant="int8-dynamic", new_tokens=32), model, tmp_path)
+    tab = pd.read_csv(lm.R7_LM_JSON.parent / "lm_table.csv")
+    row = tab[(tab["model"] == "smollm2-135m") & (tab["quant"] == "int8-dynamic") & (tab["seq"] == 128) & (tab["cpu_mhz"] == 2400)].iloc[0]
+    ref = (128 * row["prefill_mJ_per_token"] + 32 * row["decode_mJ_per_token"]) / 1000.0
+    print(f"real LM sanity: quoted {r['phases'][1]['E_J']:.3f} J vs table {ref:.3f} J")
+    assert r["phases"][1]["tier"] == "calibrated" and r["phases"][1]["E_J"] == pytest.approx(ref, rel=0.10)

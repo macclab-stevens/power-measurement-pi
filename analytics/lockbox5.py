@@ -211,17 +211,18 @@ def predict_per_image(ctx: lockbox4.Ctx, keys, cpu_mhz, rig: str = "nov2026") ->
 
 def predict_mission(profile: dict, ctx: lockbox4.Ctx, load_model: mission.LoadModel, swap_model: mission.LoadModel,
                     idle_model: mission.IdleModel, idle: pd.DataFrame, offsets: dict | None = None,
-                    share: dict | None = None, per_image_override: dict | None = None, train_precisions=None) -> dict:
+                    share: dict | None = None, per_image_override: dict | None = None, train_precisions=None, lm=None, tier_ctx=None) -> dict:
     """mission.compose of `profile` (analytics format; `repeat` items are expanded; kinds idle, cold_start / load, swap, infer)
     with per-image predictions from `ctx`, the cold-start and swap models, the idle-decay model and the frozen idle table. Adds
     profile (the expanded one), per_image, board_J and harness_share to the result (as `lockbox4.predict_mission`). `per_image_override` ({(model, imgsz): PerImage}, the R7
     calibrated tier) replaces the blind per-image prediction of those keys. A model phase whose precision is not in
     `train_precisions` (default: the bundle's FIXED precision, fp32) is refused, not priced: Ruling 34, `tiers.precision_refusal`,
-    timed or not (complete is False and the phase record carries the reason)."""
+    timed or not (complete is False and the phase record carries the reason). `lm` and `tier_ctx` as `lockbox4.predict_mission`:
+    generate phases are priced from the LM model when `tiers` calls them calibrated, else refused."""
     prof = {**profile, "phases": mission.expand_repeats(profile["phases"])}
     mission.validate_profile(prof)
     lockbox4.check_offsets(prof, offsets)
-    refuse = tiers.refused_phases(prof["phases"], {FIXED["precision"]} if train_precisions is None else train_precisions)
+    refuse = tiers.refused_phases(prof["phases"], {FIXED["precision"]} if train_precisions is None else train_precisions, tier_ctx)
     live = [p for i, p in enumerate(prof["phases"]) if i not in refuse]
     keys = sorted({mission.phase_key(p) for p in live if p["kind"] in mission.MODEL_KINDS})
     pimg, feats = predict_per_image(ctx, keys, prof["cpu_mhz"], prof["rig"]) if keys else ({}, pd.DataFrame())
@@ -231,13 +232,19 @@ def predict_mission(profile: dict, ctx: lockbox4.Ctx, load_model: mission.LoadMo
     pimg = {**pimg, **{k: v for k, v in (per_image_override or {}).items() if k in pimg}}   # R7 calibrated entries replace blind ones
     params = {lockbox4.row_key(r): (float(r.params), float(r.weight_bytes)) for r in feats.itertuples()}
 
+    lm_flags = []
+    if tier_ctx is not None:        # S8: calibrated generate phases get both rates from one source
+        phases, lm_flags = tiers.with_lm_rates(prof["phases"], tier_ctx, refuse)
+        prof = {**prof, "phases": phases}
+
     def models(kinds, mdl):    # the phase's precision (R7; fp32 unless the phase says otherwise) sets the weight bytes
         return {k: mdl.predict(k[0], k[1], k[2] if len(k) > 2 else "fp32", prof["cpu_mhz"], params=params[k][0],
                                weight_bytes=params[k][1] if len(k) > 2 else None)
                 for k in sorted({mission.phase_key(p) for p in live if p["kind"] in kinds})}
     res = mission.compose(prof, pimg, models(mission.LOAD_KINDS, load_model), lockbox4.idle_for(idle, prof, offsets),
                           offsets if prof["fan_mode"] != "full" else None, swaps=models(("swap",), swap_model),
-                          idle_model=idle_model, refuse=refuse)
+                          idle_model=idle_model, lm=lm, refuse=refuse)
+    res["flags"] += lm_flags
     sh = (share or {}).get(prof["rig"])
     res.update({"profile": prof, "per_image": pimg, "harness_share": sh,
                 "board_J": mission.board(res["E_J"], sh) if sh is not None else None})

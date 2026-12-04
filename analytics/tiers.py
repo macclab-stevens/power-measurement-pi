@@ -59,6 +59,7 @@ class Request:
     seq: int = 0                    # LLM sequence length (the LM timing key is (model, seq, quant))
     op_graph: pd.DataFrame | None = None     # NUC op graph (opdata.load_op_graph): op_class, flops
     unseen_classes: tuple = ()      # M6OpSum.unseen_classes(op graph), when known
+    profile_rates: int = 0          # LLM: how many of tokens_per_s / prefill_tokens_per_s the phase carries (0, 1 or 2)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -70,7 +71,9 @@ class Context:
     macs_hi: float = float("inf")
     trained_classes: frozenset = frozenset()  # op classes in the Pi profile training set
     lm_has_data: bool = False
-    lm_timings: dict = dataclasses.field(default_factory=dict)  # (model, seq, quant) -> valid LM timing record
+    lm_timings: dict = dataclasses.field(default_factory=dict)  # (model, seq, quant) -> valid LM timing record (at the mission clock)
+    lm_quants: frozenset = frozenset()      # the LM model's training precisions (lm_model.json gated_quants); empty = not checked
+    lm_calibrated_ok: bool = True           # P4-c met (lm_model.json calibrated_ok): calibrated generate phases may be quoted
 
 
 @dataclasses.dataclass(frozen=True)
@@ -96,13 +99,87 @@ def precision_refusal(quant, train_precisions, timed: bool = False) -> str | Non
     return f"precision {quant} is not a training precision of the frozen bundle (refuse; tiers.tier_of)"
 
 
-def refused_phases(phases, train_precisions) -> dict:
-    """{phase index: reason} of the model phases (load / cold_start / swap / infer) whose `quant` is not a training precision."""
+def request_of(ph: dict, *, macs: float = float("nan"), novel: bool = False) -> Request:
+    """The one place a phase becomes a `Request` (shared by `refused_phases` and the quote path). A `generate` phase is an LLM
+    request keyed (model, prompt_tokens, quant) with `profile_rates` = how many of its two rates it carries; a model phase
+    (`mission.MODEL_KINDS`) is a vision request; any other kind raises ValueError."""
+    if ph["kind"] == "generate":
+        import lm                                    # lazy, as mission._generate does
+        return Request(model=lm.bare_name(ph["model"]), llm=True, seq=int(ph["prompt_tokens"]), quant=ph.get("quant") or "fp32",
+                       threads=int(ph.get("threads", 4)), batch=1,
+                       profile_rates=sum(bool(ph.get(k)) for k in ("tokens_per_s", "prefill_tokens_per_s")))
+    if ph["kind"] in mission.MODEL_KINDS:
+        return Request(model=ph["model"], imgsz=int(ph["imgsz"]), quant=ph.get("quant") or "fp32", threads=int(ph.get("threads", 4)),
+                       batch=int(ph.get("batch", 1)), macs=macs, novel=novel)
+    raise ValueError(f"no tier request for a {ph['kind']!r} phase")
+
+
+def refused_phases(phases, train_precisions, ctx: Context | None = None) -> dict:
+    """{phase index: reason} of the model phases (load / cold_start / swap / infer) whose `quant` is not a training precision.
+    With `ctx`, every `generate` phase is also tiered (`tier_of(request_of(ph), ctx)`) and refused, with the tier's reason,
+    unless it is calibrated (Ruling 33, P4 "On a miss", S8)."""
     out = {}
     for i, p in enumerate(phases):
         if p["kind"] in mission.MODEL_KINDS and (r := precision_refusal(p.get("quant") or "fp32", train_precisions)):
             out[i] = r
+        elif ctx is not None and p["kind"] == "generate" and (t := tier_of(request_of(p), ctx)).tier != CALIBRATED:
+            out[i] = t.reason
     return out
+
+
+LM_SCALE_FLAG = "LM timing scale uncalibrated (timing.py vs trace latency not measured for LM)"
+LM_PROFILE_FLAG = "LM rates from the profile (no timing record used)"
+
+
+def with_lm_rates(phases, ctx: Context, refuse) -> tuple:
+    """(copies of `phases`, flags): an unrefused `generate` phase without profile rates gets `tokens_per_s` and
+    `prefill_tokens_per_s` from its LM timing record (1000 / ms per token); one with both profile rates stays as is. Never divides
+    by None: a record lacking a mode, no record, or one profile rate reaching here unrefused raises ValueError (`refused_phases`
+    prevents it)."""
+    out, flags = [], []
+    for i, p in enumerate(phases):
+        p = dict(p)
+        if p["kind"] == "generate" and i not in refuse:
+            req = request_of(p)
+            name = f"phase {i} (generate {req.model} seq {req.seq} {req.quant})"
+            if req.profile_rates == 2:
+                if LM_PROFILE_FLAG not in flags:
+                    flags.append(LM_PROFILE_FLAG)
+            elif req.profile_rates == 1:
+                missing = "prefill_tokens_per_s" if p.get("tokens_per_s") else "tokens_per_s"
+                raise ValueError(f"{name}: the profile gives only one rate, {missing} is missing (both from one source)")
+            else:
+                rec = ctx.lm_timings.get((req.model, req.seq, req.quant))
+                miss = [m for m, v in (("prefill", getattr(rec, "prefill_ms_per_token", None)),
+                                       ("decode", getattr(rec, "decode_ms_per_token", None))) if not v]
+                if rec is None or miss:
+                    raise ValueError(f"{name}: no usable LM timing record, missing {', '.join(miss) if rec is not None else 'prefill, decode'}")
+                p["tokens_per_s"] = 1000.0 / rec.decode_ms_per_token
+                p["prefill_tokens_per_s"] = 1000.0 / rec.prefill_ms_per_token
+                if LM_SCALE_FLAG not in flags:
+                    flags.append(LM_SCALE_FLAG)
+        out.append(p)
+    return out, flags
+
+
+def quote_context(bundle: dict, *, timings=None, lm_model=None, lm_timings=None, cpu_mhz) -> Context:
+    """The `Context` of the quote path: the bundle's training models, precisions and MAC range (the R6 `ExtrapolationGuard`'s
+    macs_lo / macs_hi, else unbounded), the image `timings`, and the LM side: `lm_has_data` when an LM model is given, its gated
+    precisions and `calibrated_ok` (Task 4's `lm_model.json`, as `r7_meta_`), and the LM timing records at the pinned `cpu_mhz`
+    (the LM model has no clock transfer, so `ondemand` keeps none). Profile rates are not turned into records: `request_of`
+    counts them."""
+    guard = bundle["ctx"].new["energy_mJ"]["model"]
+    prec = (bundle.get("man") or {}).get("fixed", {}).get("precision")
+    if prec is None:
+        import lockbox4                              # lazy: lockbox4 imports tiers
+        prec = lockbox4.FIXED["precision"]
+    meta = getattr(lm_model, "r7_meta_", None) or {}
+    clock = None if str(cpu_mhz) == "ondemand" else int(float(cpu_mhz))
+    return Context(timings=dict(timings or {}), train_models=frozenset(bundle["ctx"].train_models), train_precisions=frozenset({prec}),
+                   macs_lo=getattr(guard, "macs_lo", 0.0), macs_hi=getattr(guard, "macs_hi", float("inf")),
+                   lm_has_data=lm_model is not None, lm_quants=frozenset(meta.get("gated_quants", ())),
+                   lm_calibrated_ok=bool(meta.get("calibrated_ok", True)),
+                   lm_timings={k[:3]: v for k, v in (lm_timings or {}).items() if clock is not None and k[3] == clock})
 
 
 def trained_flops_fraction(graph: pd.DataFrame, trained) -> float:
@@ -122,9 +199,26 @@ def tier_of(req: Request, ctx: Context) -> Tier:
             return Tier(REFUSE, f"refuse rule threads: {req.threads} threads (trained at 4 only)")
         if req.batch != 1:
             return Tier(REFUSE, f"refuse rule batch: batch {req.batch} (trained at 1 only)")
-        if (req.model, int(req.seq), req.quant) in ctx.lm_timings:
-            return Tier(CALIBRATED, "valid LM timing record")
-        return Tier(REFUSE, LLM_BLIND_REFUSE)
+        if ctx.lm_quants and req.quant not in ctx.lm_quants:
+            return Tier(REFUSE, f"LM precision {req.quant} is not a training precision")
+        key = (req.model, int(req.seq), req.quant)
+        if req.profile_rates == 1:      # S8: both rates from one source, so a mix with a timing record is refused too
+            return Tier(REFUSE, "LM rates: the profile gives only one of tokens_per_s / prefill_tokens_per_s; a calibrated generate "
+                                "phase needs both from one source (an LM timing record at the mission clock, or the profile)")
+        if req.profile_rates == 2:
+            reason = "LM rates from the profile"
+        elif key in ctx.lm_timings:
+            rec = ctx.lm_timings[key]
+            if not getattr(rec, "complete", True):      # an object() record counts as complete
+                miss = "prefill" if getattr(rec, "prefill_ms_per_token", None) is None else "decode"
+                return Tier(REFUSE, f"LM timing record for {req.model} seq {req.seq} {req.quant} at the mission clock lacks "
+                                    f"{miss} (both modes needed)")
+            reason = "valid LM timing record"
+        else:
+            return Tier(REFUSE, LLM_BLIND_REFUSE)
+        if not ctx.lm_calibrated_ok:
+            return Tier(REFUSE, "calibrated LLM check not met (Phase 4)")
+        return Tier(CALIBRATED, reason)
     if req.threads != 4:
         return Tier(REFUSE, f"refuse rule threads: {req.threads} threads (trained at 4 only)")
     if req.batch != 1:

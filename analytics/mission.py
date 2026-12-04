@@ -97,6 +97,12 @@ def phase_key(ph: dict) -> tuple:
     return (ph.get("model"), int(ph["imgsz"])) + (() if q == "fp32" else (q,))
 
 
+def feature_key(r) -> tuple:
+    """(model, imgsz) of a feature row at fp32, else (model, imgsz, precision): the key of `phase_key`. Lives here so `tiers` and
+    `lockbox4` share it without `tiers` importing `lockbox4` (which imports `tiers`); `lockbox4.row_key` is an alias."""
+    return (r.base_model, int(r.imgsz)) + (() if r.precision == "fp32" else (r.precision,))
+
+
 @dataclass(frozen=True)
 class PerImage:
     """Per-image prediction of one (model, imgsz) at the profile's clock, with its 90 % band (energy mJ, latency ms)."""

@@ -307,6 +307,19 @@ def cmd_mission_replay(args) -> int:
     return 0
 
 
+def _lm_quote(args, bundle, prof) -> tuple:
+    """(lm.LMModel or None, tiers.Context) of a mission-predict run: the R7 LM (`lm.load_r7_lm`, None when lm_model.json is missing)
+    and the `--lm-timing` records, with their warnings on stderr like `--timing`'s."""
+    import lm
+    import tiers
+    warns: list = []
+    lmt = lm.load_lm_timing(args.lm_timing, warns) if args.lm_timing else {}
+    for w in warns:
+        print(f"warning: {w}", file=sys.stderr)
+    lm_model = lm.load_r7_lm()
+    return lm_model, tiers.quote_context(bundle, lm_model=lm_model, lm_timings=lmt, cpu_mhz=prof["cpu_mhz"])
+
+
 def cmd_mission_predict(args) -> int:
     import json
     import lockbox4
@@ -329,15 +342,18 @@ def cmd_mission_predict(args) -> int:
                 over, notes = calibrated.predict_per_image_calibrated(b["ctx"], keys, prof["cpu_mhz"], tim,
                                                                       calibrated.load_power_model(b["man"]))
                 cal_flags = notes["flags"] if over else []
+            lm_model, tctx = _lm_quote(args, b, prof)
             res = lockbox5.predict_mission(prof, b["ctx"], b["load_model"], b["swap_model"], b["idle_model"], b["idle"],
                                            b["offsets"], b["share"], per_image_override=over,
-                                           train_precisions={b["man"]["fixed"]["precision"]})
+                                           train_precisions={b["man"]["fixed"]["precision"]}, lm=lm_model, tier_ctx=tctx)
             res["flags"] = [*res["flags"], *cal_flags]
         else:
             if args.timing:
                 raise ValueError("--timing needs the R6 bundle (python lockbox5.py freeze)")
             b = lockbox4.load_bundle()
-            res = lockbox4.predict_mission(prof, b["ctx"], b["load_model"], b["idle"], b["offsets"], b["share"])
+            lm_model, tctx = _lm_quote(args, b, prof)
+            res = lockbox4.predict_mission(prof, b["ctx"], b["load_model"], b["idle"], b["offsets"], b["share"], lm=lm_model,
+                                           tier_ctx=tctx)
         bat = None
         if args.battery_wh is not None or args.mah is not None or args.volts is not None:
             sh = res["harness_share"]          # Ruling 15: the board upper band; without a share the Monsoon one (explain says so)
@@ -539,6 +555,10 @@ def add_mission_predict_args(p) -> None:
     p.add_argument("--timing", action="append", metavar="PATH",
                    help="R7 calibrated tier: an r7-timing-1 file from src/timing.py, or a directory of them (repeatable); a model "
                         "with a timing at its fp32 (model, imgsz) gets measured latency x predicted power, the others stay blind")
+    p.add_argument("--lm-timing", nargs="+", metavar="PATH",
+                   help="R7 calibrated LLM tier: r7-timing-1 files from src/timing.py --task lm (or folders of them); a generate "
+                        "phase needs a record at the mission clock with both prefill and decode (or both rates in the profile), "
+                        "and P4-c met in lm_model.json; blind LLM quotes stay refused")
     p.add_argument("--battery-wh", type=float, help="battery capacity in Wh (or --mah and --volts)")
     p.add_argument("--mah", type=float, help="battery capacity in mAh (with --volts)")
     p.add_argument("--volts", type=float, help="battery nominal voltage (with --mah)")

@@ -230,9 +230,7 @@ class Ctx:
         self.desc_train, self.threshold, self.static_table, self.dirs = desc_train, float(threshold), static_table, tuple(dirs)
 
 
-def row_key(r) -> tuple:
-    """(model, imgsz) of a feature row at fp32, else (model, imgsz, precision): the key of `mission.phase_key`."""
-    return (r.base_model, int(r.imgsz)) + (() if r.precision == "fp32" else (r.precision,))
+row_key = mission.feature_key       # (model, imgsz) at fp32, else (model, imgsz, precision): the key of `mission.phase_key`
 
 
 def predict_per_image(ctx: Ctx, keys, cpu_mhz, rig: str = "nov2026") -> tuple:
@@ -295,24 +293,30 @@ def check_offsets(profile: dict, offsets) -> None:
 
 
 def predict_mission(profile: dict, ctx: Ctx, load_model: mission.LoadModel, idle: pd.DataFrame, offsets: dict | None = None,
-                    share: dict | None = None, train_precisions=None) -> dict:
+                    share: dict | None = None, train_precisions=None, lm=None, tier_ctx=None) -> dict:
     """mission.compose of `profile` (analytics format; `repeat` items are expanded) with per-image predictions from `ctx`, the
     load model and the frozen idle table. Adds profile (the expanded one), board_J and harness_share to the result. A model phase
     whose precision is not in `train_precisions` (default: the bundle's FIXED precision, fp32) is refused, not priced
-    (Ruling 34: `tiers.precision_refusal`)."""
+    (Ruling 34: `tiers.precision_refusal`). `lm` (lm.LMModel) prices `generate` phases; with `tier_ctx` (`tiers.quote_context`) a
+    generate phase is tiered first (Ruling 33, P4, S8): refused unless calibrated, and a timing record's rates fill it."""
     prof = {**profile, "phases": mission.expand_repeats(profile["phases"])}
     mission.validate_profile(prof)
     check_offsets(prof, offsets)
-    refuse = tiers.refused_phases(prof["phases"], {FIXED["precision"]} if train_precisions is None else train_precisions)
+    refuse = tiers.refused_phases(prof["phases"], {FIXED["precision"]} if train_precisions is None else train_precisions, tier_ctx)
     live = [p for i, p in enumerate(prof["phases"]) if i not in refuse]
     keys = sorted({mission.phase_key(p) for p in live if p["kind"] in ("load", "infer")})
     pimg, feats = predict_per_image(ctx, keys, prof["cpu_mhz"], prof["rig"]) if keys else ({}, pd.DataFrame())
     params = {row_key(r): (float(r.params), float(r.weight_bytes)) for r in feats.itertuples()}
+    lm_flags = []
+    if tier_ctx is not None:        # S8: calibrated generate phases get both rates from one source
+        phases, lm_flags = tiers.with_lm_rates(prof["phases"], tier_ctx, refuse)
+        prof = {**prof, "phases": phases}
     loads = {k: load_model.predict(k[0], k[1], k[2] if len(k) > 2 else "fp32", prof["cpu_mhz"], params=params[k][0],
                                    weight_bytes=params[k][1] if len(k) > 2 else None)
              for k in sorted({mission.phase_key(p) for p in live if p["kind"] == "load"})}
     res = mission.compose(prof, pimg, loads, idle_for(idle, prof, offsets), offsets if prof["fan_mode"] != "full" else None,
-                          refuse=refuse)
+                          lm=lm, refuse=refuse)
+    res["flags"] += lm_flags
     sh = (share or {}).get(prof["rig"])
     res.update({"profile": prof, "per_image": pimg, "harness_share": sh,
                 "board_J": mission.board(res["E_J"], sh) if sh is not None else None})

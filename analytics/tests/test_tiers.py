@@ -1,4 +1,6 @@
 """R7 tiers (Task 15): each tier rule, the gate arithmetic in M, the split flags, the not-scored message, R6 output unchanged."""
+import dataclasses
+
 import pandas as pd
 import pytest
 
@@ -244,3 +246,146 @@ def test_energy_gates_need_the_tier_column():
     assert g["gate"] == "G-cal" and not g["passed"] and "tier" in g["value"]
     assert not flags["BATTERY_READY_CORE"]["gates"][0]["passed"] and "tier" in flags["BATTERY_READY_CORE"]["gates"][0]["value"]
     assert tiers.split_flags(fr)["BATTERY_READY_CALIBRATED"]["gates"][0]["passed"]
+
+
+# ---- Task 6: the LM model and LM timings in the quote path (Ruling 33, protocol P4 "On a miss", S8, S9) -------------------------
+class _Rec:
+    """An LM timing record stand-in; `complete` is derived from the modes like lm.LMTiming's."""
+
+    def __init__(self, pre=2.0, dec=40.0):
+        self.prefill_ms_per_token, self.decode_ms_per_token = pre, dec
+
+    @property
+    def complete(self):
+        return self.prefill_ms_per_token is not None and self.decode_ms_per_token is not None
+
+
+def _lmctx(rec=None, quants=frozenset({"fp32", "int8-dynamic"}), ok=True):
+    return Context(lm_has_data=True, lm_quants=quants, lm_calibrated_ok=ok,
+                   lm_timings={} if rec is None else {("smollm2-135m", 128, "fp32"): rec})
+
+
+def _greq(**kw):
+    return Request(**{"model": "smollm2-135m", "llm": True, "seq": 128, **kw})
+
+
+ONE_SOURCE = "a calibrated generate phase needs both from one source"
+
+
+def test_lm_tier_rules_in_order():
+    assert tiers.tier_of(_greq(), _lmctx()).reason == tiers.LLM_BLIND_REFUSE                 # no timing: blind stays refused
+    t = tiers.tier_of(_greq(), _lmctx(_Rec()))
+    assert (t.tier, t.reason) == ("calibrated", "valid LM timing record")
+    t = tiers.tier_of(_greq(quant="bf16"), _lmctx(_Rec()))
+    assert t.tier == "refuse" and t.reason == "LM precision bf16 is not a training precision"
+    t = tiers.tier_of(_greq(), _lmctx(_Rec(), ok=False))
+    assert t.tier == "refuse" and t.reason == "calibrated LLM check not met (Phase 4)"
+    assert tiers.tier_of(_greq(), _lmctx(ok=False)).reason == tiers.LLM_BLIND_REFUSE          # blind is refused whatever P4 says
+    assert tiers.tier_of(_greq(quant="bf16"), Context(lm_has_data=True)).reason == tiers.LLM_BLIND_REFUSE   # no gated set: old rule
+
+
+@pytest.mark.parametrize("pre,dec,missing", [(None, 40.0, "prefill"), (2.0, None, "decode")])
+def test_s8_incomplete_record_is_refused_naming_the_missing_mode(pre, dec, missing):
+    t = tiers.tier_of(_greq(), _lmctx(_Rec(pre, dec)))
+    assert t.tier == "refuse" and f"lacks {missing} (both modes needed)" in t.reason and "smollm2-135m seq 128 fp32" in t.reason
+
+
+def test_s8_both_profile_rates_without_a_record_are_calibrated_from_the_profile():
+    t = tiers.tier_of(_greq(profile_rates=2), _lmctx())
+    assert (t.tier, t.reason) == ("calibrated", "LM rates from the profile")
+
+
+def test_s8_both_profile_rates_beat_a_complete_record_and_an_incomplete_one():
+    for rec in (_Rec(), _Rec(None, 40.0)):
+        t = tiers.tier_of(_greq(profile_rates=2), _lmctx(rec))
+        assert (t.tier, t.reason) == ("calibrated", "LM rates from the profile")
+    assert tiers.tier_of(_greq(profile_rates=2), _lmctx(ok=False)).reason == "calibrated LLM check not met (Phase 4)"
+
+
+def test_s8_one_profile_rate_is_refused_with_and_without_a_record():
+    for rec in (None, _Rec()):                     # the second is the mix: one profile rate and a complete timing record
+        t = tiers.tier_of(_greq(profile_rates=1), _lmctx(rec))
+        assert t.tier == "refuse" and ONE_SOURCE in t.reason and "tokens_per_s / prefill_tokens_per_s" in t.reason
+
+
+def test_lm_object_records_count_as_complete():
+    assert tiers.tier_of(_greq(), _lmctx(object())).tier == "calibrated"
+
+
+def test_request_of_generate_and_model_phases():
+    gen = {"kind": "generate", "model": "hf-config:smollm2-135m", "prompt_tokens": 128, "new_tokens": 32, "tokens_per_s": 20.0}
+    r = tiers.request_of(gen)       # macs is NaN (unequal to itself): compare it apart
+    assert dataclasses.replace(r, macs=0.0) == Request(model="smollm2-135m", llm=True, seq=128, quant="fp32", threads=4, batch=1,
+                                                       macs=0.0, profile_rates=1) and r.macs != r.macs
+    r = tiers.request_of({**gen, "quant": "int8-dynamic", "threads": 2, "prefill_tokens_per_s": 300.0, "tokens_per_s": 20.0})
+    assert (r.quant, r.threads, r.profile_rates) == ("int8-dynamic", 2, 2) and tiers.request_of({**gen, "tokens_per_s": 0}).profile_rates == 0
+    r = tiers.request_of({"kind": "infer", "model": "resnet18", "imgsz": 288, "quant": "fp16", "batch": 2}, macs=3e9, novel=True)
+    assert r == Request(model="resnet18", imgsz=288, quant="fp16", threads=4, batch=2, macs=3e9, novel=True)
+    assert tiers.request_of({"kind": "load", "model": "resnet18", "imgsz": 224}).quant == "fp32"
+    with pytest.raises(ValueError, match="idle"):
+        tiers.request_of({"kind": "idle", "duration_s": 5})
+
+
+def test_refused_phases_with_ctx_tiers_generate_phases():
+    gen = {"kind": "generate", "model": "smollm2-135m", "prompt_tokens": 128, "new_tokens": 32}
+    phases = [{"kind": "idle", "duration_s": 1}, gen, {**gen, "quant": "bf16"}]
+    assert tiers.refused_phases(phases, {"fp32"}) == {}                                       # without ctx: unchanged
+    got = tiers.refused_phases(phases, {"fp32"}, _lmctx(_Rec()))
+    assert list(got) == [2] and "LM precision bf16" in got[2]
+    got = tiers.refused_phases(phases, {"fp32"}, _lmctx())
+    assert got == {1: tiers.LLM_BLIND_REFUSE, 2: "LM precision bf16 is not a training precision"}
+    assert tiers.refused_phases(phases, {"fp32"}, Context())[1].endswith(mission.NO_LM_DATA)
+
+
+def test_with_lm_rates_fills_from_the_record_and_flags_once():
+    gen = {"kind": "generate", "model": "smollm2-135m", "prompt_tokens": 128, "new_tokens": 32}
+    phases = [gen, {"kind": "idle", "duration_s": 1}, {**gen}, {**gen, "quant": "bf16"}]
+    out, flags = tiers.with_lm_rates(phases, _lmctx(_Rec(2.0, 40.0)), {3: "refused"})
+    assert out[0]["tokens_per_s"] == pytest.approx(25.0) and out[0]["prefill_tokens_per_s"] == pytest.approx(500.0)
+    assert out[2] == out[0] and out[1] == phases[1] and out[3] == phases[3] and "tokens_per_s" not in phases[0]   # copies
+    assert flags == ["LM timing scale uncalibrated (timing.py vs trace latency not measured for LM)"]
+
+
+def test_with_lm_rates_profile_rates_stay_and_get_their_flag():
+    gen = {"kind": "generate", "model": "smollm2-135m", "prompt_tokens": 128, "new_tokens": 32, "tokens_per_s": 20.0,
+           "prefill_tokens_per_s": 300.0}
+    out, flags = tiers.with_lm_rates([gen], _lmctx(_Rec()), {})
+    assert out == [gen] and flags == ["LM rates from the profile (no timing record used)"]
+
+
+@pytest.mark.parametrize("rec,extra,word", [(_Rec(None, 40.0), {}, "prefill"), (_Rec(2.0, None), {}, "decode"),
+                                            (None, {}, "prefill"), (_Rec(), {"tokens_per_s": 20.0}, "prefill_tokens_per_s")])
+def test_with_lm_rates_never_divides_by_none(rec, extra, word):
+    gen = {"kind": "generate", "model": "smollm2-135m", "prompt_tokens": 128, "new_tokens": 32, **extra}
+    with pytest.raises(ValueError, match=word):
+        tiers.with_lm_rates([gen], _lmctx(rec), {})
+
+
+def test_quote_context_reads_the_lm_model_and_the_clock_matching_records():
+    import types
+    ctx_in = types.SimpleNamespace(train_models=["a", "b"], new={"energy_mJ": {"model": types.SimpleNamespace(macs_lo=1.0, macs_hi=9.0)}})
+    bundle = {"ctx": ctx_in, "man": {}}
+    lmm = types.SimpleNamespace(r7_meta_={"gated_quants": ["fp32", "int8-dynamic"], "calibrated_ok": False})
+    r1, r2 = _Rec(), _Rec(3.0, 30.0)
+    c = tiers.quote_context(bundle, lm_model=lmm, lm_timings={("m", 128, "fp32", 2400): r1, ("m", 128, "fp32", 1500): r2}, cpu_mhz=2400)
+    assert c.train_models == frozenset({"a", "b"}) and c.train_precisions == frozenset({"fp32"}) and (c.macs_lo, c.macs_hi) == (1.0, 9.0)
+    assert c.lm_has_data and c.lm_quants == frozenset({"fp32", "int8-dynamic"}) and c.lm_calibrated_ok is False
+    assert c.lm_timings == {("m", 128, "fp32"): r1}
+    c = tiers.quote_context({"ctx": types.SimpleNamespace(train_models=[], new={"energy_mJ": {"model": object()}}),
+                             "man": {"fixed": {"precision": "fp16"}}}, cpu_mhz=2400)
+    assert (c.macs_lo, c.macs_hi) == (0.0, float("inf")) and not c.lm_has_data and c.train_precisions == frozenset({"fp16"})
+    assert c.lm_quants == frozenset() and c.lm_calibrated_ok and c.lm_timings == {}
+    assert tiers.quote_context(bundle, lm_model=object(), cpu_mhz=2400).lm_calibrated_ok is True      # no r7_meta_: defaults
+    assert tiers.quote_context(bundle, lm_timings={("m", 128, "fp32", 2400): r1}, cpu_mhz="ondemand").lm_timings == {}
+
+
+def test_feature_key_and_the_row_key_alias():
+    import lockbox4
+    r = type("R", (), {"base_model": "m", "imgsz": 224.0, "precision": "fp32"})()
+    assert mission.feature_key(r) == ("m", 224) and lockbox4.row_key(r) == mission.feature_key(r)
+    r.precision = "fp16"
+    assert lockbox4.row_key(r) == ("m", 224, "fp16") and lockbox4.row_key is mission.feature_key
+    import ast
+    src = (tiers.__file__)
+    tree = ast.parse(open(src).read())
+    assert not [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom)) and "lockbox4" in ast.dump(n)]
