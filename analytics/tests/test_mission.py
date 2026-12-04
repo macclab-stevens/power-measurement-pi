@@ -442,3 +442,57 @@ def test_run_time_camera_radio_phases_expand_with_their_labels():
     p = mission.expand_profile(src, 2400, "full", "nov2026")
     assert [(x["kind"], x["label"]) for x in p["phases"]] == [("camera", "mission:0:camera"), ("radio", "mission:1:radio")]
     assert mission.compose(p, {}, {}, FLAT_IDLE, peripheral=_periph())["complete"]
+
+
+# ------------------------------------------------------------------ Task 7: peripheral compose flags
+
+def _periph_rep(reproducible=False):
+    t = _periph()
+    t["reproducible"] = [True, reproducible, True, True]        # the fps-15 camera row is the one that may not repeat
+    return t
+
+
+def test_non_reproducible_camera_row_adds_a_flag_with_the_half_width_from_hi_W():
+    cam = {"kind": "camera", "duration_s": 10, "fps": 15}
+    r = mission.compose(_prof(cam, cam), {}, {}, FLAT_IDLE, peripheral=_periph_rep(False))
+    h = 100 * (5.6 / 5.5 - 1)
+    want = f"camera power not reproducible within 3 % across repeats (Phase 5): band ±{h:.1f} %"
+    assert r["flags"].count(want) == 1                                   # once, however many phases use the row
+    ok = mission.compose(_prof(cam), {}, {}, FLAT_IDLE, peripheral=_periph_rep(True))
+    assert not any("not reproducible" in f for f in ok["flags"])
+    assert not any("not reproducible" in f for f in mission.compose(_prof(cam), {}, {}, FLAT_IDLE, peripheral=_periph())["flags"])
+    rad = _periph_rep(True)
+    rad["reproducible"] = [True, True, False, True]
+    r = mission.compose(_prof({"kind": "radio", "duration_s": 4, "mode": "idle"}), {}, {}, FLAT_IDLE, peripheral=rad)
+    assert f"radio power not reproducible within 3 % across repeats (Phase 5): band ±{100 * (4.6 / 4.5 - 1):.1f} %" in r["flags"]
+
+
+def test_wifi_flag_calls_peripheral_wifi_assoc_delta_and_sums_the_non_radio_time(monkeypatch):
+    import peripheral
+    seen = []
+    monkeypatch.setattr(peripheral, "wifi_assoc_delta_W", lambda table, mhz, idle_W: seen.append((len(table), mhz, idle_W)) or 0.25)
+    p = _prof({"kind": "idle", "duration_s": 30}, {"kind": "camera", "duration_s": 10, "fps": 5},
+              {"kind": "radio", "duration_s": 20, "mode": "tx", "mbps": 2, "target": "h:9"})
+    r = mission.compose(p, {}, {}, Idle(4.0, 4.0, 4.0), peripheral=_periph())
+    assert seen == [(4, 2400, 4.0)]
+    assert "non-radio phases priced with Wi-Fi off: if Wi-Fi stays associated add about 0.25 W x 40 s" in r["flags"]
+
+
+def test_no_wifi_flag_without_a_radio_phase_or_when_the_delta_is_none(monkeypatch):
+    import peripheral
+    cam = _prof({"kind": "camera", "duration_s": 10, "fps": 5})
+    monkeypatch.setattr(peripheral, "wifi_assoc_delta_W", lambda *a, **k: pytest.fail("called without a radio phase"))
+    assert not any("Wi-Fi" in f for f in mission.compose(cam, {}, {}, FLAT_IDLE, peripheral=_periph())["flags"])
+    monkeypatch.setattr(peripheral, "wifi_assoc_delta_W", lambda *a, **k: None)
+    r = mission.compose(_prof({"kind": "idle", "duration_s": 5}, {"kind": "radio", "duration_s": 4, "mode": "idle"}), {}, {}, FLAT_IDLE,
+                        peripheral=_periph())
+    assert not any("Wi-Fi" in f for f in r["flags"])
+
+
+def test_wifi_flag_uses_the_real_delta_function_on_the_table():
+    import peripheral
+    t = _periph()                                                        # radio idle 4.5 W at 2400 against FLAT_IDLE 4.0 W
+    r = mission.compose(_prof({"kind": "idle", "duration_s": 10}, {"kind": "radio", "duration_s": 4, "mode": "idle"}), {}, {}, FLAT_IDLE,
+                        peripheral=t)
+    d = peripheral.wifi_assoc_delta_W(t, 2400, FLAT_IDLE.P_W)
+    assert d == pytest.approx(0.5) and f"add about {d:.2f} W x 10 s" in " ".join(r["flags"])

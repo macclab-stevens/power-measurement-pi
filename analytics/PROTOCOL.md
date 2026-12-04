@@ -284,3 +284,15 @@ under-voltage bits were current in any cell (all non-zero words are the 0x50000 
     - `flop_count.py` merges its output.
     - `run.py` records per-mode latency.
     - `peaks.py` reports peak power and current per phase.
+  - **Ingest notes (2026-12-03 ingest plan).**
+    - Every quote carries `tiers.tier_of`'s tier and reason. `refuse` prices nothing. `wide` is a label until the final form
+      defines its band.
+    - LLM quotes are refused blind (Ruling 33). They are calibrated only with an LM timing record at the mission clock, or both
+      rates in the profile (flagged), and only while Phase 4's calibrated check is met.
+    - A run-time `generate` phase kind in `src/mission_profile.py` is required before the LLM holdout's "+3" missions can be
+      measured. It is not built.
+    - Non-radio phases are priced from Wi-Fi-off cells (README §4.8). A mission that keeps Wi-Fi associated is under-quoted by
+      about `peripheral.wifi_assoc_delta_W()` × its non-radio time; `reports/r7/phase5_exit.md` has the value.
+    - R7 int8 weight bytes use the quantized share of whole-model MACs (`share_basis="total"`), and R7 prediction rows must use
+      the same basis.
+    - The Phase 3/4/5 exit checks follow this plan's protocol, with results in `reports/r7/exit_checks.md`.

@@ -164,6 +164,43 @@ def with_lm_rates(phases, ctx: Context, refuse) -> tuple:
     return out, flags
 
 
+def quote_tiers(phases, per_image: dict, feats: pd.DataFrame, ctx: Context, refuse) -> dict:
+    """{phase index: Tier} of every model phase (load / cold_start / swap / infer) and every `generate` phase whose index is not in
+    `refuse` (those carry their own reason; `tier_records` merges them). A model phase is `tier_of(request_of(ph, macs, novel), ctx)`
+    with the MACs of its feature row (`feats`, keyed by `mission.feature_key`) and the novelty flag of its `per_image` entry; a
+    `generate` phase is `tier_of(request_of(ph), ctx)` (calibrated here: `refused_phases` already refused the others). No op graph
+    is passed, so blind-supported says its op-class coverage is unchecked. A model phase with no per-image entry is skipped
+    (`mission.compose` reports it). `wide` is a label only: no band changes until the Phase 7 final form defines one."""
+    macs = {mission.feature_key(r): float(r.macs) for r in feats.itertuples()} if len(feats) else {}
+    out = {}
+    for i, ph in enumerate(phases):
+        if i in refuse:
+            continue
+        if ph["kind"] == "generate":
+            out[i] = tier_of(request_of(ph), ctx)
+        elif ph["kind"] in mission.MODEL_KINDS and (k := mission.phase_key(ph)) in per_image:
+            out[i] = tier_of(request_of(ph, macs=macs.get(k, float("nan")), novel=bool(per_image[k].flagged)), ctx)
+    return out
+
+
+def tier_records(refuse: dict, quote: dict) -> tuple:
+    """(phase_tiers, refuse) of one quote: `quote` ({index: Tier} from `quote_tiers`) plus a `refuse` tier with its existing reason for
+    every index already in `refuse`; every live phase tiered `refuse` (threads, batch) joins a copy of `refuse` with the tier's
+    reason, so `mission.compose` does not price it."""
+    refuse = dict(refuse)
+    pt = {i: Tier(REFUSE, r) for i, r in refuse.items()}
+    for i, t in quote.items():
+        pt[i] = t
+        if t.tier == REFUSE:
+            refuse[i] = t.reason
+    return pt, refuse
+
+
+def tiers_result(phase_tiers: dict) -> dict:
+    """The `res["tiers"]` record: {phase index: {tier, reason, unchecked}}."""
+    return {i: {"tier": t.tier, "reason": t.reason, "unchecked": t.unchecked} for i, t in sorted(phase_tiers.items())}
+
+
 def quote_context(bundle: dict, *, timings=None, lm_model=None, lm_timings=None, cpu_mhz) -> Context:
     """The `Context` of the quote path: the bundle's training models, precisions and MAC range (the R6 `ExtrapolationGuard`'s
     macs_lo / macs_hi, else unbounded), the image `timings`, and the LM side: `lm_has_data` when an LM model is given, its gated

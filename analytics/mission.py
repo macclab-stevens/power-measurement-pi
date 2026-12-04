@@ -317,6 +317,12 @@ def peripheral_row(table: pd.DataFrame | None, ph: dict, cpu_mhz):
     return t.iloc[0] if len(t) else None
 
 
+def _reproducible(prow) -> bool:
+    """False only when the peripheral row says so (Phase 5: the repeat range exceeded 3 %); a table without the column is trusted."""
+    v = prow.get("reproducible")
+    return True if v is None or (not isinstance(v, str) and pd.isna(v)) else str(v).strip().lower() not in ("false", "0", "no")
+
+
 def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: dict | None = None,
             soak: float | None = None, swaps: dict | None = None, idle_model: "IdleModel | None" = None,
             lm=None, peripheral: pd.DataFrame | None = None, refuse: dict | None = None) -> dict:
@@ -401,6 +407,9 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
             dlo = max(0.0, float(prow["P_W"] - prow["lo_W"])) * steady
             dhi = max(0.0, float(prow["hi_W"] - prow["P_W"])) * steady
             add(("peripheral",) + tuple(str(prow.get(c)) for c in ("kind", "fps", "mode", "mbps")), dlo, dhi)
+            if not _reproducible(prow) and (f := f"{k} power not reproducible within 3 % across repeats (Phase 5): band "
+                                           f"\u00b1{100.0 * (float(prow['hi_W']) / float(prow['P_W']) - 1.0):.1f} %") not in flags:
+                flags.append(f)
         else:
             complete = False
             reason = NO_LM_DATA if k == "generate" else NO_PERIPHERAL_DATA if k in PERIPHERAL_KINDS else None
@@ -415,6 +424,12 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
         p["share_pct"] = 100.0 * p["E_J"] / total if p["E_J"] is not None and total > 0 else (None if p["E_J"] is None else 0.0)
     lo = total - math.sqrt(sum(g[0] ** 2 for g in groups.values()))
     hi = total + math.sqrt(sum(g[1] ** 2 for g in groups.values()))
+    if peripheral is not None and any(x["kind"] == "radio" for x in profile["phases"]):
+        import peripheral as _periph               # lazy, as in `peripheral.py` (which imports `mission` lazily too)
+        delta = _periph.wifi_assoc_delta_W(peripheral, profile["cpu_mhz"], idle.P_W)      # the one definition (Ruling S3)
+        if delta is not None:
+            non_radio = sum(p["duration_s"] for p in phases if p["kind"] != "radio" and p["E_J"] is not None)
+            flags.append(f"non-radio phases priced with Wi-Fi off: if Wi-Fi stays associated add about {delta:.2f} W x {non_radio:.0f} s")
     if dur_total > deploy.SOAK_RAMP_S:
         flags.append("soak extrapolated" if soak is not None and np.isfinite(soak) else SOAK_NOT_MODELLED)
     return {"E_J": total, "lo_J": lo, "hi_J": hi, "Wh": total / 3600.0, "duration_s": dur_total,

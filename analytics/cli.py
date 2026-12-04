@@ -307,9 +307,10 @@ def cmd_mission_replay(args) -> int:
     return 0
 
 
-def _lm_quote(args, bundle, prof) -> tuple:
+def _lm_quote(args, bundle, prof, timings=None) -> tuple:
     """(lm.LMModel or None, tiers.Context) of a mission-predict run: the R7 LM (`lm.load_r7_lm`, None when lm_model.json is missing)
-    and the `--lm-timing` records, with their warnings on stderr like `--timing`'s."""
+    and the `--lm-timing` records, with their warnings on stderr like `--timing`'s. `timings` (the `--timing` image records) make a
+    timed model phase calibrated in its quote tier."""
     import lm
     import tiers
     warns: list = []
@@ -317,7 +318,7 @@ def _lm_quote(args, bundle, prof) -> tuple:
     for w in warns:
         print(f"warning: {w}", file=sys.stderr)
     lm_model = lm.load_r7_lm()
-    return lm_model, tiers.quote_context(bundle, lm_model=lm_model, lm_timings=lmt, cpu_mhz=prof["cpu_mhz"])
+    return lm_model, tiers.quote_context(bundle, timings=timings, lm_model=lm_model, lm_timings=lmt, cpu_mhz=prof["cpu_mhz"])
 
 
 def cmd_mission_predict(args) -> int:
@@ -330,7 +331,7 @@ def cmd_mission_predict(args) -> int:
                                             fan_mode=args.fan, rig=args.rig, load_kind=args.load_kind)
         if lockbox5.MANIFEST.is_file():          # the newest frozen bundle: R6 (swap and idle-decay models), else R5
             b = lockbox5.load_bundle()
-            over, cal_flags = {}, []
+            over, cal_flags, tim = {}, [], {}
             if args.timing:
                 import calibrated
                 warns: list = []
@@ -342,7 +343,7 @@ def cmd_mission_predict(args) -> int:
                 over, notes = calibrated.predict_per_image_calibrated(b["ctx"], keys, prof["cpu_mhz"], tim,
                                                                       calibrated.load_power_model(b["man"]))
                 cal_flags = notes["flags"] if over else []
-            lm_model, tctx = _lm_quote(args, b, prof)
+            lm_model, tctx = _lm_quote(args, b, prof, tim)
             res = lockbox5.predict_mission(prof, b["ctx"], b["load_model"], b["swap_model"], b["idle_model"], b["idle"],
                                            b["offsets"], b["share"], per_image_override=over,
                                            train_precisions={b["man"]["fixed"]["precision"]}, lm=lm_model, tier_ctx=tctx)

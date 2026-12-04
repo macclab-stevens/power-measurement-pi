@@ -679,3 +679,63 @@ def test_cli_mission_predict_ondemand_generate_is_refused_not_a_crash(bundle, tm
     out = capsys.readouterr().out
     assert "flag: refused phase 1 (generate smollm2-135m): a generate phase needs a pinned cpu_mhz" in out
     assert "total 20.00 J" in out and "LOWER BOUND" in out and not any(l.startswith("flag: LM") for l in out.splitlines())
+
+
+# ------------------------------------------------------------------ Task 7: tier_of in every quote
+
+def _tier_quote(prof, timings=None):
+    import tiers
+    ctx = _ctx()
+    tc = tiers.quote_context({"ctx": ctx, "man": {}}, timings=timings, cpu_mhz=prof["cpu_mhz"])
+    return lockbox4.predict_mission(prof, ctx, _load_model(), IDLE, None, {"nov2026": 0.07}, tier_ctx=tc)
+
+
+def _inf(m, **kw):
+    return {"kind": "infer", "model": m, "imgsz": 224, "n_images": 4, **kw}
+
+
+def test_predict_mission_records_a_tier_per_model_phase_and_refuses_batch_and_precision():
+    prof = {**PROFILE, "phases": [{"kind": "idle", "duration_s": 5}, _inf("shufv2x05"), _inf("googlenet"),
+                                  _inf("shufv2x05", batch=2), _inf("shufv2x05", quant="fp16")]}
+    r = _tier_quote(prof, timings={("googlenet", 224, "fp32"): object()})
+    t = r["tiers"]
+    assert sorted(t) == [1, 2, 3, 4]                                              # model phases only
+    assert t[1]["tier"] == "blind-supported" and t[1]["unchecked"] == ("op-class coverage",)
+    assert t[2]["tier"] == "calibrated" and t[2]["reason"] == "valid timing record"
+    assert t[3]["tier"] == "refuse" and "batch 2" in t[3]["reason"]
+    assert t[4]["tier"] == "refuse" and "precision fp16" in t[4]["reason"]           # already in `refuse`: keeps its reason
+    assert not r["complete"] and r["phases"][3]["E_J"] is None and r["phases"][3]["reason"] == t[3]["reason"]
+    assert any(f.startswith("refused phase 3 (infer shufv2x05): refuse rule batch") for f in r["flags"])
+    assert "tiers" not in lockbox4.predict_mission(PROFILE, _ctx(), _load_model(), IDLE, None, None)      # no tier_ctx: unchanged
+
+
+def test_predict_mission_unseen_family_is_wide():
+    r = _tier_quote({**PROFILE, "phases": [_inf("googlenet")]})
+    assert r["tiers"][0]["tier"] == "wide" and r["complete"]                       # a label only: still priced, band unchanged
+
+
+def test_explain_prints_quote_tier_column_and_the_tiers_block():
+    prof = {**PROFILE, "phases": [_inf("shufv2x05"), _inf("googlenet"), _inf("shufv2x05", batch=2)]}
+    out = lockbox4.explain(_tier_quote(prof, timings={("googlenet", 224, "fp32"): object()}))
+    assert "quote_tier" in out and "tiers (support tier" in out
+    block = out.split("tiers (support tier")[1].split("\n\n")[0]
+    assert "blind-supported: blind-supported (op-class coverage unchecked: no op graph) [unchecked: op-class coverage] (phases 0)" in block
+    assert "calibrated: valid timing record (phases 1)" in block and "refuse: refuse rule batch: batch 2" in block
+    per_image = out.split("per image:")[1].split("tiers (support")[0]
+    assert per_image.count("calibrated") == 1 and "blind-supported" in per_image
+    assert "tiers (" not in lockbox4.explain(lockbox4.predict_mission(PROFILE, _ctx(), _load_model(), IDLE, None, None))   # old callers
+
+
+def test_cli_mission_predict_prints_the_generate_phase_tier(bundle, tmp_path, monkeypatch, capsys):
+    """Moved from Task 6 (S7): `explain` shows a calibrated generate phase's tier in the phase list, a refused one's tier with its reason."""
+    _lm_json(tmp_path, monkeypatch)
+    prof = tmp_path / "gen.json"
+    prof.write_text(json.dumps(_gen_profile()))
+    assert cli.main(["mission-predict", str(prof), "--lm-timing", str(_lm_timing_dir(tmp_path))]) == 0
+    out = capsys.readouterr().out
+    row = next(ln for ln in out.split("per image:")[0].splitlines() if ln.split()[:2] == ["1", "generate"])
+    assert row.split()[-1] == "calibrated" and "calibrated: valid LM timing record (phases 1)" in out
+    assert cli.main(["mission-predict", str(prof)]) == 0
+    out = capsys.readouterr().out
+    row = next(ln for ln in out.split("per image:")[0].splitlines() if ln.split()[:2] == ["1", "generate"])
+    assert row.split()[-1] == "refuse" and "refuse: blind LLM not confirmed (LLM holdout pending) (phases 1)" in out

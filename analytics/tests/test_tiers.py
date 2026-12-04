@@ -412,3 +412,55 @@ def test_feature_key_and_the_row_key_alias():
     src = (tiers.__file__)
     tree = ast.parse(open(src).read())
     assert not [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom)) and "lockbox4" in ast.dump(n)]
+
+
+# ------------------------------------------------------------------ Task 7: tier_of in every quote
+
+def _feats(*rows):
+    """Feature rows as `predict_per_image` returns them: base_model, imgsz, precision, macs."""
+    return pd.DataFrame([{"base_model": m, "imgsz": s, "precision": p, "macs": x} for m, s, p, x in rows])
+
+
+def _pi(flagged=False):
+    return mission.PerImage(1.0, 0.9, 1.1, 10.0, 9.0, 11.0, flagged)
+
+
+def test_quote_tiers_calibrated_blind_wide_and_refused_on_a_synthetic_profile():
+    inf = lambda m, **kw: {"kind": "infer", "model": m, "imgsz": 224, "n_images": 1, **kw}   # noqa: E731
+    phases = [{"kind": "idle", "duration_s": 5},
+              {"kind": "load", "model": "resnet18", "imgsz": 224},             # 1 calibrated (timing record)
+              inf("resnet18"),                                                # 2 calibrated
+              inf("resnet34"),                                                # 3 seen family, in range: blind-supported, unchecked
+              inf("squeezenet11"),                                            # 4 family not in the training table: wide
+              inf("resnet34", batch=2),                                       # 5 batch 2: refuse
+              inf("resnet34", quant="fp16"),                                  # 6 already refused by precision: not re-tiered
+              {"kind": "generate", "model": "smollm2-135m", "prompt_tokens": 128, "new_tokens": 8,
+               "tokens_per_s": 20.0, "prefill_tokens_per_s": 300.0}]          # 7 both profile rates: calibrated
+    pi = {("resnet18", 224): _pi(), ("resnet34", 224): _pi(), ("squeezenet11", 224): _pi(True)}
+    feats = _feats(("resnet18", 224, "fp32", 2e9), ("resnet34", 224, "fp32", 3.6e9), ("squeezenet11", 224, "fp32", 3.5e8))
+    ctx = dataclasses.replace(CTX, train_models=frozenset({"resnet18", "resnet34"}), lm_has_data=True)
+    got = tiers.quote_tiers(phases, pi, feats, ctx, {6: "precision fp16 is not a training precision"})
+    assert sorted(got) == [1, 2, 3, 4, 5, 7]                                  # no idle, no refused index
+    assert got[1].tier == got[2].tier == tiers.CALIBRATED
+    assert got[3].tier == tiers.BLIND and got[3].unchecked == ("op-class coverage",) and "unchecked" in got[3].reason
+    assert got[4].tier == tiers.WIDE and "family" in got[4].reason
+    assert got[5].tier == tiers.REFUSE and "batch 2" in got[5].reason
+    assert got[7].tier == tiers.CALIBRATED and got[7].reason == "LM rates from the profile"
+    pt, refuse = tiers.tier_records({6: "precision fp16 is not a training precision"}, got)
+    assert pt[6] == tiers.Tier(tiers.REFUSE, "precision fp16 is not a training precision")       # keeps its reason
+    assert set(refuse) == {5, 6} and "batch 2" in refuse[5]                                        # the batch refusal joins `refuse`
+    rec = tiers.tiers_result(pt)
+    assert rec[3] == {"tier": "blind-supported", "reason": got[3].reason, "unchecked": ("op-class coverage",)} and rec[6]["tier"] == "refuse"
+
+
+def test_quote_tiers_macs_outside_the_range_and_a_missing_per_image_entry():
+    phases = [{"kind": "infer", "model": "resnet34", "imgsz": 224, "n_images": 1}, {"kind": "swap", "model": "resnet34", "imgsz": 288}]
+    got = tiers.quote_tiers(phases, {("resnet34", 224): _pi()}, _feats(("resnet34", 224, "fp32", 9e12)), CTX, {})
+    assert list(got) == [0] and got[0].tier == tiers.WIDE and "outside the training range" in got[0].reason   # swap 288: no entry, skipped
+
+
+def test_import_tiers_does_not_import_lockbox4():
+    import subprocess
+    import sys
+    r = subprocess.run([sys.executable, "-c", "import sys, tiers; sys.exit('lockbox4' in sys.modules)"], cwd=str(__import__("settings").HERE))
+    assert r.returncode == 0

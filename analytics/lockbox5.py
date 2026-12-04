@@ -230,8 +230,11 @@ def predict_mission(profile: dict, ctx: lockbox4.Ctx, load_model: mission.LoadMo
     if unused:      # e.g. a calibrated fp32 entry for a phase that runs fp16: its key is (model, imgsz, quant)
         warnings.warn(f"per_image_override keys not used by this profile (phase keys: {sorted(pimg)}): {unused}", stacklevel=2)
     pimg = {**pimg, **{k: v for k, v in (per_image_override or {}).items() if k in pimg}}   # R7 calibrated entries replace blind ones
-    params = {lockbox4.row_key(r): (float(r.params), float(r.weight_bytes)) for r in feats.itertuples()}
+    params = {mission.feature_key(r): (float(r.params), float(r.weight_bytes)) for r in feats.itertuples()}
 
+    phase_tiers = None
+    if tier_ctx is not None:        # every quote says its tier (R7 final-review item 4); threads / batch refusals join `refuse`
+        phase_tiers, refuse = tiers.tier_records(refuse, tiers.quote_tiers(prof["phases"], pimg, feats, tier_ctx, refuse))
     lm_flags = []
     if tier_ctx is not None:        # S8: calibrated generate phases get both rates from one source
         phases, lm_flags = tiers.with_lm_rates(prof["phases"], tier_ctx, refuse)
@@ -245,6 +248,8 @@ def predict_mission(profile: dict, ctx: lockbox4.Ctx, load_model: mission.LoadMo
                           offsets if prof["fan_mode"] != "full" else None, swaps=models(("swap",), swap_model),
                           idle_model=idle_model, lm=lm, refuse=refuse)
     res["flags"] += lm_flags
+    if phase_tiers is not None:
+        res["tiers"] = tiers.tiers_result(phase_tiers)
     sh = (share or {}).get(prof["rig"])
     res.update({"profile": prof, "per_image": pimg, "harness_share": sh,
                 "board_J": mission.board(res["E_J"], sh) if sh is not None else None})

@@ -596,7 +596,7 @@ def test_cli_refuses_untrained_precisions_and_sizes_no_battery(frozen, tmp_path,
     assert "NOT SIZED" in out and "4 phase(s) not priced" in out
     assert "required capacity:" in out and "required capacity 0" not in out and "missions per charge" not in out
     assert "sensitivity" not in out
-    per_image = out.split("per image:")[1].split("total")[0]                         # no per-image quote for the refused keys
+    per_image = out.split("per image:")[1].split("tiers (support")[0]                         # no per-image quote for the refused keys
     assert "resnet18" in per_image and "int8" not in per_image and "fp16" not in per_image
 
 
@@ -634,3 +634,19 @@ def test_incomplete_mission_is_not_sized_and_peaks_name_the_exclusions(frozen, t
     assert re.search(r"required capacity: NOT SIZED .* 1 phase\(s\) not priced \(.*2 camera.*no peripheral data", out)
     assert "missions per charge" not in out and "sensitivity" not in out
     assert "peak excludes phases 2: no peak model for kind camera" in out
+
+
+# ------------------------------------------------------------------ Task 7: the real R6 bundle quotes Q1 with tiers
+
+def test_real_q1_quote_carries_tiers_and_keeps_the_pinned_total(monkeypatch, capsys):
+    monkeypatch.setattr(lockbox5, "MANIFEST", settings.HERE / "reports" / "r6" / "lockbox5_frozen.json")   # the autouse fixture hides it
+    assert cli.main(["mission-predict", str(settings.HERE.parent / "host" / "missions" / "Q1.json"), "--cpu-mhz", "2400"]) == 0
+    out = capsys.readouterr().out
+    assert "total 2398.99 J (0.6664 Wh), 90 % band 2208.20 - 2696.69 J, duration 422.1 s" in out.splitlines()   # byte-identical R6 line
+    per_image = out.split("per image:")[1].split("tiers (support")[0].strip().splitlines()
+    cols = per_image[0].split()
+    rows = [dict(zip(cols, ln.split())) for ln in per_image[1:] if ln.strip()]
+    assert {r["model"] for r in rows} == {"yolov8n", "yolo11s"}
+    assert {r["quote_tier"] for r in rows} <= {"blind-supported", "wide"}
+    assert "refuse" not in out.split("per image:")[0].replace("refused", "") and "flag: refused phase" not in out
+    assert "tiers (support tier" in out

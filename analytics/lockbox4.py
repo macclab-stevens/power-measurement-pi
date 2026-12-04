@@ -307,6 +307,9 @@ def predict_mission(profile: dict, ctx: Ctx, load_model: mission.LoadModel, idle
     keys = sorted({mission.phase_key(p) for p in live if p["kind"] in ("load", "infer")})
     pimg, feats = predict_per_image(ctx, keys, prof["cpu_mhz"], prof["rig"]) if keys else ({}, pd.DataFrame())
     params = {row_key(r): (float(r.params), float(r.weight_bytes)) for r in feats.itertuples()}
+    phase_tiers = None
+    if tier_ctx is not None:        # every quote says its tier (R7 final-review item 4); threads / batch refusals join `refuse`
+        phase_tiers, refuse = tiers.tier_records(refuse, tiers.quote_tiers(prof["phases"], pimg, feats, tier_ctx, refuse))
     lm_flags = []
     if tier_ctx is not None:        # S8: calibrated generate phases get both rates from one source
         phases, lm_flags = tiers.with_lm_rates(prof["phases"], tier_ctx, refuse)
@@ -317,6 +320,8 @@ def predict_mission(profile: dict, ctx: Ctx, load_model: mission.LoadModel, idle
     res = mission.compose(prof, pimg, loads, idle_for(idle, prof, offsets), offsets if prof["fan_mode"] != "full" else None,
                           lm=lm, refuse=refuse)
     res["flags"] += lm_flags
+    if phase_tiers is not None:
+        res["tiers"] = tiers.tiers_result(phase_tiers)
     sh = (share or {}).get(prof["rig"])
     res.update({"profile": prof, "per_image": pimg, "harness_share": sh,
                 "board_J": mission.board(res["E_J"], sh) if sh is not None else None})
@@ -330,11 +335,26 @@ def explain(res: dict, bat: dict | None = None, pk: dict | None = None, show_pea
     `peaks: no peak model` when `pk` is None."""
     ph = pd.DataFrame([{**{k: p[k] for k in ("i", "kind", "model", "E_J", "lo_J", "hi_J", "duration_s")},
                         "share_%": p["share_pct"]} for p in res["phases"]]).round(3)
+    qt = res.get("tiers")          # R7: the support tier of each quoted phase (`tiers.tier_of`), absent for a quote made without a tier context
+    key_tier: dict = {}
+    for i, t in (qt or {}).items():
+        p = res["profile"]["phases"][i]
+        if p["kind"] in mission.MODEL_KINDS:
+            key_tier.setdefault(mission.phase_key(p), t["tier"])
+    if qt:
+        ph["quote_tier"] = [(qt.get(p["i"]) or {}).get("tier", "") for p in res["phases"]]
     pi = pd.DataFrame([{"model": k[0], "imgsz": k[1], "precision": k[2] if len(k) > 2 else "fp32", "e_mJ": v.e_mJ, "e_lo": v.e_lo_mJ, "e_hi": v.e_hi_mJ, "t_ms": v.t_ms,
-                        "novelty": v.novelty, "flagged": v.flagged, "tier": v.tier} for k, v in sorted(res["per_image"].items())]).round(3)
+                        "novelty": v.novelty, "flagged": v.flagged, "tier": v.tier, **({"quote_tier": key_tier.get(k, "")} if qt else {})}
+                       for k, v in sorted(res["per_image"].items())]).round(3)
     note = ["calibrated: measured latency on this Pi 5 unit x predicted power (exploratory until lockbox 6)"] \
         if len(pi) and (pi["tier"] == "calibrated").any() else []      # an idle-only mission has no per-image rows
-    L = ["phases (J, 90 % band):", ph.to_string(index=False), "", "per image:", *note, pi.to_string(index=False), "",
+    blocks: dict = {}
+    for i, t in (qt or {}).items():
+        blocks.setdefault((t["tier"], t["reason"], tuple(t["unchecked"])), []).append(i)
+    tier_lines = ["tiers (support tier of each quoted phase, tiers.tier_of):"] + [
+        f"  {tier}: {reason}" + (f" [unchecked: {', '.join(unch)}]" if unch else "") + f" (phases {', '.join(map(str, ix))})"
+        for (tier, reason, unch), ix in blocks.items()] + [""] if blocks else []
+    L = ["phases (J, 90 % band):", ph.to_string(index=False), "", "per image:", *note, pi.to_string(index=False), "", *tier_lines,
          f"total {res['E_J']:.2f} J ({res['Wh']:.4f} Wh), 90 % band {res['lo_J']:.2f} - {res['hi_J']:.2f} J, "
          f"duration {res['duration_s']:.1f} s" + ("" if res["complete"] else " LOWER BOUND (incomplete): unpriced phases are left out")]
     if res.get("board_J") is not None:
