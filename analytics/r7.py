@@ -19,6 +19,10 @@ nor Mode L eligible, see data.R7_SOURCES). This module fits nothing.
                              lm_model.json and phase4_exit.{csv,md}
   python r7.py phase3        refuse unless all eight runs exist for the current table sha, then score P3-a and P3-b and write
                              reports/r7/{phase3_scores,phase3_rows,phase3_exit}.csv and phase3_exit.md
+  python r7.py peripheral    Phase 5 (protocol P5): camera and radio steady power, peripheral_power.csv, duty check, phase5_exit.{csv,md}
+  python r7.py exit-checks   the exit summary: every P3/P4/P5 criterion (status copied from phase{3,4,5}_exit.csv), its consequence on a
+                             miss, the open items; verifies peripheral_power.csv against a fresh recomputation (Ruling 65); writes
+                             reports/r7/exit_checks.{csv,md}, which the Phase 7 freeze reads
 """
 import argparse
 import copy
@@ -1059,14 +1063,20 @@ def phase5_md(ex: pd.DataFrame, rp: pd.DataFrame, rows: pd.DataFrame, table: pd.
     return "\n".join(L) + "\n"
 
 
-def cmd_peripheral(a) -> int:
-    check_pins()
+def peripheral_rows() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(v7 catalogue rows, per-cell rows) of the record r7p camera and radio cells: the one place `peripheral` is fed, so the
+    `peripheral` command and the exit-checks drift guard rebuild from the same inputs."""
     cat = data.catalogue()
     v = v7_cells(cat)
     led = record_status(v, load_exclusions())
     ids = set(led.loc[(led["role"] == "p5") & (led["status"] == "record"), "cell_id"])
     qcf = pd.read_csv(OUT / "qc_v7.csv")
-    rows = peripheral.cell_rows(v[v["cell_id"].isin(ids)].reset_index(drop=True), qcf)
+    return v, peripheral.cell_rows(v[v["cell_id"].isin(ids)].reset_index(drop=True), qcf)
+
+
+def cmd_peripheral(a) -> int:
+    check_pins()
+    v, rows = peripheral_rows()
     rp = peripheral.repro(rows)
     bad = check_p5_counts(rp)
     if len(rows) != 20:
@@ -1090,6 +1100,137 @@ def cmd_peripheral(a) -> int:
     return 0
 
 
+# ------------------------------------------------------------------ Task 8: the exit summary Phase 7 reads
+
+PHASE_FILES = {3: ("phase3_exit.csv", "Task 3", ("P3-a", "P3-b")), 4: ("phase4_exit.csv", "Task 4", ("P4-a", "P4-b", "P4-c")),
+               5: ("phase5_exit.csv", "Task 5", ("P5-a", "P5-b"))}
+# Protocol "On a miss", text only (numbers come from the exit rows). Printed for every criterion whose status is not met / not evaluable.
+CONSEQUENCE = {
+    "P3-a": "P3-a not met: the R6 bundle stays the quote model; int8 stays refused (Ruling 34); the number goes to the Phase 7 freeze decision",
+    "P3-b": "P3-b not met: the R6 bundle (AUTO_R6, fp32 only) stays the quote model and Ruling 34 keeps refusing int8 and fp16; the number "
+            "and the worst rows go to the Phase 7 freeze decision, which is the user's; no model iteration on these rows here",
+    "P4-a": "P4-a not met: blind LLM quotes stay refused (Ruling 33), whatever the result; the number goes to the Phase 7 freeze decision; "
+            "confirming blind LLM quotes is the LLM holdout's job (Phase 7)",
+    "P4-b": "P4-b not met: blind LLM quotes stay refused (Ruling 33), whatever the result; the number goes to the Phase 7 freeze decision; "
+            "confirming blind LLM quotes is the LLM holdout's job (Phase 7)",
+    "P4-c": "P4-c not met: blind LLM quotes stay refused (Ruling 33), and mission-predict also refuses calibrated generate phases, with the "
+            "reason calibrated LLM check not met (Phase 4)",
+    "P5-a": "P5-a not met: every unit stays in peripheral_power.csv with its widened band and reproducible False, and compose flags it in "
+            "every quote that uses it; no unit is dropped silently",
+    "P5-b": "P5-b is deferred to Phase 7 (a mission-3 profile that uses both camera and radio); Phase 7 reads status deferred as not met",
+}
+EXPLORATORY_OUTPUTS = (
+    ("lm_exploratory.csv", "Phase 4: the 21 kept hot-class r7lm cells (Ruling 43), the Ruling 47 / 48 side-by-sides, the probe cell, the bf16 "
+                           "configurations and the spent-holdout comparisons; none enters a fit or a statistic"),
+    ("duty_check.csv", "Phase 5: the six r7p duty cells priced with the mission-predict defaults and compared with their measured energy "
+                       "(Ruling 30: sequential duty cycles, one repeat each)"),
+    ("peripheral_cells.csv, column rel_range_dynamic", "Phase 5: the dynamic-power spread (P - baseline_W): a few tenths of a watt, so its "
+                                                      "relative spread is large"),
+)
+DRIFT_TOL = 1e-9
+
+
+def exit_checks(out=None) -> pd.DataFrame:
+    """The 7 rows P3-a ... P5-b, copied from the committed phase{3,4,5}_exit.csv (status never recomputed). Raises, naming the file and the
+    task that writes it, when a file is missing, has columns other than EXIT_COLUMNS, or lacks a criterion."""
+    out = Path(out) if out else OUT
+    frames = []
+    for name, task, ids in PHASE_FILES.values():
+        path = out / name
+        if not path.is_file():
+            raise FileNotFoundError(f"{path}: missing, written by {task} (python r7.py {'phase3' if task == 'Task 3' else 'lm' if task == 'Task 4' else 'peripheral'})")
+        df = pd.read_csv(path)
+        if list(df.columns) != EXIT_COLUMNS:
+            raise ValueError(f"{path} ({task}): columns {list(df.columns)} differ from EXIT_COLUMNS {EXIT_COLUMNS}")
+        miss = [i for i in ids if i not in set(df["criterion_id"])]
+        if miss:
+            raise ValueError(f"{path}: lacks criterion {', '.join(miss)} ({task} writes it)")
+        frames.append(df.set_index("criterion_id").loc[list(ids)].reset_index())
+    ex = pd.concat(frames, ignore_index=True)[EXIT_COLUMNS]
+    bad = sorted(set(ex["status"]) - set(EXIT_STATUSES))
+    if bad:
+        raise ValueError(f"exit rows carry statuses {bad} outside {EXIT_STATUSES}")
+    return ex
+
+
+def check_peripheral_drift(out=None, rebuilt: pd.DataFrame | None = None) -> None:
+    """Ruling 65: the committed peripheral_power.csv must equal a fresh `peripheral.build_table` over the packaged cells (floats within
+    DRIFT_TOL). Raises ValueError, naming the first difference. `rebuilt` lets a test pass the fresh table."""
+    path = (Path(out) if out else OUT) / "peripheral_power.csv"
+    if rebuilt is None:
+        _, rows = peripheral_rows()
+        rebuilt = peripheral.build_table(rows, peripheral.repro(rows))
+    got = pd.read_csv(path)
+    if list(got.columns) != list(rebuilt.columns):
+        raise ValueError(f"{path} drifts from a fresh recomputation: columns {list(got.columns)} vs {list(rebuilt.columns)}")
+    if len(got) != len(rebuilt):
+        raise ValueError(f"{path} drifts from a fresh recomputation: {len(got)} rows vs {len(rebuilt)}")
+    for c in rebuilt.columns:
+        a, b = got[c].reset_index(drop=True), rebuilt[c].reset_index(drop=True)
+        if b.dtype == bool:
+            same = (a.astype(bool) == b).all()
+        elif pd.api.types.is_numeric_dtype(b):
+            same = np.allclose(pd.to_numeric(a, errors="coerce").to_numpy(float), b.to_numpy(float), rtol=DRIFT_TOL, atol=DRIFT_TOL, equal_nan=True)
+        else:
+            same = (a.fillna("").astype(str) == b.fillna("").astype(str)).all()
+        if not same:
+            raise ValueError(f"{path} drifts from a fresh recomputation: column {c} differs (rerun `python r7.py peripheral` or find the change)")
+
+
+def _table_sha(out: Path) -> str:
+    """The Mode A table's sha256 as `load_table` computes it (of the re-serialised CSV text: the one phase3_exit.md and the runlog carry)."""
+    return hashlib.sha256(pd.read_csv(out / "mode_a_configs_r7.csv").to_csv(index=False).encode()).hexdigest()
+
+
+def exit_checks_md(ex: pd.DataFrame, out: Path) -> str:
+    """exit_checks.md: header, pins, the shas, the table, the consequences of each miss, the exploratory outputs and the open items."""
+    t = ex.assign(Value=ex["value_pct"].map(lambda v: "" if pd.isna(v) else f"{v:.4f} %"),
+                  Bound=ex["bound_pct"].map(lambda v: "" if pd.isna(v) else f"{v:.1f} %"),
+                  Evidence=["; ".join(x for x in (r.protocol_ref, r.evidence, r.note) if isinstance(x, str) and x).replace("|", "\\|") for r in ex.itertuples()])   # worst-row keys hold pipes
+    t = t.rename(columns={"criterion_id": "ID", "phase": "Phase", "criterion": "Criterion", "statistic": "Statistic", "status": "Status"})
+    t = t[["ID", "Phase", "Criterion", "Statistic", "Value", "Bound", "Status", "n", "Evidence"]]
+    misses = ex[ex["status"].isin(("not met", "not evaluable"))]
+    L = [header_line(), "", "# R7 ingest exit summary (protocol P3, P4, P5)", "",
+         "pins OK (check_pins() OK: the four v7 files and host/r7_exclusions.json match the pinned sha256); `peripheral_power.csv` equals "
+         "a fresh recomputation by `peripheral.build_table` (Ruling 65 drift guard).", "",
+         f"- R7 Mode A table sha256 `{_table_sha(out)}` (`mode_a_configs_r7.csv`, as the runlog and phase3_exit.md carry it)",
+         f"- `lm_model.json` sha256 `{_sha256(out / 'lm_model.json')}`",
+         f"- `peripheral_power.csv` sha256 `{_sha256(out / 'peripheral_power.csv')}`", "",
+         "## Criteria", "",
+         "Copied from `phase3_exit.csv`, `phase4_exit.csv` and `phase5_exit.csv` (statuses are never recomputed here). A criterion is met when "
+         "its unrounded value is <= its bound; a criterion that cannot be computed is not evaluable and counts as not met.", "",
+         _md_table(t, "{:.4f}"), "",
+         "## Consequences of a miss", ""]
+    L += [f"- {CONSEQUENCE[r.criterion_id]}" for r in misses.itertuples()] or ["none: every criterion is met."]
+    L += ["", "## Exploratory outputs", "",
+          "Each is labelled exploratory, never in a fit or a gated statistic."] + \
+        [f"- `{f}` (exploratory): {why}" for f, why in EXPLORATORY_OUTPUTS]
+    L += ["", "## Open items", "",
+          "- LM timing runs: no LM `timing.py` records exist, so P4-c is a surrogate (calibrated (repeat-latency surrogate)); the offset between "
+          "LM timing runs and trace latency is unmeasured.",
+          "- P5-b (one mission-3 profile uses both camera and radio) is deferred to Phase 7, mission 3."]
+    return "\n".join(L) + "\n"
+
+
+def cmd_exit_checks(a) -> int:
+    """Write exit_checks.csv and exit_checks.md; exit 1 and write nothing when a phase file is missing or malformed, or the
+    committed peripheral table has drifted."""
+    try:
+        check_pins()
+        ex = exit_checks()
+        check_peripheral_drift()
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"exit-checks refuses: {exc}")
+        return 1
+    md = exit_checks_md(ex, OUT)
+    OUT.mkdir(parents=True, exist_ok=True)
+    ex.to_csv(OUT / "exit_checks.csv", index=False)
+    (OUT / "exit_checks.md").write_text(md)
+    print(ex[["criterion_id", "value_pct", "bound_pct", "status", "n"]].to_string(index=False))
+    print(f"-> {OUT}")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1103,8 +1244,10 @@ def main(argv=None) -> int:
     sub.add_parser("phase3")
     sub.add_parser("lm")
     sub.add_parser("peripheral")
+    sub.add_parser("exit-checks")
     a = ap.parse_args(argv)
-    return {"ingest": cmd_ingest, "table": cmd_table, "mode-a": cmd_mode_a, "phase3": cmd_phase3, "lm": cmd_lm, "peripheral": cmd_peripheral}[a.cmd](a)
+    return {"ingest": cmd_ingest, "table": cmd_table, "mode-a": cmd_mode_a, "phase3": cmd_phase3, "lm": cmd_lm, "peripheral": cmd_peripheral,
+            "exit-checks": cmd_exit_checks}[a.cmd](a)
 
 
 if __name__ == "__main__":

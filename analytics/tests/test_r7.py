@@ -1,6 +1,7 @@
 """R7 ingest (r7.py): the v7 catalogue entry, the record-of-measurement filter (protocol P0), the opt-in v7 QC labels and the
 derive check. Synthetic tests first, then the real v7 cells (fixture real_v7)."""
 import hashlib
+import json
 import subprocess
 from pathlib import Path
 
@@ -15,6 +16,7 @@ import r7
 import settings
 import static
 from conftest import make_cell
+from test_lockbox5 import frozen  # noqa: F401  (fixture)
 
 PLAN_REL = "docs/superpowers/plans/2026-12-03-r7-ingest.md"
 REPO = Path(__file__).resolve().parents[2]
@@ -937,3 +939,172 @@ def test_real_pre_registered_pick_is_l1(real_v7, lm_world):
     _, pick = r7.lm_variants(table)
     assert pick["variant"] == "L1"
     assert pick["scores"]["L1"] == pytest.approx(7.8056, abs=5e-5) and pick["scores"]["L0"] == pytest.approx(14.9909, abs=5e-5)
+
+
+# ------------------------------------------------------------------ Task 8: the exit summary
+
+NAN = float("nan")
+
+
+def _er(cid, value, bound, status, n=5, **kw):
+    return r7.exit_row(criterion_id=cid, phase=cid[1], criterion=f"crit {cid}", statistic=f"stat {cid}", value_pct=value,
+                       bound_pct=bound, status=status, n=n, protocol_ref=f"{cid} (protocol)", evidence=f"ev {cid}",
+                       note=kw.get("note", f"note {cid}"))
+
+
+FIXTURE_ROWS = {3: [_er("P3-a", 15.25, 10.0, "not met", note="worst row mbv3l|int8|224"), _er("P3-b", 7.5, 8.0, "met")],
+                4: [_er("P4-a", 12.5, 10.0, "not met"), _er("P4-b", 6.1, 15.0, "met"), _er("P4-c", 3.2, 5.0, "met")],
+                5: [_er("P5-a", 2.2, 3.0, "met"), _er("P5-b", NAN, NAN, "deferred", n=0)]}
+
+
+def _exit_env(tmp_path, monkeypatch, skip=(), extra=None):
+    """Fixture phase files in tmp_path with r7.OUT pointing there, plus the files the markdown header hashes."""
+    monkeypatch.setattr(r7, "OUT", tmp_path)
+    for ph, rows in FIXTURE_ROWS.items():
+        if ph not in skip:
+            df = pd.DataFrame(rows, columns=r7.EXIT_COLUMNS)
+            if extra and ph in extra:
+                df[extra[ph]] = 1
+            df.to_csv(tmp_path / f"phase{ph}_exit.csv", index=False)
+    (tmp_path / "lm_model.json").write_text("{}")
+    (tmp_path / "peripheral_power.csv").write_text("kind\n")
+    pd.DataFrame({"a": [1]}).to_csv(tmp_path / "mode_a_configs_r7.csv", index=False)
+    monkeypatch.setattr(r7, "check_pins", lambda *a, **k: None)
+    monkeypatch.setattr(r7, "check_peripheral_drift", lambda *a, **k: None)
+
+
+def test_exit_checks_returns_seven_rows_in_order_copying_statuses(tmp_path, monkeypatch):
+    _exit_env(tmp_path, monkeypatch)
+    ex = r7.exit_checks()
+    assert list(ex["criterion_id"]) == ["P3-a", "P3-b", "P4-a", "P4-b", "P4-c", "P5-a", "P5-b"]
+    assert list(ex["status"]) == ["not met", "met", "not met", "met", "met", "met", "deferred"]
+    assert list(ex.columns) == r7.EXIT_COLUMNS
+    # copied, never recomputed: a status that contradicts its own number is passed through untouched
+    pd.DataFrame([_er("P3-a", 1.0, 10.0, "not met"), FIXTURE_ROWS[3][1]], columns=r7.EXIT_COLUMNS).to_csv(tmp_path / "phase3_exit.csv", index=False)
+    assert r7.exit_checks().loc[0, "status"] == "not met"
+
+
+def test_exit_checks_missing_file_or_criterion_or_column_raises_naming_it(tmp_path, monkeypatch):
+    _exit_env(tmp_path, monkeypatch, skip=(4,))
+    with pytest.raises(FileNotFoundError, match=r"phase4_exit.csv.*Task 4"):
+        r7.exit_checks()
+    _exit_env(tmp_path, monkeypatch)
+    pd.DataFrame(FIXTURE_ROWS[5][:1], columns=r7.EXIT_COLUMNS).to_csv(tmp_path / "phase5_exit.csv", index=False)
+    with pytest.raises(ValueError, match=r"phase5_exit.csv.*P5-b.*Task 5"):
+        r7.exit_checks()
+    _exit_env(tmp_path, monkeypatch, extra={3: "surprise"})
+    with pytest.raises(ValueError, match=r"phase3_exit.csv.*surprise"):
+        r7.exit_checks()
+
+
+def test_exit_checks_out_resolves_at_call_time(tmp_path, monkeypatch):
+    _exit_env(tmp_path, monkeypatch)
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    monkeypatch.setattr(r7, "OUT", other)
+    assert len(r7.exit_checks(tmp_path)) == 7
+    with pytest.raises(FileNotFoundError):
+        r7.exit_checks()
+
+
+def test_consequence_has_text_for_every_criterion_and_no_digits_of_numbers():
+    assert set(r7.CONSEQUENCE) == {"P3-a", "P3-b", "P4-a", "P4-b", "P4-c", "P5-a", "P5-b"}
+    assert "Ruling 34" in r7.CONSEQUENCE["P3-a"] and "bundle stays the quote model" in r7.CONSEQUENCE["P3-a"]
+    assert "calibrated LLM check not met (Phase 4)" in r7.CONSEQUENCE["P4-c"]
+    assert "Ruling 33" in r7.CONSEQUENCE["P4-a"]
+    assert "widened band" in r7.CONSEQUENCE["P5-a"]
+
+
+def test_exit_checks_cli_writes_csv_and_md_with_consequences_only_for_misses(tmp_path, monkeypatch, capsys):
+    _exit_env(tmp_path, monkeypatch)
+    assert r7.main(["exit-checks"]) == 0
+    csv = pd.read_csv(tmp_path / "exit_checks.csv")
+    assert list(csv.columns) == r7.EXIT_COLUMNS and len(csv) == 7
+    md = (tmp_path / "exit_checks.md").read_text()
+    assert md.splitlines()[0] == r7.header_line()
+    for cid, val, bound, status in [("P3-a", "15.25", "10.0", "not met"), ("P3-b", "7.5", "8.0", "met"), ("P4-c", "3.2", "5.0", "met"),
+                                    ("P5-b", "", "", "deferred")]:
+        row = next(l for l in md.splitlines() if l.startswith(f"| {cid} |"))
+        assert val in row and bound in row and f"| {status} |" in row and f"{cid} (protocol)" in row
+    import re
+    assert len(re.split(r"(?<!\\)\|", next(l for l in md.splitlines() if l.startswith("| P3-a |")))) == 11     # pipes in a note are escaped: 9 cells
+    assert "| ID | Phase | Criterion | Statistic | Value | Bound | Status | n | Evidence |" in md
+    cons = md.split("## Consequences of a miss")[1].split("\n## ")[0]
+    assert "P3-a" in cons and "P4-a" in cons and "P3-b" not in cons and "P4-b" not in cons and "P5-a" not in cons
+    assert "P5-b" in md.split("## Open items")[1] and "surrogate" in md.split("## Open items")[1]
+    assert "exploratory" in md.split("## Exploratory outputs")[1] and "lm_exploratory.csv" in md and "duty_check.csv" in md
+    assert "check_pins() OK" in md and "lm_model.json" in md and "peripheral_power.csv" in md
+
+
+def test_exit_checks_cli_missing_phase_file_exits_1_and_writes_nothing(tmp_path, monkeypatch, capsys):
+    _exit_env(tmp_path, monkeypatch, skip=(3,))
+    assert r7.main(["exit-checks"]) == 1
+    assert "phase3_exit.csv" in capsys.readouterr().out
+    assert not (tmp_path / "exit_checks.csv").exists() and not (tmp_path / "exit_checks.md").exists()
+
+
+def test_exit_checks_cli_refuses_on_peripheral_drift(tmp_path, monkeypatch, capsys):
+    _exit_env(tmp_path, monkeypatch)
+
+    def drift(*a, **k):
+        raise ValueError("peripheral_power.csv drifts from a fresh recomputation")
+    monkeypatch.setattr(r7, "check_peripheral_drift", drift)
+    assert r7.main(["exit-checks"]) == 1
+    assert "drifts" in capsys.readouterr().out and not (tmp_path / "exit_checks.csv").exists()
+
+
+def test_peripheral_drift_guard_compares_the_committed_table_with_a_fresh_one(tmp_path, monkeypatch):
+    """Ruling 65: the committed peripheral_power.csv must equal peripheral's builder output, within float tolerance."""
+    monkeypatch.setattr(r7, "OUT", tmp_path)
+    fresh = pd.DataFrame({"kind": ["camera", "radio"], "fps": [15.0, NAN], "mode": [None, "idle"], "mbps": [NAN, 0.0],
+                          "cpu_mhz": [2400, 2400], "P_W": [5.0, 5.1], "reproducible": [True, False]})
+    fresh.to_csv(tmp_path / "peripheral_power.csv", index=False)
+    r7.check_peripheral_drift(rebuilt=fresh)                                     # equal: silent
+    nudged = fresh.assign(P_W=fresh["P_W"] * (1 + 1e-12))
+    r7.check_peripheral_drift(rebuilt=nudged)                                    # within float tolerance
+    with pytest.raises(ValueError, match=r"peripheral_power.csv.*P_W"):
+        r7.check_peripheral_drift(rebuilt=fresh.assign(P_W=[5.0, 5.2]))
+    with pytest.raises(ValueError, match="rows"):
+        r7.check_peripheral_drift(rebuilt=fresh.iloc[:1])
+    with pytest.raises(ValueError, match="reproducible"):
+        r7.check_peripheral_drift(rebuilt=fresh.assign(reproducible=[True, True]))
+
+
+def test_real_exit_checks_on_the_committed_files():
+    ex = r7.exit_checks(settings.HERE / "reports" / "r7")
+    assert list(ex["criterion_id"]) == ["P3-a", "P3-b", "P4-a", "P4-b", "P4-c", "P5-a", "P5-b"]
+    assert ex.set_index("criterion_id").loc["P5-b", "status"] == "deferred"
+
+
+def test_real_peripheral_table_has_not_drifted(real_v7):
+    r7.check_peripheral_drift()
+
+
+def test_mission_predict_timing_dir_makes_the_timed_phase_calibrated_in_the_tier_output(frozen, tmp_path, capsys, monkeypatch):  # noqa: F811
+    """Ruling 74 M1: a valid timing record in a --timing directory shows `calibrated` in the quote_tier column and the tiers block."""
+    import calibrated
+    import cli
+    from test_calibrated import timing_doc
+    monkeypatch.setattr(calibrated, "TIMING_CALIBRATION", tmp_path / "no_calibration.json")
+    prof = {"rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [
+        {"kind": "idle", "duration_s": 60},
+        {"kind": "infer", "model": "mbv3", "imgsz": 224, "n_images": 5},
+        {"kind": "infer", "model": "resnet18", "imgsz": 224, "n_images": 5}]}
+    (tmp_path / "prof.json").write_text(json.dumps(prof))
+    d = tmp_path / "timings"
+    d.mkdir()
+    (d / "t_resnet18.json").write_text(json.dumps(timing_doc(mean=100.0)))
+
+    def tier_rows(path_args):
+        assert cli.main(["mission-predict", str(tmp_path / "prof.json")] + path_args) == 0
+        out = capsys.readouterr().out
+        block = out.split("per image:")[1].split("tiers (support")[0].strip().splitlines()
+        h = next(i for i, ln in enumerate(block) if "quote_tier" in ln.split())        # notes may precede the table
+        cols = block[h].split()
+        return out, {r["model"]: r for r in (dict(zip(cols, ln.split())) for ln in block[h + 1:] if ln.strip())}
+
+    _, blind = tier_rows([])
+    assert blind["resnet18"]["quote_tier"] != "calibrated"
+    out, timed = tier_rows(["--timing", str(d)])
+    assert timed["resnet18"]["quote_tier"] == "calibrated" and timed["mbv3"]["quote_tier"] != "calibrated"
+    assert "calibrated: valid timing record (phases 2)" in out.split("tiers (support tier")[1]
