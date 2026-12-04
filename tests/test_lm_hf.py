@@ -175,3 +175,34 @@ def test_repo_configs_reduced_depth_decode(tmp_path, name):
     assert t.run_one("prefill").logits.shape[1] == 16
     assert t.run_one("decode").logits.shape[1] == 1
     assert t.cache_len() == 16
+
+
+# ---- R7 Phase 7 Task 1: generate_request ----------------------------------------------------------
+def test_generate_request_returns_finite_times_and_leaves_the_measured_cache(tmp_path):
+    import math
+    t = make_task("lm", "hf-config:tiny", _opt(tmp_path, seq=16, gen=4))
+    t.run_one("decode")
+    cache, nxt = t._cache, t._next
+    seen = []
+    real = t.step
+    t.step = lambda name: (seen.append(name), real(name))[1]
+    pre, dec = t.generate_request(10, 3)
+    assert math.isfinite(pre) and pre > 0 and math.isfinite(dec) and dec > 0
+    assert seen == ["prefill", "decode"]
+    assert t._cache is cache and t._next is nxt and t.cache_len() == 16
+
+
+def test_generate_request_checks_the_cache_length(tmp_path, monkeypatch):
+    t = make_task("lm", "hf-config:tiny", _opt(tmp_path, seq=16, gen=4))
+    import transformers
+    monkeypatch.setattr(transformers.DynamicCache, "get_seq_length", lambda self, *a, **k: 7)
+    with pytest.raises(RuntimeError, match="cache length"):
+        t.generate_request(8, 2)
+
+
+def test_generate_request_refuses_minigpt_and_oversized_prompts(tmp_path):
+    with pytest.raises(RuntimeError, match="HF"):
+        make_task("lm", "minigpt", SimpleNamespace(seq=8, gen=2, quant="fp32")).generate_request(4, 2)
+    t = make_task("lm", "hf-config:tiny", _opt(tmp_path, seq=16, gen=4))
+    with pytest.raises(ValueError, match="prompt_tokens"):
+        t.generate_request(17, 2)
