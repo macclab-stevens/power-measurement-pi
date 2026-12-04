@@ -599,8 +599,9 @@ def phase3_md(scores, exit_df, rows, picks, run_ids, walls, sha) -> str:
         L += [f"### run {n} ({RUNS[n][1]})", "", _md_table(_score_grid(scores, n, ["AUTO_R6", "M4Physics"], more)), ""]
     L += ["## Losers: every candidate on the criterion rows", ""]
     for crit, ref in ((P3A, "P3-a"), (P3B, "P3-b")):
-        g = scores[(scores["run"] == crit["run"]) & (scores["group"] == crit["group"])].sort_values("mdape_pct")
-        L += [f"### {ref}: run {crit['run']}, group {crit['group']}", "",
+        key = "mdape_pct" if ref == "P3-a" else "maxape_pct"                  # each table is ordered by its criterion's statistic
+        g = scores[(scores["run"] == crit["run"]) & (scores["group"] == crit["group"])].sort_values(key)
+        L += [f"### {ref}: run {crit['run']}, group {crit['group']} (sorted by {key})", "",
               _md_table(g[["candidate", "n", "mdape_pct", "maxape_pct", "worst_config"]]), ""]
     L += ["### Every candidate, all rows, runs 1-8", "",
           _md_table(scores[scores["group"] == "all"].sort_values(["run", "mdape_pct"])[["run", "split", "target", "grids", "candidate", "n", "mdape_pct", "maxape_pct"]]), ""]
@@ -684,13 +685,13 @@ def lm_cells(inputs: tuple | None = None) -> pd.DataFrame:
     return cells
 
 
-def lm_record_table(inputs: tuple | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+def lm_record_table(inputs: tuple | None = None, allc: pd.DataFrame | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(per-cell rows, aggregated table) of the P0 record LM cells that are QC-primary, each with a `role` column (`p4` gated,
     `p4-bf16` exploratory). The aggregated frame is `lm.lm_table` run on exactly those cells (Ruling 53). A record cell that is not
     primary is dropped, never replaced by an exploratory one; a configuration left with one cell keeps it (n_cells 1)."""
     check_pins()
     cat, der = inputs if inputs else _inputs()
-    allc = lm_cells((cat, der))
+    allc = lm_cells((cat, der)) if allc is None else allc            # cmd_lm passes its own frame: one derive pass, not two
     keep = allc[(allc["status"] == "record") & allc["role"].isin(["p4", "p4-bf16"]) & allc["primary"]].reset_index(drop=True)
     sub = cat[cat["cell_id"].isin(set(keep["cell_id"]))]
     table = lm.lm_table(sub, der[der["cell_id"].isin(set(keep["cell_id"]))])
@@ -888,7 +889,7 @@ def lm_exploratory(allc: pd.DataFrame, record: pd.DataFrame, table: pd.DataFrame
             rows.append({"section": "bf16-prediction", "unit": _unit_str(r), "cell_id": "", "ref": f"picked fit {picked_variant}: n/a under L1",
                          "measure": "n/a", "value": np.nan, "ref_value": np.nan, "diff": np.nan, "rel_diff": np.nan, "primary": True})
     cols = ["section", "unit", "cell_id", "ref", "measure", "value", "ref_value", "diff", "rel_diff", "primary"]
-    return pd.DataFrame(rows, columns=cols)
+    return pd.DataFrame(rows, columns=cols).assign(status="exploratory")        # every row says so (Global Constraints)
 
 
 def phase4_md(ex: pd.DataFrame, pick: dict, frames: dict, picked: pd.DataFrame, insample: pd.DataFrame, pairs: pd.DataFrame, short: list,
@@ -950,7 +951,7 @@ def phase4_md(ex: pd.DataFrame, pick: dict, frames: dict, picked: pd.DataFrame, 
 def cmd_lm(a) -> int:
     cat, der = _inputs()
     allc = lm_cells((cat, der))
-    cells, table = lm_record_table((cat, der))
+    cells, table = lm_record_table((cat, der), allc)
     bad = check_p4_counts(cells, table)
     if bad:
         print("lm refuses: the counts differ from the protocol's (P0, P4): " + "; ".join(bad))

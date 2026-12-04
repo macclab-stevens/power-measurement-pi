@@ -1,0 +1,3 @@
+criterion_id,phase,criterion,statistic,value_pct,bound_pct,status,n,protocol_ref,evidence,note
+P3-a,3,"int8 energy, S-LOMO",MdAPE AUTO_R6,15.257376715378236,10.0,not met,36,P3-a (protocol P3 Metrics),run 1 8472e701d4aa4c398fa03270d6163a87,AUTO_R6 on the int8 rows of run 1; n 36 (expected 36); worst row mbv3l|torchvision:mobilenet_v3_large_int8s|int8|224|1|4|2400|nov2026|hooks=off
+P3-b,3,"ViT power worst, S-LOMO",MaxAPE M4Physics,13.848107820929133,8.0,not met,28,P3-b (protocol P3 Metrics),run 2 e3c798173fb94955918ac5bd4379dae7,M4Physics on the ViT set rows of run 2; n 28 (expected 28); worst row vitb16|vitb16|fp32|384|1|4|2400|nov2026|hooks=off

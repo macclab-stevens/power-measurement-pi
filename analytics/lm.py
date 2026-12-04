@@ -472,42 +472,42 @@ def _utc(text: str) -> dt.datetime:
     return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
 
 
-def load_lm_timing(paths, warnings: list | None = None) -> dict:
+def load_lm_timing(paths, notes: list | None = None) -> dict:
     """{(model, seq, quant, clock_mhz): LMTiming} from LM `r7-timing-1` files (a path, a directory of *.json or a list). The
     latest `started_utc` wins per key and mode; prefill and decode of a key are paired. A missing path raises LockboxError (as
-    `--timing` does). Skipped with a line in `warnings`: unreadable files, other schemas and image tasks, refused runs, threads
+    `--timing` does). Skipped with a line in `notes`: unreadable files, other schemas and image tasks, refused runs, threads
     != 4 or batch != 1, a quant outside GATED_QUANTS, an unknown mode, a non-positive latency."""
     import calibrated                                    # lazy: calibrated imports mission, which imports this module
-    warnings = [] if warnings is None else warnings
+    notes = [] if notes is None else notes
     best: dict = {}                                       # (model, seq, quant, clock, mode) -> (when, ms per token, path, started)
     for p in calibrated._files(paths):
         try:
             d = json.loads(Path(p).read_text())
             if not isinstance(d, dict) or d.get("schema") != calibrated.SCHEMA:
-                warnings.append(f"skipped timing file {p}: not a {calibrated.SCHEMA} file")
+                notes.append(f"skipped timing file {p}: not a {calibrated.SCHEMA} file")
                 continue
             if d.get("task", "image") != "lm":
-                warnings.append(f"skipped timing file {p}: task {d.get('task')!r} is not an LM timing")
+                notes.append(f"skipped timing file {p}: task {d.get('task')!r} is not an LM timing")
                 continue
             if d.get("refused"):
-                warnings.append(f"skipped timing file {p}: refused run ({d.get('refused_reason')})")
+                notes.append(f"skipped timing file {p}: refused run ({d.get('refused_reason')})")
                 continue
             if int(d["threads"]) != 4 or int(d["batch"]) != 1:
-                warnings.append(f"skipped timing file {p}: threads {d['threads']} batch {d['batch']} (LM fits cover threads 4, batch 1)")
+                notes.append(f"skipped timing file {p}: threads {d['threads']} batch {d['batch']} (LM fits cover threads 4, batch 1)")
                 continue
             quant, mode = str(d["quant"]), str(d.get("mode"))
             if quant not in GATED_QUANTS:
-                warnings.append(f"skipped timing file {p}: quant {quant} is not one of {GATED_QUANTS}")
+                notes.append(f"skipped timing file {p}: quant {quant} is not one of {GATED_QUANTS}")
                 continue
             if mode not in ("prefill", "decode"):
-                warnings.append(f"skipped timing file {p}: unknown mode {mode!r}")
+                notes.append(f"skipped timing file {p}: unknown mode {mode!r}")
                 continue
             seq, mean = int(d["seq"]), float(d["latency_ms_per_frame"]["mean"])
             if not math.isfinite(mean) or mean <= 0 or seq < 1:
                 raise ValueError(f"latency mean {mean!r} / seq {seq} is not usable")
             when, key = _utc(d["started_utc"]), (bare_name(d["model"]), seq, quant, calibrated.record_clock(d), mode)
         except (ValueError, KeyError, TypeError, OSError, json.JSONDecodeError) as exc:
-            warnings.append(f"skipped timing file {p}: {exc}")
+            notes.append(f"skipped timing file {p}: {exc}")
             continue
         per_token = mean / seq if mode == "prefill" else mean
         if key not in best or when > best[key][0]:

@@ -558,6 +558,24 @@ def test_mode_a_end_to_end_on_a_small_synthetic_table(run_env, monkeypatch, caps
     picks = r7.mem_terms_picks({2: res})
     assert list(picks["fold"].sort_values()) == sorted(res["fold"].unique()) and picks["mem_terms"].dtype == bool
     assert (picks["run"] == 2).all()
+    # phase3_scores / phase3_exit on the driver's own parquet: the synthetic table has no precision / quant / cell_ids, so add them
+    tt = t.assign(quant=t["precision"].map({"fp32": "fp32", "int8": "int8-static"}), cell_ids="v3_x_r00")
+    tt["imgsz"] = tt["imgsz"].astype(int)
+    monkeypatch.setitem(r7.RUNS, 2, ("S-LOMO", "mean_P_W", "r7"))
+    sc = r7.phase3_scores({2: res}, tt)
+    m4 = sc[(sc["candidate"] == "M4Physics")].set_index("group")
+    assert m4.loc["all", "n"] == len(t) and m4.loc["int8", "n"] == (t["precision"] == "int8").sum()
+    assert m4.loc["fp32", "n"] == (t["precision"] == "fp32").sum() and "ViT set" not in m4.index   # m0..m3 are no ViT family
+    d = res[res["candidate"] == "M4Physics"]
+    assert m4.loc["all", "maxape_pct"] == pytest.approx(100 * (d["y_pred"] / d["y_true"] - 1).abs().max())
+    assert m4.loc["origin R6", "n"] == len(t) and "origin v7" not in m4.index
+    monkeypatch.setitem(r7.P3B, "group", "all")                      # the synthetic models have no ViT rows: score P3-b on all rows
+    monkeypatch.setitem(r7.RUNS, 1, ("S-LOMO", "energy_mJ", "r7"))
+    sc1 = sc.assign(run=1, candidate=sc["candidate"].replace({"M4Physics": "AUTO_R6"}))
+    ex = r7.phase3_exit(pd.concat([sc, sc1]), {1: "a", 2: "b"}).set_index("criterion_id")
+    want_b = m4.loc["all", "maxape_pct"]
+    assert ex.loc["P3-b", "value_pct"] == pytest.approx(want_b) and ex.loc["P3-b", "status"] == ("met" if want_b <= 8.0 else "not met")
+    assert ex.loc["P3-b", "n"] == len(t)
 
 
 def _log_line(log, **kw):
@@ -873,3 +891,49 @@ def test_real_lm_cli_writes_the_outputs(real_v7, tmp_path, monkeypatch):
     assert m.band_source_ == "lomo"
     lo = pd.read_csv(tmp_path / "lm_lomo.csv")
     assert set(lo["variant"]) == {"L0", "L1"} and (lo.groupby("variant").size() == 50).all()
+
+
+def test_phase3_md_sorts_each_losers_table_by_its_criterion_statistic():
+    """Ruling 57: P3-a's losers by MdAPE, P3-b's (a MaxAPE criterion) by MaxAPE; the two orders differ here."""
+    rows = []
+    for run, grp in ((1, "int8"), (2, "ViT set")):
+        for cand, md, mx in (("cA", 1.0, 30.0), ("cB", 2.0, 10.0), ("cC", 3.0, 20.0)):
+            rows.append(dict(run=run, split="S-LOMO", target="x", grids="r7", candidate=cand, group=grp, n=3, mdape_pct=md,
+                             maxape_pct=mx, worst_config="k"))
+    sc = pd.DataFrame(rows)
+    ex = pd.DataFrame([r7.exit_row(criterion_id=c, phase="3", criterion="c", statistic="s", value_pct=1.0, bound_pct=2.0,
+                                   status="met", n=3, protocol_ref=c, evidence="e", note="n") for c in ("P3-a", "P3-b")])
+    rw = pd.DataFrame(columns=["criterion_id", "ape", "config_key", "y_true", "y_pred"])
+    md = r7.phase3_md(sc, ex, rw, pd.DataFrame(columns=["run", "fold", "mem_terms"]), {n: "i" for n in range(1, 9)}, {}, "sha")
+    sec = lambda ref: md.split(f"### {ref}: run")[1].split("###")[0]            # noqa: E731
+    order = lambda text: [text.index(f"| {c} |") for c in ("cA", "cB", "cC")]      # noqa: E731
+    assert order(sec("P3-a")) == sorted(order(sec("P3-a")))                         # cA, cB, cC by MdAPE
+    b = order(sec("P3-b"))
+    assert b[1] < b[2] < b[0]                                                       # cB (10), cC (20), cA (30) by MaxAPE
+
+
+def test_load_lm_timing_does_not_shadow_the_warnings_module():
+    import inspect
+    import lm
+    assert "warnings" not in inspect.signature(lm.load_lm_timing).parameters
+    assert "notes" in inspect.signature(lm.load_lm_timing).parameters
+
+
+def test_real_lm_cli_calls_lm_cells_once_and_marks_exploratory_rows(real_v7, tmp_path, monkeypatch):
+    (tmp_path / "qc_v7.csv").write_bytes((r7.OUT / "qc_v7.csv").read_bytes())
+    monkeypatch.setattr(r7, "OUT", tmp_path)
+    calls = []
+    orig = r7.lm_cells
+    monkeypatch.setattr(r7, "lm_cells", lambda *a, **k: calls.append(1) or orig(*a, **k))
+    assert r7.main(["lm"]) == 0
+    assert len(calls) == 1
+    ex = pd.read_csv(tmp_path / "lm_exploratory.csv")
+    assert "status" in ex.columns and len(ex) > 0 and (ex["status"] == "exploratory").all()
+
+
+def test_real_pre_registered_pick_is_l1(real_v7, lm_world):
+    """Pins the recorded Task 4 result: mean energy MdAPE L1 7.8056 < L0 14.9909, so L1 is picked (margin 0.1 point)."""
+    _, table = lm_world
+    _, pick = r7.lm_variants(table)
+    assert pick["variant"] == "L1"
+    assert pick["scores"]["L1"] == pytest.approx(7.8056, abs=5e-5) and pick["scores"]["L0"] == pytest.approx(14.9909, abs=5e-5)
