@@ -29,6 +29,10 @@ KNOWN_PHASES = frozenset([
     "", "idle", "load_weights", "warmup", "sync:start", "sync:end", "baseline_A", "baseline_B", "gap",
     "serve", "concurrent_drain", "forward", "prefill", "decode", "train"])
 KNOWN_PREFIXES = ("first:", "bench:")
+# R7 only (protocol P0 QC, Ruling 52), opt-in through the `known` argument so R6's QC and frozen outputs do not change:
+# (extra phase names, extra prefixes). `mission:<i>:<kind>` are the run-time mission phases of the r7p cells; `done` is the
+# end-of-run marker event that run.py writes in every cell (a trace sample falls inside its interval only by coincidence).
+R7_KNOWN = (frozenset({"done"}), ("mission:",))
 RULE_IDS = ("Q1flag", "Q2", "Q3flag", "Q4", "Q4unparsed", "Q5flag", "Q6")
 COLUMNS = [
     "cell_id", "include", "primary", "rules", "max_residual_ms", "n_slips", "slip_samples",
@@ -39,14 +43,23 @@ COLUMNS = [
 NAN = float("nan")
 
 
-def is_known_phase(label) -> bool:
+def _vocab(known) -> tuple[frozenset, tuple]:
+    """The module vocabulary plus the (extra phases, extra prefixes) pair `known` (None: the module's own)."""
+    if known is None:
+        return KNOWN_PHASES, KNOWN_PREFIXES
+    return KNOWN_PHASES | frozenset(known[0]), KNOWN_PREFIXES + tuple(known[1])
+
+
+def is_known_phase(label, known=None) -> bool:
+    phases, prefixes = _vocab(known)
     label = "" if label is None else str(label)
-    return label in KNOWN_PHASES or label.startswith(KNOWN_PREFIXES)
+    return label in phases or label.startswith(prefixes)
 
 
-def label_family(label: str) -> str:
-    """first:<id> and bench:<id> labels carry a per-call hash; they are reported as first:* / bench:*."""
-    for p in KNOWN_PREFIXES:
+def label_family(label: str, known=None) -> str:
+    """first:<id> and bench:<id> labels carry a per-call hash; they are reported as first:* / bench:* (and the `known`
+    prefixes, for example mission:*)."""
+    for p in _vocab(known)[1]:
         if label.startswith(p):
             return p + "*"
     return label
@@ -120,7 +133,7 @@ def slip_and_ctx_stats(pe, meta: dict, alignment: dict | None) -> dict:
     return out
 
 
-def trace_stats(cell: Path, hz: float) -> tuple[dict, set]:
+def trace_stats(cell: Path, hz: float, known=None) -> tuple[dict, set]:
     """Q5 and Q6 measures from the power trace (columns t_pi_ns, P_W, V_V, I_A, phase only)."""
     out = {"pv_median_rel": NAN, "n_samples": 0, "expected_samples": NAN, "sample_ratio": NAN,
            "monotonic": False, "dup_timestamps": 0, "unknown_phases": ""}
@@ -145,7 +158,7 @@ def trace_stats(cell: Path, hz: float) -> tuple[dict, set]:
     del tr
     ph = pq.read_table(cell / "power_trace.parquet", columns=["phase"], read_dictionary=["phase"])
     labels = {"" if x is None else str(x) for x in pc.unique(ph.column("phase")).to_pylist()}
-    out["unknown_phases"] = ";".join(sorted(x for x in labels if not is_known_phase(x)))
+    out["unknown_phases"] = ";".join(sorted(x for x in labels if not is_known_phase(x, known)))
     return out, labels
 
 
@@ -170,7 +183,7 @@ def throttle_stats(cell: Path, meta: dict) -> dict:
             "start_temp_C": start_temp, "max_temp_C": NAN if mt is None else float(mt)}
 
 
-def _analyse(row: pd.Series, drows: pd.DataFrame | None, bounds: dict) -> tuple[dict, set]:
+def _analyse(row: pd.Series, drows: pd.DataFrame | None, bounds: dict, known=None) -> tuple[dict, set]:
     cell = Path(row["path"])
     meta = data.read_meta(cell)
     al = data.read_json_opt(cell, "alignment.json") or {}
@@ -186,7 +199,7 @@ def _analyse(row: pd.Series, drows: pd.DataFrame | None, bounds: dict) -> tuple[
          "slip_frames_excluded": int(d["n_frames_slip_excluded"].sum()) if len(d) else 0}
     r.update(slip_and_ctx_stats(pe, meta, al))
     r.update(throttle_stats(cell, meta))
-    tr, labels = trace_stats(cell, float(hz))
+    tr, labels = trace_stats(cell, float(hz), known)
     r.update(tr)
     rules = []
     if r["ctx_read_frac_scored"] > bounds["q1_ctx_frac_flag"]:
@@ -227,12 +240,13 @@ def q6_reasons(r: dict, bounds: dict) -> list[str]:
     return why
 
 
-def qc_cell(row: pd.Series, drows: pd.DataFrame, bounds: dict) -> dict:
-    """QC one catalogue row; drows are its derive rows. Returns a dict with exactly COLUMNS."""
-    return _analyse(row, drows, bounds)[0]
+def qc_cell(row: pd.Series, drows: pd.DataFrame, bounds: dict, known=None) -> dict:
+    """QC one catalogue row; drows are its derive rows. Returns a dict with exactly COLUMNS. `known` is an optional
+    (extra phases, extra prefixes) pair for this call only (R7_KNOWN); None gives the R1-R6 result."""
+    return _analyse(row, drows, bounds, known)[0]
 
 
-def run_qc(cat: pd.DataFrame, der: pd.DataFrame, bounds: dict | None = None) -> pd.DataFrame:
+def run_qc(cat: pd.DataFrame, der: pd.DataFrame, bounds: dict | None = None, known=None) -> pd.DataFrame:
     """qc_cell over the catalogue, one cell at a time. result.attrs['phase_labels'] maps each phase
     label (first:<id> and bench:<id> collapsed to first:* / bench:*) found in any trace to the number
     of cells carrying it; result.attrs['phase_distinct'] maps the same keys to the number of distinct
@@ -241,15 +255,15 @@ def run_qc(cat: pd.DataFrame, der: pd.DataFrame, bounds: dict | None = None) -> 
     by_cell = {k: g for k, g in der.groupby("cell_id")}
     rows, counts, raw = [], {}, {}
     for _, row in cat.iterrows():
-        r, labels = _analyse(row, by_cell.get(row["cell_id"]), bounds)
+        r, labels = _analyse(row, by_cell.get(row["cell_id"]), bounds, known)
         rows.append(r)
-        for fam in {label_family(x) for x in labels}:
+        for fam in {label_family(x, known) for x in labels}:
             counts[fam] = counts.get(fam, 0) + 1
         raw.setdefault("", set()).update(labels)
     df = pd.DataFrame(rows, columns=COLUMNS)
     fam_raw: dict = {}
     for lab in raw.get("", ()):
-        fam_raw.setdefault(label_family(lab), set()).add(lab)
+        fam_raw.setdefault(label_family(lab, known), set()).add(lab)
     df.attrs["phase_labels"] = counts
     df.attrs["phase_distinct"] = {k: len(v) for k, v in fam_raw.items()}
     return df
@@ -307,12 +321,12 @@ def _table_md(df: pd.DataFrame, fmt="{:.6g}") -> str:
     return "\n".join(lines)
 
 
-def report_md(df: pd.DataFrame, cat: pd.DataFrame, bounds: dict) -> str:
+def report_md(df: pd.DataFrame, cat: pd.DataFrame, bounds: dict, known=None) -> str:
     """The qc.md deliverable."""
     ex = excluded_reasons(df, bounds)
     labels = df.attrs.get("phase_labels", {})
     distinct = df.attrs.get("phase_distinct", {})
-    unknown = sorted(x for x in labels if not is_known_phase(x))
+    unknown = sorted(x for x in labels if not is_known_phase(x, known))
     L = ["# QC report", "",
          f"{len(df)} cells; included {int(df['include'].sum())}, primary {int(df['primary'].sum())}, "
          f"excluded {int((~df['include']).sum())}. Rules are applied by `analytics/qc.py` with the "

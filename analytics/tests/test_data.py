@@ -34,7 +34,7 @@ def test_vision_models():
                                   "effb0", "mbv3", "resnet18",
                                   "yolo12n", "yolo12s", "swint", "vitb16", "convnextt", "maxvitt"]
     assert data.HOLDOUT_SOURCES == ("lockbox", "lockbox2", "lockbox3", "lockbox4", "mission", "lockbox5", "mission2")
-    assert data.SOURCES[-3:] == ("v6", "lockbox5", "mission2")
+    assert data.SOURCES[-4:] == ("v6", "lockbox5", "mission2", "v7")
 
 
 def test_cell_dirs_skips_missing_sources(tmp_path):

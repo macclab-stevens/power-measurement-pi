@@ -9,12 +9,15 @@ import pyarrow.parquet as pq
 
 import settings
 
-SOURCES = ("v1", "v2", "v3", "v4", "lockbox", "lockbox2", "lockbox3", "v5", "lockbox4", "mission", "v6", "lockbox5", "mission2")
+SOURCES = ("v1", "v2", "v3", "v4", "lockbox", "lockbox2", "lockbox3", "v5", "lockbox4", "mission", "v6", "lockbox5", "mission2", "v7")
 # never training data in R1-R3: every fit and table excludes them. R4 (r4.py) trains on the hooks-off cells of lockbox 2,
 # which was scored once with the frozen R3 models; lockbox 3 is R4's own holdout. R5 (r5.py) trains on lockbox 2 and 3;
 # lockbox4 and mission are R5's holdouts. R6 (r6.py) trains on lockbox 4 too; lockbox5 and mission2 are R6's holdouts (v6 is
 # the R6 training missions: mission cells, never Mode A rows).
 HOLDOUT_SOURCES = ("lockbox", "lockbox2", "lockbox3", "lockbox4", "mission", "lockbox5", "mission2")
+# R7 (r7.py): the v7 cells are selected by r7.py's own rules (protocol P0), so _row marks them neither Mode A nor Mode L
+# eligible and no R1-R6 builder (training_cells, Mode L windows, static_table) ever sees a v7 cell.
+R7_SOURCES = ("v7",)
 VISION_MODELS = ["yolov8n", "yolov8s", "yolov8m", "yolo11n", "yolo11s", "yolo11m",
                  "effb0", "mbv3", "resnet18",
                  # v3 (2026-11-24): yolo12n (calibration, now training data), attention and modern architectures
@@ -135,10 +138,10 @@ def _row(cell: Path, src: str, ix: pd.Series, m: dict) -> dict:
         "dataset_version": int(m.get("dataset_version") or 1),
         "holdout": m.get("holdout"),
         "has_counters": has_counters,
-        "mode_a_eligible": bool(not lock and task == "image" and base in VISION_MODELS and math.isnan(serve)
+        "mode_a_eligible": bool(not lock and src not in R7_SOURCES and task == "image" and base in VISION_MODELS and math.isnan(serve)
                                 and math.isnan(soak) and conc is None and governor == "pinned"
                                 and fan == "full"),
-        "mode_l_eligible": has_counters and not lock,
+        "mode_l_eligible": has_counters and not lock and src not in R7_SOURCES,
         "layer_hooks": m.get("layer_hooks") or "on",   # every cell before v3 ran with the hooks on
     }
 
