@@ -595,8 +595,8 @@ def test_fp32_missions_are_unchanged_by_the_precision_rule(frozen, tmp_path, cap
     assert "NOT SIZED" not in out and "LOWER BOUND" not in out and "required capacity 0." in out and "missions per charge" in out
 
 
-def test_incomplete_mission_is_not_sized_and_peaks_name_the_exclusions(frozen, tmp_path, capsys):
-    assert not mission.PERIPHERAL_CSV.exists()
+def test_incomplete_mission_is_not_sized_and_peaks_name_the_exclusions(frozen, tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(mission, "PERIPHERAL_CSV", tmp_path / "absent.csv")
     prof = {"rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [
         {"kind": "idle", "duration_s": 60}, {"kind": "infer", "model": "resnet18", "imgsz": 224, "n_images": 5},
         {"kind": "camera", "fps": 5, "duration_s": 60}]}

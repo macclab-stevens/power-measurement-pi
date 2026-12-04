@@ -38,6 +38,7 @@ import derive
 import evaluate
 import lm
 import mode_a_models
+import peripheral
 import qc
 import r6
 import runlog
@@ -988,6 +989,107 @@ def cmd_lm(a) -> int:
     return 0
 
 
+# ------------------------------------------------------------------ Phase 5: camera and radio power
+
+P5_EXPECTED = {"camera": 6, "radio": 4, "repeats": 2}     # protocol P5 Unit: 6 camera units, 4 radio units, 2 repeats each
+P5A_BOUND = 3.0
+
+
+def check_p5_counts(rp: pd.DataFrame) -> list[str]:
+    """The protocol's unit counts (P5); returns the mismatches (empty when all hold)."""
+    bad = [f"{k} units: {int((rp['kind'] == k).sum())}, expected {P5_EXPECTED[k]}" for k in ("camera", "radio")
+           if int((rp["kind"] == k).sum()) != P5_EXPECTED[k]]
+    if not (rp["n_cells"] == P5_EXPECTED["repeats"]).all():
+        bad.append(f"units without {P5_EXPECTED['repeats']} cells: {int((rp['n_cells'] != P5_EXPECTED['repeats']).sum())}")
+    return bad
+
+
+def phase5_exit(rp: pd.DataFrame) -> pd.DataFrame:
+    """P5-a (every unit has two passing repeats and the steady-power rel_range <= 3.0 %; the value is the worst unit's) and P5-b
+    (deferred to Phase 7). A unit with fewer than two passing repeats makes P5-a not evaluable."""
+    worst = rp.loc[rp["rel_range"].idxmax()] if rp["rel_range"].notna().any() else None
+    short = rp[rp["n_pass"] < 2]
+    val = 100.0 * float(worst["rel_range"]) if worst is not None else float("nan")
+    status = "not evaluable" if len(short) or worst is None else _bound_status(val, P5A_BOUND)
+    unit = lambda u: f"{u['kind']} " + (f"fps {u['fps']:g}" if u["kind"] == "camera" else f"{u['mode']} {u['mbps']:g} Mbit/s") + f" @ {int(u['cpu_mhz'])} MHz"   # noqa: E731
+    note = (f"worst unit {unit(worst)}" if worst is not None else "no unit evaluable") + \
+        (f"; {len(short)} unit(s) with fewer than two passing repeats: " + ", ".join(unit(u) for _, u in short.iterrows()) if len(short) else "") + \
+        f"; {int(rp['reproducible'].sum())} of {len(rp)} units reproducible"
+    return pd.DataFrame([
+        exit_row(criterion_id="P5-a", phase="5", criterion="camera and radio steady power reproducible across repeats",
+                 statistic="worst-unit (max - min) / mean of the two repeats' steady power", value_pct=val, bound_pct=P5A_BOUND,
+                 status=status, n=len(rp), protocol_ref="P5-a (protocol P5 Metric)", evidence="peripheral_cells.csv, peripheral_power.csv",
+                 note=note),
+        exit_row(criterion_id="P5-b", phase="5", criterion="one mission-3 profile uses both camera and radio", statistic="deferred",
+                 value_pct=float("nan"), bound_pct=float("nan"), status="deferred", n=0, protocol_ref="P5-b (protocol P5)",
+                 evidence="", note="mission 3 (Phase 7)")], columns=EXIT_COLUMNS)
+
+
+def phase5_md(ex: pd.DataFrame, rp: pd.DataFrame, rows: pd.DataFrame, table: pd.DataFrame, delta: float | None, dc: pd.DataFrame) -> str:
+    """phase5_exit.md: header, the criteria, the per-unit table, failed filters, the Wi-Fi delta and the exploratory duty check."""
+    fails = rows[~rows["passes"].astype(bool)]
+    u = rp.assign(P_W=table.set_index(peripheral.UNIT_KEYS).reindex(pd.MultiIndex.from_frame(rp[peripheral.UNIT_KEYS])).P_W.to_numpy())
+    u = u[["kind", "fps", "mode", "mbps", "cpu_mhz", "n_pass", "P_W", "rel_range", "rel_range_phase", "rel_range_dynamic", "reproducible"]]
+    u = u.assign(rel_range=100 * u["rel_range"], rel_range_phase=100 * u["rel_range_phase"], rel_range_dynamic=100 * u["rel_range_dynamic"])
+    L = [header_line(), "", "# Phase 5 exit report (protocol P5): camera and radio", "",
+         f"Files: `peripheral_cells.csv` (one row per record r7p camera or radio cell, with the filters), `peripheral_power.csv` "
+         f"(the table `mission.compose` prices from), `duty_check.csv` (exploratory), `phase5_exit.csv`. {len(rows)} cells, "
+         f"{len(rp)} units; the claim is reproducibility (leave-one-repeat-out), nothing is fitted.", "",
+         "## The criteria", "",
+         _md_table(ex[["criterion_id", "criterion", "statistic", "value_pct", "bound_pct", "status", "n", "note"]], "{:.4f}"), "",
+         "P5-a is met when every unit has two passing repeats and the unrounded steady-power rel_range is <= 3.0 %; the value is "
+         "the worst unit's. P5-b is deferred to Phase 7. On a miss the row stays in `peripheral_power.csv` with its widened band and "
+         "`reproducible` False, and `compose` flags it in every quote that uses it.", "",
+         "## Per unit", "",
+         "rel_range columns are percent of the mean over the passing repeats; `rel_range_dynamic` (P - baseline_W) is exploratory: "
+         "the dynamic part is a few tenths of a watt, so its relative spread is large.", "",
+         _md_table(u, "{:.3f}"), "",
+         "## Failed filters", ""]
+    L += ["none: every record cell passes (alignment, QC-primary, fps_ok / rate_ok, link and device checks)."] if fails.empty else \
+        [f"- {r.cell_id}: {r.why}" for r in fails.itertuples()]
+    L += ["", "## Wi-Fi association delta", "",
+          (f"`peripheral.wifi_assoc_delta_W()` at 2400 MHz: **{delta:+.4f} W** (radio idle row of `peripheral_power.csv` minus the R6 "
+           f"frozen idle power for nov2026, 2400 MHz, fan full)." if delta is not None else "no radio idle row at 2400 MHz."), "",
+          "## Duty check (exploratory)", "",
+          "Exploratory, never gated (protocol Exploratory; Ruling 30: sequential duty cycles, one repeat each). The six `r7p_duty_*` cells "
+          "are priced with the `mission-predict` defaults, the R6 bundle and the table above, and compared with the measured energy of "
+          "their `mission:*` labels.", "",
+          _md_table(dc[["cell_id", "pred_J", "truth_J", "ape_pct"] + [f"ape_pct_{k}" for k in peripheral.DUTY_KINDS] + ["complete"]], "{:.2f}"), "",
+          f"Whole-mission APE: median {dc['ape_pct'].median():.2f} %, max {dc['ape_pct'].max():.2f} % (exploratory)."]
+    return "\n".join(L) + "\n"
+
+
+def cmd_peripheral(a) -> int:
+    check_pins()
+    cat = data.catalogue()
+    v = v7_cells(cat)
+    led = record_status(v, load_exclusions())
+    ids = set(led.loc[(led["role"] == "p5") & (led["status"] == "record"), "cell_id"])
+    qcf = pd.read_csv(OUT / "qc_v7.csv")
+    rows = peripheral.cell_rows(v[v["cell_id"].isin(ids)].reset_index(drop=True), qcf)
+    rp = peripheral.repro(rows)
+    bad = check_p5_counts(rp)
+    if len(rows) != 20:
+        bad.append(f"cells: {len(rows)}, expected 20")
+    if bad:
+        print("peripheral refuses: the counts differ from the protocol's (P0, P5): " + "; ".join(bad))
+        return 1
+    table = peripheral.build_table(rows, rp)
+    ex = phase5_exit(rp)
+    delta = peripheral.wifi_assoc_delta_W(table, 2400)
+    dc = peripheral.duty_check(table, v)
+    OUT.mkdir(parents=True, exist_ok=True)
+    rows.to_csv(OUT / "peripheral_cells.csv", index=False)
+    table.to_csv(OUT / "peripheral_power.csv", index=False)
+    dc.to_csv(OUT / "duty_check.csv", index=False)
+    ex.to_csv(OUT / "phase5_exit.csv", index=False)
+    (OUT / "phase5_exit.md").write_text(phase5_md(ex, rp, rows, table, delta, dc))
+    print(rp[["kind", "fps", "mode", "mbps", "cpu_mhz", "n_pass", "rel_range"]].to_string(index=False))
+    print(ex[["criterion_id", "value_pct", "bound_pct", "status", "n"]].to_string(index=False))
+    print(f"wifi_assoc_delta_W {delta}; duty whole-mission APE % " + ", ".join(f"{x:.2f}" for x in dc["ape_pct"]) + f"; -> {OUT}")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1000,8 +1102,9 @@ def main(argv=None) -> int:
     p.add_argument("--n-jobs", type=int, default=4)
     sub.add_parser("phase3")
     sub.add_parser("lm")
+    sub.add_parser("peripheral")
     a = ap.parse_args(argv)
-    return {"ingest": cmd_ingest, "table": cmd_table, "mode-a": cmd_mode_a, "phase3": cmd_phase3, "lm": cmd_lm}[a.cmd](a)
+    return {"ingest": cmd_ingest, "table": cmd_table, "mode-a": cmd_mode_a, "phase3": cmd_phase3, "lm": cmd_lm, "peripheral": cmd_peripheral}[a.cmd](a)
 
 
 if __name__ == "__main__":
