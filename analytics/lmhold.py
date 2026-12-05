@@ -181,8 +181,8 @@ def check_p7_2_rows(rows: list, status: dict, lmt: dict, cfgs: list, gens: list,
         h = str(r["holdout"])
         recs = [lmt[k] for k in keys.get(h, []) if k in lmt]
         if recs:
-            last = max(recs, key=lambda x: lm._utc(x.started_utc))
-            if lm._utc(last.started_utc) > lm._utc(r["timing_end"]):
+            last = max(recs, key=lambda x: lm.parse_utc(x.started_utc))
+            if lm.parse_utc(last.started_utc) > lm.parse_utc(r["timing_end"]):
                 raise lb.LockboxError(f"P7-2 row {h}: timing_end {r['timing_end']} is before the started_utc {last.started_utc} of a timing file "
                                       f"({Path(last.sources[0]).name}): timing cannot end before its last file starts")
     rec = man.get("p7_2_status") or {}
@@ -190,6 +190,11 @@ def check_p7_2_rows(rows: list, status: dict, lmt: dict, cfgs: list, gens: list,
         if h in rec and str(rec[h]) != status[h]:
             raise lb.LockboxError(f"P7-2 status of {h} from --p7-2 is {status[h]!r} but the CNN / ViT freeze manifest records {rec[h]!r}: "
                                   f"one status per holdout")
+
+
+def pin_stems(cfgs: list) -> list:
+    """The HF configs the freeze pins: the holdout stems and the training stems `r7freeze.lm_support_fields` reads."""
+    return sorted({c[1] for c in cfgs} | set(r7freeze.LM_TRAIN_STEMS))
 
 
 def _pin_checks(man: dict, peak_path: Path, matrix_path: Path, stems: list, gens: list) -> tuple:
@@ -248,8 +253,16 @@ def _load_rules(margin: float) -> tuple:
     return rules, runlog.file_hash(p)
 
 
+def _load_r7_lm():
+    """`lm.load_r7_lm()` with its read / parse errors as LockboxError (a clean CLI error, not a traceback)."""
+    try:
+        return lm.load_r7_lm()
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise lb.LockboxError(f"the R7 LM {lm.R7_LM_JSON} is unreadable: {exc}") from None
+
+
 def _load_lm(rules: dict):
-    model = lm.load_r7_lm()
+    model = _load_r7_lm()
     if model is None:
         raise lb.LockboxError(f"the R7 LM is missing ({lm.R7_LM_JSON}): the LLM freeze needs lm_model.json")
     stems = {m for m, _ in model.seen_}
@@ -433,7 +446,7 @@ def freeze(margin: float = DEFAULT_MARGIN, timing_lm=None, lm_calibration=None, 
     cal = r7freeze.lm_calibration(bundle, cal_path)                       # a missing / invalid file, or a different one from the bundle's, raises
     peak_path = Path(FROZEN) / PEAK_NAME
     cfgs, gens, matrix_path = registry()
-    pinned = verify_pins(man0, peak_path, matrix_path, sorted({c[1] for c in cfgs}), gens)
+    pinned = verify_pins(man0, peak_path, matrix_path, pin_stems(cfgs), gens)
     tdir = Path(timing_lm) if timing_lm is not None else timing_dir()
     notes: list = []
     lmt_all = lm.load_lm_timing(tdir, notes, calibration=cal)
@@ -506,7 +519,6 @@ CONFIG_KEY = ["model", "quant", "seq", "gen", "cpu_mhz", "threads"]
 ENERGY_COLS = ["holdout", "id", "config_key", "model", "quant", "seq", "gen", "cpu_mhz", "group", "request", "phase", "tier", "quote_tier", "role",
                "pred", "lo", "hi", "truth", "ape", "covered", "n_cells", "reason", "p7_2_status", "pred_unrestricted", "ape_unrestricted",
                "covered_unrestricted"]
-SEALED_KEYS = ("run_meta_sha256", "sha256")
 
 
 def _bundle():
@@ -516,38 +528,6 @@ def _bundle():
 
 def _catalogue() -> pd.DataFrame:
     return data.catalogue()
-
-
-SEALED_NAME = "p7_sealed_manifest.sha256"                       # the sealed-data manifest the CNN / ViT freeze copies into frozen/ (Ruling 103)
-
-
-def _verify_sealed_local(cells: pd.DataFrame, sealed_manifest, sealed_sha) -> None:
-    """Local fallback of `lockbox6.verify_sealed_cells(cells, sealed_manifest, sealed_sha)` (Ruling 102 / 103; the controller removes it at merge):
-    `sealed_manifest` is a sha256sum-format file whose own sha256 must be `sealed_sha`; every cell's run_meta.json sha256 must equal the entry whose
-    path ends `<cell_id>/run_meta.json`. LockboxError for a missing file, a wrong manifest sha, a missing entry or a mismatch."""
-    p = Path(sealed_manifest)
-    if not p.is_file():
-        raise lb.LockboxError(f"sealed-data manifest {p} does not exist (the freeze copies it into frozen/)")
-    if not sealed_sha or runlog.file_hash(p) != sealed_sha:
-        raise lb.LockboxError(f"sealed-data manifest {p} has another sha256 than the freeze's sealed_sha {str(sealed_sha)[:12]}")
-    entries = {}
-    for line in p.read_text().splitlines():
-        m = re.match(r"^([0-9a-f]{64})\s+\*?(.+?)\s*$", line)
-        if m and m.group(2).endswith("/run_meta.json"):
-            entries[Path(m.group(2)).parent.name] = m.group(1)
-    bad = []
-    for c in cells.itertuples():
-        if c.cell_id not in entries:
-            bad.append(f"{c.cell_id}: not in the sealed manifest")
-        elif runlog.file_hash(Path(c.path) / "run_meta.json") != entries[c.cell_id]:
-            bad.append(f"{c.cell_id}: run_meta.json differs from the sealed record")
-    if bad:
-        raise lb.LockboxError(f"{len(bad)} holdout cell(s) are not the sealed cells (Ruling 102): {bad[:5]}")
-
-
-def verify_sealed(cells: pd.DataFrame, sealed_manifest, sealed_sha) -> None:
-    """`lockbox6.verify_sealed_cells(cells, sealed_manifest, sealed_sha)` (Task 11's shared helper) when it exists, else the local fallback above."""
-    getattr(lockbox6, "verify_sealed_cells", _verify_sealed_local)(cells, sealed_manifest, sealed_sha)
 
 
 def _timings(man: dict, bundle: dict) -> tuple:
@@ -568,7 +548,7 @@ def recompute_tiers(man: dict, bundle: dict, lm_model, pred: pd.DataFrame, gen: 
     the LM model and the timing files, each checked against the manifest) with the freeze's own tier code (`_tier_pair`, `r7freeze.predict_mission`)."""
     lmt, _ = _timings(man, bundle)
     cfgs, gens, matrix_path = registry()
-    verify_pins(bundle["man"], Path(FROZEN) / PEAK_NAME, matrix_path, sorted({c[1] for c in cfgs}), gens)
+    verify_pins(bundle["man"], Path(FROZEN) / PEAK_NAME, matrix_path, pin_stems(cfgs), gens)
     cfg = {}
     for c in cfgs:
         for request in REQUESTS:
@@ -670,7 +650,7 @@ def score(allow_code_change: bool = False, out=None, frozen=None) -> dict:
     bundle = _bundle()
     if bundle["rules"] != man["rules"]:
         raise lb.LockboxError("the R7 bundle's rules differ from the LLM freeze's")
-    lm_model = lm.load_r7_lm()
+    lm_model = _load_r7_lm()
     if lm_model is None or runlog.file_hash(lm.R7_LM_JSON) != man["lm_model"]["sha256"]:
         raise lb.LockboxError(f"{lm.R7_LM_JSON} changed since the LLM freeze")
     cat = _catalogue()
@@ -678,7 +658,7 @@ def score(allow_code_change: bool = False, out=None, frozen=None) -> dict:
     excluded = cells.attrs["excluded"]
     if cells.empty:
         raise lb.LockboxError(f"no {SOURCE} cells under {settings.data_root() / SOURCE / 'cells'}")
-    verify_sealed(cells, Path(FROZEN) / SEALED_NAME, man.get("sealed_sha"))         # Ruling 102 / 103: before any derive
+    lockbox6.verify_sealed_cells(cells, Path(FROZEN) / lockbox6.FILES["sealed"], man.get("sealed_sha"), man["frozen_at_ns"])         # Ruling 102 / 103: before any derive
     early = lockbox6.check_started_after(cells, man["frozen_at_ns"], man.get("sealed_sha"))
     cfg_tiers, mis_tiers = recompute_tiers(man, bundle, lm_model, pred, gen)
     lockbox6.refusal_check(pred, cfg_tiers)
@@ -705,6 +685,8 @@ def score(allow_code_change: bool = False, out=None, frozen=None) -> dict:
              if exploratory else "confirmatory: frozen models, frozen predictions, unchanged code")
     text = render(frames, truth, man, label, dropped, excluded, early, len(cfg_s) + len(gen_s))
     lockbox6.write_frames(frames, "lmhold", out)
+    meta = {"exploratory": bool(exploratory), "label": label, "changed_files": code["changed_files"], "relation": code["relation"]}
+    (out / "lmhold_score_meta.json").write_text(json.dumps(meta, indent=2) + "\n")       # the report moves last: read_score_frames treats a missing sidecar as exploratory
     report.write_text(text)
     runlog.append({"command": "lmhold-score", "label": label, "n_cells": len(cells), "n_scored_config_cells": len(cfg_s), "n_scored_gen_cells": len(gen_s),
                    "n_dropped": len(dropped), "n_excluded": len(excluded), "manifest_sha256": runlog.file_hash(man_path)})

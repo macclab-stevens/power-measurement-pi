@@ -505,7 +505,7 @@ def test_output_files_columns_manifest_and_protocol_append(frozen_runs):
     assert man["calibration"]["image"]["sha256"] == man["calibration"]["image_file"]["sha256"] and man["sealed_sha"] == SEALED
     assert man["p7_2_status"] == {"lockbox6": "nominal", "mission3": "nominal", "lmhold": "not met", "lmgen": "met"}
     li = man["lmhold_inputs"]                                      # what lmhold.freeze verifies against (Ruling 99)
-    assert set(li["hf_config"]) == {"danube3-500m", "llama-160m", "qwen3-0.6b", "gemma-3-1b"} and set(li["profiles"]) == {"G1", "G2", "G3"}
+    assert set(li["hf_config"]) == {"danube3-500m", "llama-160m", "qwen3-0.6b", "gemma-3-1b"} | set(r7freeze.LM_TRAIN_STEMS) and set(li["profiles"]) == {"G1", "G2", "G3"}
     for rec in (*li["hf_config"].values(), *li["profiles"].values()):
         assert runlog.file_hash(rec["path"]) == rec["sha256"]
     # PROTOCOL.md: the draft kept, the amendment appended as the last top-level bullet with the real shas
@@ -735,6 +735,13 @@ def test_cli_defaults_and_flags():
     b = lockbox6.build_parser().parse_args(["freeze", "--n-jobs", "2", "--margin", "0.3", "--timing-images", "i", "--sealed-sha", SEALED, "--amendment-input", "x.json",
                                             "--sealed-manifest", "m.sha256"])
     assert (b.n_jobs, b.margin, b.timing_images, b.sealed_sha, b.amendment_input, b.sealed_manifest) == (2, 0.3, "i", SEALED, "x.json", "m.sha256")
+
+
+def test_cli_integration_command_lines_parse():
+    a = lockbox6.build_parser().parse_args("freeze --n-jobs 4 --margin 0.25 --amendment-input F --sealed-manifest M --out-root D".split())
+    assert (a.cmd, a.n_jobs, a.margin, a.amendment_input, a.sealed_manifest, a.out_root) == ("freeze", 4, 0.25, "F", "M", "D")
+    assert lockbox6.build_parser().parse_args(["score"]).allow_code_change is False
+    assert lockbox6.build_parser().parse_args(["score", "--allow-code-change"]).allow_code_change is True
 
 
 def test_cli_main_refuses_without_the_sealed_sha(capsys, tmp_path):
@@ -1278,6 +1285,57 @@ def test_verify_sealed_cells_refuses_a_cell_not_in_the_manifest(tmp_path):
         lockbox6.verify_sealed_cells(_cat(tmp_path), m, sha)
 
 
+def _set_t0(cell_path, t0):
+    f = Path(cell_path) / "run_meta.json"
+    d = json.loads(f.read_text())
+    d["t0_real_ns"] = t0
+    f.write_text(json.dumps(d))
+
+
+def test_verify_sealed_cells_ruling_106_mix_of_sealed_and_post_freeze_cells(tmp_path):
+    cells, m, sha = _sealed_cells(tmp_path)
+    t0s = {c.cell_id: int(data.read_meta(c.path)["t0_real_ns"]) for c in cells.itertuples()}
+    freeze_at = max(t0s.values()) + 1
+    lockbox6.verify_sealed_cells(cells, m, sha, freeze_at)                                        # every cell pre-freeze and sealed
+    sh.image_cell(tmp_path, "lockbox6", "late", "resnet50", repeat=3, t0=freeze_at + 10**9)         # measured after the freeze: no entry
+    mixed = _cat(tmp_path)
+    lockbox6.verify_sealed_cells(mixed, m, sha, freeze_at)
+    with pytest.raises(lb.LockboxError, match=r"not in the sealed manifest.*late"):                   # without a freeze time every cell must be sealed
+        lockbox6.verify_sealed_cells(mixed, m, sha)
+    # a pre-freeze cell missing from the manifest raises
+    with pytest.raises(lb.LockboxError, match=r"not in the sealed manifest.*late"):
+        lockbox6.verify_sealed_cells(mixed, m, sha, freeze_at + 10**10)
+    # a post-freeze cell listed in the manifest raises (the manifest was made after it ran)
+    fz2 = tmp_path / "fz2"
+    fz2.mkdir()
+    sha2 = _sealed_manifest(tmp_path, fz2)
+    with pytest.raises(lb.LockboxError, match=r"started after the freeze are listed.*late"):
+        lockbox6.verify_sealed_cells(mixed, fz2 / lockbox6.FILES["sealed"], sha2, freeze_at)
+
+
+def test_score_accepts_a_mix_of_sealed_and_post_freeze_cells_and_refuses_the_two_bad_mixes(tmp_path, monkeypatch):
+    fz, out = _freeze_dir(tmp_path, monkeypatch, manifest_skip=("m3_c2",))
+    cell = tmp_path / "root" / "mission3" / "cells" / "m3_c2"
+    _set_t0(cell, 6 * 10**12)                                                                       # frozen_at is 5e12: measured after the freeze, no entry
+    assert lockbox6.score(7, frozen=fz, out=out)["label"].startswith("confirmatory")
+    fz, out = _freeze_dir(tmp_path / "b", monkeypatch, manifest_skip=("m3_c2",))                    # pre-freeze cell with no entry
+    with pytest.raises(lb.LockboxError, match=r"not in the sealed manifest.*m3_c2"):
+        lockbox6.score(7, frozen=fz, out=out)
+    fz, out = _freeze_dir(tmp_path / "c", monkeypatch)                                              # post-freeze cell that the manifest lists
+    f = tmp_path / "c" / "root" / "mission3" / "cells" / "m3_c2"
+    _set_t0(f, 6 * 10**12)
+    lines = (fz / lockbox6.FILES["sealed"]).read_text().splitlines()
+    lines = [ln for ln in lines if "./m3_c2/run_meta.json" not in ln] + [f"{lockbox6._sha(f / 'run_meta.json')}  ./m3_c2/run_meta.json"]
+    (fz / lockbox6.FILES["sealed"]).write_text("\n".join(lines) + "\n")
+    mp = fz / lockbox6.FILES["manifest"]
+    d = json.loads(mp.read_text())
+    d["sealed_sha"] = lockbox6._sha(fz / lockbox6.FILES["sealed"])
+    mp.write_text(json.dumps(d))
+    with pytest.raises(lb.LockboxError, match=r"started after the freeze are listed.*m3_c2"):
+        lockbox6.score(7, frozen=fz, out=out)
+    assert not out.exists()
+
+
 def test_verify_sealed_cells_refuses_a_manifest_whose_sha_differs(tmp_path):
     cells, m, sha = _sealed_cells(tmp_path)
     with pytest.raises(lb.LockboxError, match="sha256 of the sealed manifest"):
@@ -1346,6 +1404,12 @@ def test_a_confirmatory_score_has_no_exploratory_label(tmp_path, monkeypatch, ca
     assert fr["exploratory"] is False and not any(v["exploratory"] for v in tiers.split_flags(fr).values())
     assert cli.main(["battery-ready", "--round", "r7", "--scores", str(out)]) == 0
     assert "exploratory" not in capsys.readouterr().out.lower()
+    (out / "lockbox6_score_meta.json").unlink()                                   # N2: no sidecar -> never confirmatory
+    fr = tiers.read_score_frames(out)
+    assert fr["exploratory"] is True and all(v["exploratory"] for v in tiers.split_flags(fr).values())
+    assert cli.main(["battery-ready", "--round", "r7", "--scores", str(out)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines and all("[EXPLORATORY]" in ln for ln in lines)
 
 
 # ---- I2: recompute_tiers on the timed request, the mission branch and a tamper

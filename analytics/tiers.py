@@ -452,7 +452,8 @@ def split_flags(frames: dict, m: float = MARGIN, frozen_m: float | None = None) 
             for k, v in g["p7_2"].items():
                 p7[k] = p7.get(k, 0) + v
         why = ([f"margin {m:g} is not the frozen M {frozen_m:g}"] if exploratory else []) + (
-            ["scored with --allow-code-change: the code changed since the freeze"] if code_expl else [])
+            ([("score_meta.json is missing (fail safe): not shown confirmatory" if "is missing" in str(frames.get("exploratory_label", ""))
+               else "scored with --allow-code-change: the code changed since the freeze")] if code_expl else []))
         out[f"BATTERY_READY_{name}"] = {"ready": all(g["passed"] for g in gates), "gates": gates, "exploratory": bool(exploratory or code_expl), "p7_2": p7,
                                         "note": "exploratory: " + "; ".join(why) if why else ""}
     return out
@@ -471,15 +472,18 @@ def read_score_frames(out_dir=None):
     """The score frames of `out_dir` (default reports/r7): `lockbox6_{energy,missions,peaks}.csv` and `lmhold_*` concatenated into one frame each
     (a `holdout` column marks the rows), plus `scored` (the sets whose three files exist: a partial set counts as not scored) and the freeze's
     `frozen_m` / `llm_calibrated_enabled` when `frozen/rules.json` exists, and `exploratory` / `exploratory_label` from the `<set>_score_meta.json`
-    sidecars `score` writes (True when any set was scored with --allow-code-change). None when no set is scored (then `battery-ready` says so)."""
+    sidecars `score` writes (True when any set was scored with --allow-code-change, or has no sidecar: fail safe). None when no set is scored (then `battery-ready` says so)."""
     d = Path(out_dir or OUT)
     scored, parts, expl, labels = set(), {k: [] for k in SCORE_FILES}, False, []
     for prefix in ("lockbox6", "lmhold"):
         names = {k: n.replace("lockbox6", prefix) for k, n in SCORE_FILES.items()}
         if all((d / n).is_file() for n in names.values()):
             scored.add(prefix)
-            if (d / f"{prefix}_score_meta.json").is_file():
-                meta = json.loads((d / f"{prefix}_score_meta.json").read_text())
+            sidecar = d / f"{prefix}_score_meta.json"
+            if not sidecar.is_file():                       # fail safe: no sidecar, no proof the score was confirmatory
+                expl, labels = True, labels + [f"EXPLORATORY: {sidecar.name} is missing, so the {prefix} score cannot be shown confirmatory"]
+            else:
+                meta = json.loads(sidecar.read_text())
                 if meta.get("exploratory"):
                     expl, labels = True, labels + [meta.get("label", "EXPLORATORY")]
             for k, n in names.items():

@@ -43,7 +43,6 @@ import re
 import shutil
 import sys
 import tempfile
-import tempfile
 import time
 from pathlib import Path
 
@@ -570,7 +569,7 @@ def lmhold_input_records() -> dict:
     the LLM holdout stems and the G1-G3 profiles, which `lmhold.freeze` verifies against these records (it also checks lm_model.json,
     lm_table.csv, the peak model and matrix_v8.py against the records above)."""
     host = _host()
-    return {"hf_config": {s: _rec(lm.CONFIG_DIR / f"{s}.json") for s in sorted({c[1] for c in host.LM_HOLDOUT})},
+    return {"hf_config": {s: _rec(lm.CONFIG_DIR / f"{s}.json") for s in sorted({c[1] for c in host.LM_HOLDOUT} | set(r7freeze.LM_TRAIN_STEMS))},
             "profiles": {g[0]: _rec(lockbox4.MISSION_DIR / f"{g[0]}.json") for g in host.GENERATE}}
 
 
@@ -945,11 +944,15 @@ def check_started_after(cells: pd.DataFrame, frozen_at_ns: int, sealed: str | No
     return early
 
 
-def verify_sealed_cells(cells: pd.DataFrame, sealed_manifest, sealed_sha: str) -> None:
+def verify_sealed_cells(cells: pd.DataFrame, sealed_manifest, sealed_sha: str, frozen_at_ns: int | None = None) -> None:
     """Ruling 102: every scored cell is provably a sealed one. `sealed_manifest` is the `sha256sum` file of the sealed data (lines `<64 hex>  ./<cell_id>/
     <file>`), whose sha256 must be `sealed_sha` (the freeze's record); for every cell of `cells` the sha256 of `<cell dir>/run_meta.json` must equal the
     entry `./<cell_id>/run_meta.json`. LockboxError for a missing or changed manifest, a line that is not a sha256sum line, a cell with no entry and a
-    cell whose run_meta.json differs. Run before anything derives from the cells (`t0_real_ns` is read from the file this verifies)."""
+    cell whose run_meta.json differs. Run before anything derives from the cells.
+    Ruling 106: with `frozen_at_ns` only the cells that started BEFORE the freeze (`run_meta.t0_real_ns` <= `frozen_at_ns`, the field `check_started_after`
+    reads) are sealed: each needs its entry and a matching sha256. A cell that started after the freeze is a plain freeze-before-measure cell: it needs no
+    entry and must have none (an entry would mean the manifest was made after the cell ran). Without `frozen_at_ns` every cell must be sealed.
+    A cell with an entry has its sha256 verified first, so its t0 is read from a verified file; a cell without one is plain only if its t0 is after the freeze."""
     p = Path(sealed_manifest)
     if not p.is_file():
         raise lb.LockboxError(f"the sealed manifest {p} does not exist")
@@ -963,17 +966,23 @@ def verify_sealed_cells(cells: pd.DataFrame, sealed_manifest, sealed_sha: str) -
         if not m:
             raise lb.LockboxError(f"{p} line {i} is not a sha256sum line: {line[:60]!r}")
         entries[m.group(2)] = m.group(1)
-    bad, missing = [], []
+    bad, missing, late_listed = [], [], []
     for c in cells.itertuples():
         want = entries.get(f"./{c.cell_id}/run_meta.json")
         if want is None:
-            missing.append(c.cell_id)
-        elif _sha(Path(c.path) / "run_meta.json") != want:
+            if frozen_at_ns is None or int(data.read_meta(c.path)["t0_real_ns"]) <= int(frozen_at_ns):
+                missing.append(c.cell_id)
+            continue
+        if _sha(Path(c.path) / "run_meta.json") != want:
             bad.append(c.cell_id)
+        elif frozen_at_ns is not None and int(data.read_meta(c.path)["t0_real_ns"]) > int(frozen_at_ns):
+            late_listed.append(c.cell_id)
     if missing:
-        raise lb.LockboxError(f"cells not in the sealed manifest (not sealed cells): {missing[:5]}")
+        raise lb.LockboxError(f"cells not in the sealed manifest (not sealed cells; they started before the freeze): {missing[:5]}")
     if bad:
         raise lb.LockboxError(f"run_meta.json of {bad[:5]} differs from the sealed manifest: not the sealed cell")
+    if late_listed:
+        raise lb.LockboxError(f"cells that started after the freeze are listed in the sealed manifest (it was made after they ran): {late_listed[:5]}")
 
 
 def peak_check(ppred: pd.DataFrame, tier_by: dict, role_by: dict) -> None:
@@ -1143,9 +1152,9 @@ def score(seed: int, allow_code_change: bool = False, out=None, frozen=None) -> 
     for s in SOURCES:
         if cells[cells["source"] == s].empty:
             raise lb.LockboxError(f"no {s} cells under {settings.data_root() / s / 'cells'}")
+    if man.get("sealed_sha"):                                  # Ruling 102 / 106: first, so every t0 below is read from a verified file or a plain post-freeze cell
+        verify_sealed_cells(cells, frozen / FILES["sealed"], man["sealed_sha"], man["frozen_at_ns"])
     early = check_started_after(cells, man["frozen_at_ns"], man.get("sealed_sha"))
-    if man.get("sealed_sha"):
-        verify_sealed_cells(cells, frozen / FILES["sealed"], man["sealed_sha"])
     der = derive.derive_all(cells)
     cfg_tiers, mis_tiers = recompute_tiers(bundle, man, pred, mpred)
     refusal_check(pred, cfg_tiers)

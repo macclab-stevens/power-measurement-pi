@@ -662,16 +662,43 @@ def test_p7_2_status_is_reported_with_the_calibrated_gates():
     assert peak["p7_2"] == {} and flags(fr)["BATTERY_READY_CORE"]["gates"][0]["p7_2"] == {}
 
 
+def sidecar(d, prefix, exploratory=False):
+    """The `<set>_score_meta.json` a real score writes next to its frames (a missing one makes the set exploratory)."""
+    import json
+    (d / f"{prefix}_score_meta.json").write_text(json.dumps({"exploratory": exploratory, "label": "x"}))
+
+
+def test_a_missing_score_meta_sidecar_labels_every_flag_exploratory(tmp_path, capsys):
+    fr = good(scored=())
+    for prefix, pick in (("lockbox6", lambda g: g != "llm"), ("lmhold", lambda g: g == "llm")):
+        d = tmp_path / prefix
+        d.mkdir()
+        for k in ("energy", "missions", "peaks"):
+            fr[k][fr[k]["group"].map(pick)].assign(holdout=prefix).to_csv(d / f"{prefix}_{k}.csv", index=False)
+        sidecar(d, prefix)
+        got = tiers.read_score_frames(d)
+        assert got["exploratory"] is False and not any(v["exploratory"] for v in flags(got).values())      # present, false: confirmatory
+        (d / f"{prefix}_score_meta.json").unlink()
+        got = tiers.read_score_frames(d)
+        assert got["scored"] == {prefix} and got["exploratory"] is True and "score_meta" in got["exploratory_label"]
+        assert all(v["exploratory"] for v in flags(got).values())
+        assert cli.main(["battery-ready", "--round", "r7", "--scores", str(d)]) == 0
+        lines = capsys.readouterr().out.splitlines()
+        assert lines and all("[EXPLORATORY]" in ln for ln in lines)
+
+
 def test_read_score_frames_concatenates_and_reports_missing_sets(tmp_path):
     assert tiers.read_score_frames(tmp_path) is None
     fr = good(scored=())
     for k in ("energy", "missions", "peaks"):
         fr[k][fr[k]["group"] != "llm"].to_csv(tmp_path / f"lockbox6_{k}.csv", index=False)
+    sidecar(tmp_path, "lockbox6")
     got = tiers.read_score_frames(tmp_path)
     assert got["scored"] == {"lockbox6"} and set(got["energy"]["group"]) == {"core", "vit"}
     assert ready(got, "CORE") and not ready(got, "LLM") and "lmhold not scored" in flags(got)["BATTERY_READY_LLM"]["gates"][0]["value"]
     for k in ("energy", "missions", "peaks"):
         fr[k][fr[k]["group"] == "llm"].assign(holdout="lmhold").to_csv(tmp_path / f"lmhold_{k}.csv", index=False)
+    sidecar(tmp_path, "lmhold")
     got = tiers.read_score_frames(tmp_path)
     assert got["scored"] == {"lockbox6", "lmhold"} and set(got["energy"]["group"]) == {"core", "vit", "llm"}
     assert all(v["ready"] for v in flags(got).values())
@@ -685,6 +712,7 @@ def test_read_score_frames_reads_the_frozen_margin_and_p4c(tmp_path):
     for k, df in good(scored=()).items():
         if k in ("energy", "missions", "peaks"):
             df.to_csv(tmp_path / f"lockbox6_{k}.csv", index=False)
+    sidecar(tmp_path, "lockbox6")
     (tmp_path / "frozen").mkdir()
     (tmp_path / "frozen" / "rules.json").write_text(json.dumps({"margin": 0.3, "llm_calibrated_enabled": False}))
     got = tiers.read_score_frames(tmp_path)
@@ -696,6 +724,7 @@ def test_cli_scored_prints_four_flags_and_labels(tmp_path, capsys):
     for k, df in good(scored=()).items():
         if k in ("energy", "missions", "peaks"):
             df[df["group"] != "llm"].to_csv(tmp_path / f"lockbox6_{k}.csv", index=False)
+    sidecar(tmp_path, "lockbox6")
     assert cli.main(["battery-ready", "--round", "r7", "--scores", str(tmp_path)]) == 0
     out = capsys.readouterr().out
     assert "BATTERY_READY_CORE: true" in out and "BATTERY_READY_VIT: true" in out
@@ -709,6 +738,7 @@ def test_cli_margin_defaults_to_the_frozen_m(tmp_path, capsys):
     for k, df in good(blind_=0.30, scored=()).items():
         if k in ("energy", "missions", "peaks"):
             df.to_csv(tmp_path / f"lockbox6_{k}.csv", index=False)
+    sidecar(tmp_path, "lockbox6")
     (tmp_path / "frozen").mkdir()
     (tmp_path / "frozen" / "rules.json").write_text(json.dumps({"margin": 0.4, "llm_calibrated_enabled": False}))
     assert cli.main(["battery-ready", "--round", "r7", "--scores", str(tmp_path)]) == 0

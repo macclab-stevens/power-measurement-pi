@@ -559,9 +559,13 @@ class LMTiming:
         return rate_usable(self.prefill_ms_per_token) and rate_usable(self.decode_ms_per_token)
 
 
-def _utc(text: str) -> dt.datetime:
+def parse_utc(text: str) -> dt.datetime:
+    """An ISO timestamp as an aware datetime (a naive one is read as UTC)."""
     t = dt.datetime.fromisoformat(str(text))
     return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
+
+
+_utc = parse_utc
 
 
 LM_CAL_SCHEMA = "r7-lm-timing-cal-1"

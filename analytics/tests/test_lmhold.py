@@ -72,7 +72,7 @@ def freeze_man(base, frozen, calp, lm_model, status) -> dict:
     host_cfgs, host_gens, mpath = lmhold.registry()
     return {"inputs": {"lm_model": rec(lmj), "lm_table": rec(lmj.parent / json.loads(lmj.read_text())["lm_table"])},
             "peak_model": rec(frozen / "peak_model_r7.csv"), "matrix_v8": rec(mpath), "sealed_sha": "ab" * 32, "p7_2_status": dict(status),
-            "lmhold_inputs": {"hf_config": {s: rec(lm.CONFIG_DIR / f"{s}.json") for s in sorted({c[1] for c in host_cfgs})},
+            "lmhold_inputs": {"hf_config": {s: rec(lm.CONFIG_DIR / f"{s}.json") for s in lmhold.pin_stems(host_cfgs)},
                               "profiles": {g[0]: rec(lmhold.MISSION_DIR / f"{g[0]}.json") for g in host_gens}}}
 
 
@@ -315,6 +315,16 @@ def test_freeze_refuses_a_manifest_without_the_holdout_stem_or_profile_record(wo
     del w.bundle["man"]["lmhold_inputs"]["profiles"]["G2"]
     with pytest.raises(lb.LockboxError, match="no record.*profile G2"):
         run(w)
+
+
+def test_freeze_pins_the_training_stem_configs(world):
+    w = world()
+    stem = sorted(r7freeze.LM_TRAIN_STEMS)[0]
+    assert stem in w.bundle["man"]["lmhold_inputs"]["hf_config"]
+    del w.bundle["man"]["lmhold_inputs"]["hf_config"][stem]
+    with pytest.raises(lb.LockboxError, match=f"no record.*hf_config/{stem}"):
+        run(w)
+    assert set(lockbox6.lmhold_input_records()["hf_config"]) >= set(r7freeze.LM_TRAIN_STEMS)
 
 
 def test_freeze_lists_every_mismatch_not_just_the_first(world):
@@ -601,14 +611,6 @@ def test_cli_end_to_end_prints_tiers_and_the_commit_instruction(world, capsys):
 
 # ------------------------------------------------------------------ score (Task 12b), on a synthetic freeze and synthetic cells
 
-def _frozen_world(world, **status):
-    """Freeze on the synthetic inputs, then point the scorer's seams at them (code pin, runlog); returns (w, freeze output)."""
-    w = world(**status)
-    out = run(w)
-    lmhold.checks.check_code = lambda pin, allow: {"changed_files": ["analytics/lmhold.py"] if allow else [], "relation": "same", "config_changed": False, "commit": "x"}
-    return w, out
-
-
 @pytest.fixture
 def scoring(world, monkeypatch, tmp_path):
     """world + seams for score: a pass-through code pin, the sealed-manifest helper, the score folder."""
@@ -647,9 +649,9 @@ def seal(w, drop=(), tamper=None) -> Path:
     """The sealed-data manifest of the cells now under the data root, in sha256sum format, copied to `frozen/p7_sealed_manifest.sha256` as the CNN /
     ViT freeze does; its sha256 is written into the LLM freeze manifest as `sealed_sha`."""
     cells = sorted((w.base / "data" / "lmhold" / "cells").iterdir())
-    lines = [f"{'0' * 64 if c.name == tamper else lmhold.runlog.file_hash(c / 'run_meta.json')}  lmhold/cells/{c.name}/run_meta.json"
+    lines = [f"{'0' * 64 if c.name == tamper else lmhold.runlog.file_hash(c / 'run_meta.json')}  ./{c.name}/run_meta.json"
              for c in cells if c.name not in drop]
-    p = w.frozen / lmhold.SEALED_NAME
+    p = w.frozen / lockbox6.FILES["sealed"]
     p.write_text("\n".join(lines) + "\n")
     mp = w.out / "lmhold_frozen.json"
     man = json.loads(mp.read_text())
@@ -715,6 +717,45 @@ def test_score_frames_are_the_ones_battery_ready_reads(scoring):
     assert "n 3" in band["value"] and "not applicable 3" in band["value"]                              # spec rows carry the status "not applicable" (Ruling 94)
     cal = tiers.split_flags(got, 0.25, 0.25)["BATTERY_READY_CALIBRATED"]
     assert "lockbox6 not scored" in cal["gates"][0]["value"]
+
+
+def test_score_writes_a_meta_sidecar_and_a_missing_one_is_exploratory(scoring):
+    w, _ = scoring(**SET_ALL)
+    do_score(w)
+    meta = json.loads((w.score_out / "lmhold_score_meta.json").read_text())
+    assert meta["exploratory"] is False
+    got = tiers.read_score_frames(w.score_out)
+    assert got["exploratory"] is False and not any(v["exploratory"] for v in tiers.split_flags(got, 0.25, 0.25).values())
+    (w.score_out / "lmhold_score_meta.json").unlink()                                 # N2: fail safe
+    got = tiers.read_score_frames(w.score_out)
+    assert got["exploratory"] is True and all(v["exploratory"] for v in tiers.split_flags(got, 0.25, 0.25).values())
+
+
+def test_a_code_changed_lmhold_score_labels_the_llm_flag_exploratory(scoring, capsys):
+    import cli
+    w, _ = scoring(**SET_ALL)
+    do_score(w, allow_code_change=True)
+    meta = json.loads((w.score_out / "lmhold_score_meta.json").read_text())
+    assert meta["exploratory"] is True and meta["label"].startswith("EXPLORATORY")
+    fl = tiers.split_flags(tiers.read_score_frames(w.score_out), 0.25, 0.25)
+    assert fl["BATTERY_READY_LLM"]["exploratory"] is True
+    assert cli.main(["battery-ready", "--round", "r7", "--scores", str(w.score_out)]) == 0
+    llm = [ln for ln in capsys.readouterr().out.splitlines() if "BATTERY_READY_LLM" in ln]
+    assert llm and all("[EXPLORATORY]" in ln for ln in llm)
+
+
+def test_an_unreadable_r7_lm_is_a_clean_error_in_freeze_and_score(scoring, monkeypatch, capsys):
+    w, _ = scoring(**SET_ALL)
+    monkeypatch.setattr(lm, "load_r7_lm", lambda *a, **k: (_ for _ in ()).throw(ValueError("bad json")))
+    monkeypatch.setattr(lmhold, "OUT", w.out)
+    monkeypatch.setattr(lmhold, "SCORE_OUT", w.score_out)
+    assert lmhold.main(["score"]) == 1 and "bad json" in capsys.readouterr().err
+    with pytest.raises(lb.LockboxError, match="unreadable.*bad json"):
+        lmhold._load_r7_lm()
+
+
+def test_lm_has_a_public_utc_parser():
+    assert lm.parse_utc("2026-12-03T10:00:00").tzinfo is not None and lm.parse_utc("2026-12-03T10:00:00+02:00").utcoffset().total_seconds() == 7200
 
 
 def test_the_role_decides_not_the_numbers(scoring):
@@ -880,7 +921,7 @@ def test_score_refuses_a_freeze_that_records_no_sealed_sha(scoring):
     man = json.loads(mp.read_text())
     man["sealed_sha"] = ""
     mp.write_text(json.dumps(man))
-    with pytest.raises(lb.LockboxError, match="another sha256"):
+    with pytest.raises(lb.LockboxError, match="frozen sha256"):
         do_score(w)
 
 
@@ -893,17 +934,34 @@ def test_every_holdout_cell_must_be_a_sealed_cell(scoring):
         do_score(w)
     w.sealed = seal(w)
     w.sealed.write_text(w.sealed.read_text() + " ")                            # not the manifest the freeze recorded
-    with pytest.raises(lb.LockboxError, match="another sha256"):
+    with pytest.raises(lb.LockboxError, match="frozen sha256"):
         do_score(w)
     w.sealed = seal(w, tamper="lmhold_H03_r01")
-    with pytest.raises(lb.LockboxError, match=r"not the sealed cells.*lmhold_H03_r01: run_meta.json differs"):
+    with pytest.raises(lb.LockboxError, match=r"run_meta.json of .*lmhold_H03_r01.* differs"):
         do_score(w)
     w.sealed = seal(w, drop=("lmgen_G2_2000_r00",))
-    with pytest.raises(lb.LockboxError, match=r"lmgen_G2_2000_r00: not in the sealed manifest"):
+    with pytest.raises(lb.LockboxError, match=r"not in the sealed manifest.*lmgen_G2_2000_r00"):
         do_score(w)
     assert not w.score_out.exists()
     w.sealed = seal(w)
     do_score(w)
+
+
+def test_score_accepts_post_freeze_cells_outside_the_manifest_and_refuses_a_listed_one(scoring):
+    """Ruling 106: a cell that started after the freeze needs no sealed entry and must not have one."""
+    w, _ = scoring()
+    frozen_at = json.loads((w.out / "lmhold_frozen.json").read_text())["frozen_at_ns"]
+    cell = w.base / "data" / "lmhold" / "cells" / "lmhold_H03_r01"
+    d = json.loads((cell / "run_meta.json").read_text())
+    d["t0_real_ns"] = frozen_at + 10**9
+    (cell / "run_meta.json").write_text(json.dumps(d))
+    w.sealed = seal(w)                                                                   # the manifest lists it: made after the cell ran
+    with pytest.raises(lb.LockboxError, match=r"started after the freeze are listed.*lmhold_H03_r01"):
+        do_score(w)
+    w.sealed = seal(w, drop=("lmhold_H03_r01",))
+    assert not w.score_out.exists()
+    do_score(w)
+    assert (w.score_out / "lmhold.md").is_file()
 
 
 def test_a_cell_edited_after_sealing_is_refused(scoring):
@@ -918,13 +976,13 @@ def test_a_cell_edited_after_sealing_is_refused(scoring):
 
 def test_score_uses_the_shared_helper_before_any_derive(scoring, monkeypatch):
     seen = {}
-    monkeypatch.setattr(lockbox6, "verify_sealed_cells", lambda cells, manifest, sha: seen.update(ids=sorted(cells["cell_id"]), manifest=manifest, sha=sha),
+    monkeypatch.setattr(lockbox6, "verify_sealed_cells", lambda cells, manifest, sha, at=None: seen.update(ids=sorted(cells["cell_id"]), manifest=manifest, sha=sha),
                         raising=False)
     w, _ = scoring()
     do_score(w)
     assert len(seen["ids"]) == 24 + 3 and seen["manifest"] == w.frozen / "p7_sealed_manifest.sha256" and seen["sha"] == lmhold.runlog.file_hash(w.sealed)
     w, _ = scoring()
-    monkeypatch.setattr(lockbox6, "verify_sealed_cells", lambda cells, m, sha: (_ for _ in ()).throw(lb.LockboxError("shared helper says no")), raising=False)
+    monkeypatch.setattr(lockbox6, "verify_sealed_cells", lambda cells, m, sha, at=None: (_ for _ in ()).throw(lb.LockboxError("shared helper says no")), raising=False)
     monkeypatch.setattr(lmhold.derive, "derive_all", lambda c: (_ for _ in ()).throw(AssertionError("derive ran before the sealed check")))
     with pytest.raises(lb.LockboxError, match="shared helper says no"):
         do_score(w)
@@ -938,6 +996,17 @@ def test_score_cli(scoring, monkeypatch, capsys):
     assert lmhold.main(["score"]) == 1 and "scored once" in capsys.readouterr().err
     monkeypatch.setattr(lmhold, "score", lambda *a, **k: (_ for _ in ()).throw(lb.LockboxError("boom")))
     assert lmhold.main(["score"]) == 1 and "error: boom" in capsys.readouterr().err
+
+
+def test_cli_arguments_reach_freeze_and_score(monkeypatch, capsys):
+    """Parser level only: freeze and score are stubbed, nothing is frozen or scored."""
+    seen = {}
+    monkeypatch.setattr(lmhold, "freeze", lambda *a, **k: (seen.update(freeze=a), (_ for _ in ()).throw(lb.LockboxError("stub")))[1])
+    assert lmhold.main(["freeze", "--p7-2", "F.json"]) == 1 and "error: stub" in capsys.readouterr().err
+    assert seen["freeze"] == (lmhold.DEFAULT_MARGIN, None, None, "F.json")
+    monkeypatch.setattr(lmhold, "score", lambda *a, **k: (seen.update(score=a), (_ for _ in ()).throw(lb.LockboxError("stub")))[1])
+    assert lmhold.main(["score"]) == 1 and seen["score"] == (False,)
+    assert lmhold.main(["score", "--allow-code-change"]) == 1 and seen["score"] == (True,)
 
 
 # ------------------------------------------------------------------ real data
