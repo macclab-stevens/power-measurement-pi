@@ -1,0 +1,52 @@
+{
+ "name": "M3A",
+ "phases": [
+  {
+   "kind": "idle",
+   "duration_s": 60
+  },
+  {
+   "kind": "camera",
+   "duration_s": 60,
+   "fps": 15
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:mobilenet_v3_large",
+   "imgsz": 224
+  },
+  {
+   "kind": "repeat",
+   "times": 4,
+   "phases": [
+    {
+     "kind": "infer",
+     "model": "torchvision:mobilenet_v3_large",
+     "n_images": 50,
+     "gap_s": 0.2
+    },
+    {
+     "kind": "radio",
+     "duration_s": 30,
+     "mode": "tx",
+     "target": "10.155.36.63:9999",
+     "mbps": 5
+    },
+    {
+     "kind": "camera",
+     "duration_s": 30,
+     "fps": 5
+    }
+   ]
+  },
+  {
+   "kind": "radio",
+   "duration_s": 60,
+   "mode": "idle"
+  },
+  {
+   "kind": "idle",
+   "duration_s": 60
+  }
+ ]
+}

@@ -158,3 +158,37 @@ def test_dynamic_skipped_reaches_run_meta(rig, monkeypatch, tmp_path):
 def test_run_meta_dynamic_skipped_defaults_to_empty(rig, monkeypatch, tmp_path):
     meta = _main(monkeypatch, tmp_path, "--frames", "3", "--serve", "2")   # fp32 variant without the key
     assert meta["dynamic_skipped"] == []
+
+
+class FakeLMTask(FakeTask):
+    """An LM cell's primary task: lifecycle modes prefill / decode, plus the mission's generate_request."""
+    name = "lm"
+
+    def __init__(self, model, imgsz, made):
+        super().__init__(model, imgsz, made)
+        self.requests = []
+
+    def modes(self): return ["prefill", "decode"]
+
+    def generate_request(self, p, n):
+        self.requests.append((p, n))
+        return 5.0, 1.5
+
+
+def test_lm_generate_mission_cell_runs_and_records_it(rig, monkeypatch, tmp_path):
+    made = rig
+    monkeypatch.setattr(run, "make_task", lambda name, model, opt: FakeLMTask(model, opt.imgsz, made))
+    f = tmp_path / "g.json"
+    f.write_text(json.dumps({"name": "G", "phases": [
+        {"kind": "idle", "duration_s": 0.02},
+        {"kind": "repeat", "times": 2, "phases": [
+            {"kind": "generate", "model": "tm", "prompt_tokens": 8, "new_tokens": 4, "requests": 2, "gap_s": 0.01},
+            {"kind": "idle", "duration_s": 0.02}]}]}))
+    meta = _main(monkeypatch, tmp_path, "--task", "lm", "--seq", "16", "--mission", str(f), "--frames", "50", "--serve", "10")
+    m = meta["mission"]
+    assert [r["label"] for r in m["phases"]] == ["mission:0:idle", "mission:1:generate", "mission:2:idle",
+                                                  "mission:3:generate", "mission:4:idle"]
+    g = m["phases"][1]
+    assert g["requests"] == 2 and g["prefill_ms"] == [5.0, 5.0] and g["decode_ms_per_token"] == [1.5, 1.5]
+    assert meta["lifecycle_modes"] == ["prefill", "decode"] and meta["modes"] == []
+    assert made[0].requests == [(8, 4)] * 4

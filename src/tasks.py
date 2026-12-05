@@ -24,6 +24,7 @@ import contextlib
 import hashlib
 import math
 import os
+import time
 
 import torch
 import torch.nn as nn
@@ -673,6 +674,36 @@ class TokenLMTask(TaskAdapter):
             if cache.get_seq_length() != self._seq + self._gen:
                 raise RuntimeError(f"KV cache length {cache.get_seq_length()} != seq+gen {self._seq + self._gen}")
         return torch.cat(toks, dim=1)
+
+    def generate_request(self, prompt_tokens: int, new_tokens: int) -> tuple[float, float]:
+        """One mission `generate` request (R7 Phase 7): a prefill over the first `prompt_tokens` fixed prompt ids inside a
+        `prefill` step, then `new_tokens` greedy one-token steps (no EOS stop, own cache, never cropped) inside a `decode` step.
+        Returns (prefill_ms, decode_ms_per_token). It never touches the measured-mode cache (self._cache / self._next), so the
+        mission's request is independent of the lifecycle calls. HF models only: minigpt has no KV cache."""
+        if not self._hf:
+            raise RuntimeError("generate_request needs an HF model (hf-config: / hf:); minigpt has no KV cache")
+        P, N = int(prompt_tokens), int(new_tokens)
+        if not 1 <= P <= self._seq:
+            raise ValueError(f"prompt_tokens {P} must be in 1..--seq ({self._seq})")
+        if N < 1:
+            raise ValueError(f"new_tokens must be >= 1, got {N}")
+        maxpos = getattr(self._module.config, "max_position_embeddings", None)
+        if maxpos and P + N > maxpos:
+            raise ValueError(f"prompt_tokens {P} + new_tokens {N} exceeds max_position_embeddings {maxpos}")
+        with torch.no_grad():
+            t0 = time.perf_counter()
+            with self.step("prefill"):
+                out = self._module(self._ids[:, :P], use_cache=True)
+            prefill_ms = (time.perf_counter() - t0) * 1000.0
+            cache = out.past_key_values
+            t0 = time.perf_counter()
+            with self.step("decode"):
+                for _ in range(N):
+                    out = self._module(self._greedy(out), past_key_values=cache, use_cache=True)
+            decode_ms = (time.perf_counter() - t0) * 1000.0
+            if cache.get_seq_length() != P + N:
+                raise RuntimeError(f"KV cache length {cache.get_seq_length()} != prompt_tokens+new_tokens {P + N}")
+        return prefill_ms, decode_ms / N
 
     def _run_hf(self, mode: str):
         with torch.no_grad():

@@ -280,7 +280,7 @@ def test_mission_needs_monsoon_hooks_off_and_image_task(capsys, prof_file):
     assert a.mission == prof_file and a.mission_profile == PROFILE and run.dataset_version(a) == 2
     assert "--sampler monsoon" in _err(capsys, "--mission", prof_file, "--layer-hooks", "off")
     assert "--layer-hooks off" in _err(capsys, "--mission", prof_file, "--sampler", "monsoon")
-    assert "--task image" in _err(capsys, *ok, "--task", "lm", "--model", "minigpt")
+    assert "--task image" in _err(capsys, *ok, "--task", "lm", "--model", "minigpt")   # PROFILE has load / infer phases
     assert "--concurrent" in _err(capsys, *ok, "--concurrent", "spinner")
     assert "--soak-minutes" in _err(capsys, *ok, "--soak-minutes", "1")
     run.parse_args([*ok, "--frames", "30", "--serve", "10"])      # ignored with a log line, not an error
@@ -621,3 +621,112 @@ def test_load_phase_rejects_a_per_phase_quant():
     with pytest.raises(ValueError, match=r"per-phase quant is not supported by the Pi runtime; use the cell's --quant"):
         mission.validate({"phases": [{"kind": "load", "model": "torchvision:resnet18", "imgsz": 224, "quant": "int8"}]})
     mission.validate({"phases": [{"kind": "load", "model": "torchvision:resnet18", "imgsz": 224}]})
+
+
+# ---- R7 Phase 7 Task 1: the `generate` phase ------------------------------------------------------
+GEN = {"kind": "generate", "model": "hf-config:tiny", "prompt_tokens": 8, "new_tokens": 4}
+
+
+def test_validate_accepts_generate_and_kinds_in_reports_it():
+    mission.validate({"phases": [GEN, {"kind": "repeat", "times": 2, "phases": [{**GEN, "requests": 3, "gap_s": 0.5}]}]})
+    assert "generate" in mission.kinds_in([{"kind": "repeat", "times": 1, "phases": [GEN]}])
+    assert mission.expand({"phases": [GEN]})[0]["label"] == "mission:0:generate"
+
+
+@pytest.mark.parametrize("bad,match", [
+    ({**GEN, "prompt_tokens": 0}, "prompt_tokens"),
+    ({**GEN, "new_tokens": 1.5}, "new_tokens"),
+    ({**GEN, "requests": -1}, "requests"),
+    ({**GEN, "gap_s": -1}, "gap_s"),
+    ({k: v for k, v in GEN.items() if k != "model"}, "needs a model"),
+    ({**GEN, "model": ""}, "needs a model"),
+    ({**GEN, "quant": "fp32"}, "quant is not supported"),
+    ({k: v for k, v in GEN.items() if k != "prompt_tokens"}, "missing prompt_tokens"),
+])
+def test_validate_rejects_bad_generate_phases(bad, match):
+    _bad({"phases": [bad]}, match)
+
+
+class FakeLM:
+    def __init__(self, log, clock):
+        self.log, self.clock = log, clock
+        self.step = lambda name: __import__("contextlib").nullcontext()
+
+    def generate_request(self, p, n):
+        self.log.append(("gen", p, n))
+        self.clock.t += 0.5
+        return 12.5, 3.25
+
+
+def _run_gen(phases, model="hf-config:tiny", seq=256):
+    clock = Clock()
+    clock.sleeps = []
+    log, sampler, phase, steps = [], FakeSampler(), {"name": "init"}, []
+    task = FakeLM(log, clock)
+    import contextlib
+
+    @contextlib.contextmanager
+    def step(name):
+        steps.append(name)
+        yield
+    task.step = step
+    args = SimpleNamespace(imgsz=1, model=model, seq=seq)
+    checks = []
+    recs = mission.run_mission(mission.expand({"phases": phases}), args, sampler, None, {model: task},
+                               lambda: checks.append(1), phase, SimpleNamespace(info=lambda m: None),
+                               sleep=clock.sleep, clock=clock)
+    return recs, log, steps, checks, clock
+
+
+def test_generate_phase_calls_generate_request_r_times_and_records():
+    recs, log, steps, checks, clock = _run_gen([{**GEN, "requests": 3}])
+    assert log == [("gen", 8, 4)] * 3 and steps == []
+    r = recs[0]
+    assert (r["kind"], r["requests"], r["prompt_tokens"], r["new_tokens"], r["gap_s"]) == ("generate", 3, 8, 4, 0.0)
+    assert r["prefill_ms"] == [12.5] * 3 and r["decode_ms_per_token"] == [3.25] * 3
+    assert r["wall_s"] == pytest.approx(1.5) and len(checks) >= 1 + 3     # thermal before the phase and before every request
+
+
+def test_generate_defaults_to_one_request_and_a_gap_adds_the_idle_step():
+    recs, log, steps, checks, clock = _run_gen([GEN])
+    assert recs[0]["requests"] == 1 and len(log) == 1
+    recs, log, steps, checks, clock = _run_gen([{**GEN, "requests": 2, "gap_s": 5}])
+    assert steps == ["idle_between_requests"] * 2 and clock.sleeps == [5.0, 5.0] and recs[0]["gap_s"] == 5
+
+
+def test_generate_model_mismatch_and_prompt_over_seq_raise_naming_the_label():
+    with pytest.raises(RuntimeError, match="mission:1:generate.*hf-config:other"):
+        _run_gen([{"kind": "idle", "duration_s": 0}, {**GEN, "model": "hf-config:other"}])
+    with pytest.raises(RuntimeError, match="mission:0:generate.*prompt_tokens"):
+        _run_gen([{**GEN, "prompt_tokens": 300}], seq=256)
+
+
+def test_shortfalls_and_meta_work_for_generate_records():
+    recs, *_ = _run_gen([GEN])
+    s = mission.shortfalls(recs)
+    assert s["radio_rate_shortfall"] == [] and s["camera_fps_shortfall"] == []
+
+
+def _gen_file(tmp_path, phases):
+    f = tmp_path / "g.json"
+    f.write_text(json.dumps({"name": "G", "phases": phases}))
+    return str(f)
+
+
+def test_mission_lm_accepts_idle_generate_camera_radio(tmp_path):
+    f = _gen_file(tmp_path, [{"kind": "idle", "duration_s": 1}, GEN, {"kind": "camera", "duration_s": 3, "fps": 5}])
+    a = run.parse_args(["--mission", f, "--sampler", "monsoon", "--layer-hooks", "off", "--task", "lm",
+                        "--model", "hf-config:tiny"])
+    assert a.task == "lm" and a.mission_profile["phases"][1]["kind"] == "generate"
+
+
+def test_mission_lm_refuses_load_and_infer_and_image_refuses_generate(capsys, tmp_path):
+    ok = ["--sampler", "monsoon", "--layer-hooks", "off", "--mission"]
+    lm = ["--task", "lm", "--model", "hf-config:tiny"]
+    f = _gen_file(tmp_path, [{"kind": "load", "model": "m", "imgsz": 64}])
+    assert "'load'" in _err(capsys, *ok, f, *lm)
+    f = _gen_file(tmp_path, [{"kind": "load", "model": "m", "imgsz": 64}, {"kind": "infer", "model": "m", "n_images": 1}])
+    assert "'load'" in _err(capsys, *ok, f, *lm)
+    f = _gen_file(tmp_path, [GEN])
+    assert "'generate'" in _err(capsys, *ok, f)                         # default --task image
+    assert "--frames-by-mode" in _err(capsys, *ok, f, *lm, "--frames-by-mode", "decode=5")

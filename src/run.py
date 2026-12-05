@@ -472,14 +472,19 @@ def parse_args(argv=None):
             ap.error("--mission needs --sampler monsoon")
         if args.layer_hooks != "off":
             ap.error("--mission needs --layer-hooks off")
-        if args.task != "image":
-            ap.error("--mission is only supported with --task image")
+        if args.task not in ("image", "lm"):
+            ap.error("--mission is only supported with --task image or --task lm")
         if args.concurrent is not None or args.soak_minutes is not None:
             ap.error("--mission cannot be combined with --concurrent / --soak-minutes")
         try:
             args.mission_profile = mission_profile.load_profile(args.mission)
         except (OSError, ValueError) as e:
             ap.error(f"--mission {args.mission}: {e}")
+        kinds = mission_profile.kinds_in(args.mission_profile["phases"])
+        if args.task == "lm" and (bad := sorted(kinds & {"load", "infer"})):
+            ap.error(f"--mission with --task lm refuses {' and '.join(repr(k) for k in bad)} phases (image phases: use --task image)")
+        if args.task == "image" and "generate" in kinds:
+            ap.error("--mission with --task image refuses 'generate' phases (LM phases: use --task lm)")
         if "radio" in mission_profile.kinds_in(args.mission_profile["phases"]) and not args.allow_wifi:
             ap.error(f"--mission {args.mission} has a radio phase: pass --allow-wifi (and turn the Pi's Wi-Fi on; "
                      "README 4.8 keeps it off for every other cell)")
@@ -690,7 +695,7 @@ def main():
             task = prof.model = None
             mission_records = mission_profile.run_mission(
                 mission_profile.expand(args.mission_profile), args, sampler,
-                lambda m, a: make_task("image", m, a), held, _check_thermal, phase, logger, prof=prof)
+                lambda m, a: make_task(args.task, m, a), held, _check_thermal, phase, logger, prof=prof)
             task = list(held.values())[-1]
         for mode in ([] if mission_on else modes):
             logger.info(f"== mode: {mode} ==")

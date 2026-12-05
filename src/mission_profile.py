@@ -26,6 +26,15 @@ R7 peripheral phases (the analytics composer prices them from a measured phase-p
       over wlan0), and the record carries wlan0_state, ssid, egress_dev, bound_dev and the wlan0 / eth0 tx_bytes deltas; rate_ok
       also needs wlan0 up and a wlan0 delta >= bytes_sent (an idle phase needs wlan0 up). shortfalls() lists the faults.
 
+R7 Phase 7 LM phase (run.py --task lm --mission: the cell's own LM, loaded before the mission as the primary task):
+  generate{model: "hf-config:<stem>", prompt_tokens P, new_tokens N, requests R=1, gap_s g=0}: R x (prefill over the first P
+      fixed prompt ids, then N greedy KV-cache decode steps; TokenLMTask.generate_request), with an idle_between_requests step
+      of g s after each request when g > 0. `model` must be the cell's --model and P <= --seq (RuntimeError naming the label
+      otherwise); a `quant` key is refused (the runtime runs the cell's --quant). analytics/mission.py `_generate` prices it
+      from the same fields. The record carries requests, prompt_tokens, new_tokens, gap_s, prefill_ms and
+      decode_ms_per_token (one entry per request) and wall_s. `load` and `infer` phases are image phases (run.py refuses
+      them with --task lm, and `generate` with --task image).
+
 No torch import at module level: host/ tests and the matrix validate profiles with this file.
 """
 from __future__ import annotations
@@ -40,7 +49,7 @@ import socket
 import subprocess
 import time
 
-KINDS = ("idle", "load", "infer", "repeat", "camera", "radio")
+KINDS = ("idle", "load", "infer", "repeat", "camera", "radio", "generate")
 RADIO_MODES = ("idle", "tx")
 RATE_TOL_PCT = 5.0       # achieved camera fps / radio Mbit/s must be within this of the asked rate (rate_ok / fps_ok)
 UDP_PAYLOAD = 1200      # bytes per tx datagram: under any path MTU, so no fragmentation changes the energy per byte
@@ -104,6 +113,15 @@ def _check(phases, where: str, loaded: set) -> None:
                 raise ValueError(f"{here}: infer of {ph.get('model')!r}, which no earlier load phase loaded")
             _number(ph, "n_images", here, minimum=1, integer=True)
             _number(ph, "gap_s", here, default=0.0)
+        elif kind == "generate":
+            if not isinstance(ph.get("model"), str) or not ph["model"]:
+                raise ValueError(f"{here}: generate needs a model")
+            for key in ("prompt_tokens", "new_tokens"):
+                _number(ph, key, here, minimum=1, integer=True)
+            _number(ph, "requests", here, default=1, minimum=1, integer=True)
+            _number(ph, "gap_s", here, default=0.0)
+            if "quant" in ph:     # analytics honours it, the runtime runs the cell's --quant: refuse, not mis-score
+                raise ValueError(f"{here}: per-phase quant is not supported by the Pi runtime; use the cell's --quant")
         elif kind == "camera":
             _number(ph, "duration_s", here)
             _number(ph, "fps", here, minimum=1e-9)
@@ -309,6 +327,28 @@ def _radio_phase(sock_factory, it, rec, check_thermal, sleep, clock) -> None:
             rec["reason"] = f"{RADIO_DEV} operstate is {state!r}, not up (Wi-Fi is not associated)"
 
 
+def _generate_phase(held, it, rec, args, check_thermal, sleep, clock) -> None:
+    """R requests of the cell's LM: task.generate_request(P, N), then an idle_between_requests step of gap_s (if > 0); the thermal
+    watchdog is read before every request. Fails (RuntimeError naming the label) for another model than the cell's or a prompt
+    longer than --seq (the task holds --seq fixed prompt ids)."""
+    label, P, N = it["label"], int(it["prompt_tokens"]), int(it["new_tokens"])
+    R, gap = int(it.get("requests") or 1), float(it.get("gap_s") or 0.0)
+    if it["model"] != args.model or it["model"] not in held:
+        raise RuntimeError(f"{label}: generate model {it['model']!r} is not the cell's model {args.model!r}")
+    if P > int(args.seq):
+        raise RuntimeError(f"{label}: prompt_tokens {P} exceeds the cell's --seq {args.seq}")
+    task, prefill, decode = held[it["model"]], [], []
+    for _ in range(R):
+        check_thermal()
+        pre_ms, dec_ms = task.generate_request(P, N)
+        prefill.append(round(pre_ms, 3))
+        decode.append(round(dec_ms, 4))
+        if gap > 0:
+            with task.step("idle_between_requests"):
+                sleep(gap)
+    rec.update(requests=R, prompt_tokens=P, new_tokens=N, gap_s=gap, prefill_ms=prefill, decode_ms_per_token=decode)
+
+
 def shortfalls(records: list[dict]) -> dict:
     """run_meta lists: labels of tx phases off their rate (radio_rate_shortfall) and camera phases off their fps."""
     radio = [r for r in records if r.get("kind") == "radio"]
@@ -333,7 +373,7 @@ def run_mission(items, args, sampler, task_factory, held, check_thermal, phase, 
       infer  n_images x (check_thermal(), run_one("forward")), then, if gap_s > 0, an idle_between_requests step.
     `held` maps model -> task and is updated in place (the caller seeds it with the primary task and must not keep
     another reference to it). `prof` (optional) gets the label as its mode and the image number as its frame, so
-    events.csv labels each image. R7: `camera` (camera_factory() -> object with start/frames/stop; default src/cam.py; built, warmed up and
+    events.csv labels each image. R7: `generate` (the cell's LM, see the module docstring), `camera` (camera_factory() -> object with start/frames/stop; default src/cam.py; built, warmed up and
     stopped inside the window) and `radio` (socket_factory() -> UDP socket, tx only) phases, see the module docstring."""
     imgsz = {m: args.imgsz for m in held}
     records = []
@@ -358,6 +398,8 @@ def run_mission(items, args, sampler, task_factory, held, check_thermal, phase, 
             _camera_phase(camera_factory or functools.partial(_default_camera, float(it["fps"])), it, rec, check_thermal, sleep, clock, t0)
         elif kind == "radio":
             _radio_phase(socket_factory or _default_socket, it, rec, check_thermal, sleep, clock)
+        elif kind == "generate":
+            _generate_phase(held, it, rec, args, check_thermal, sleep, clock)
         elif kind == "load":
             model = it["model"]
             if model in held:
