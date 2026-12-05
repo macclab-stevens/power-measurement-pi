@@ -40,7 +40,9 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import sys
+import tempfile
 import tempfile
 import time
 from pathlib import Path
@@ -86,7 +88,7 @@ MISSION_FIXED = {"rig": r7freeze.RIG, "fan_mode": "full"}
 REGIME, SEEN_REGIME = lockbox4.REGIME, lockbox4.SEEN_REGIME
 FILES = {"rules": "rules.json", "table": "mode_a_configs_r7f.csv", "pred": "lockbox6_predictions.csv", "mission": "mission3_predictions.csv",
          "peaks": "peak_predictions.csv", "peak_model": "peak_model_r7.csv", "expected": "expected_vs_frozen_tiers.csv",
-         "manifest": "lockbox6_frozen.json"}
+         "manifest": "lockbox6_frozen.json", "sealed": "p7_sealed_manifest.sha256"}
 PRED_COLS = ["id", "config_key", "model", "imgsz", "cpu_mhz", "quant", "precision", "group", "family", "seen_family", "request", "tier",
              "quote_tier", "reason", "role", "pred", "lo", "hi", "latency_ms", "latency_lo_ms", "latency_hi_ms", "pred_unrestricted",
              "lo_unrestricted", "hi_unrestricted", "latency_unrestricted_ms", "novelty", "threshold", "flagged", "unchecked", "timing_mean_ms",
@@ -261,7 +263,28 @@ def check_op_graphs(ctx: r7freeze.R7Ctx, models) -> dict:
     return found
 
 
-def amendment_input(path=None, sealed_sha: str | None = None) -> dict:
+def resolve_sealed(d: dict, require_manifest: bool = False) -> dict:
+    """A copy of the amendment dict with `sealed_sha` taken from `sealed_manifest` (Ruling 102: the sha256 of the sealed-data manifest file, computed
+    here, not typed). A `sealed_sha` given alongside must equal it. Without a manifest the dict is unchanged, unless `require_manifest` (a real
+    freeze): then LockboxError, since the scorer needs the manifest to prove every scored cell is a sealed one."""
+    d = dict(d)
+    sm = d.get("sealed_manifest")
+    if not sm:
+        if require_manifest:
+            raise lb.LockboxError("a real freeze needs --sealed-manifest FILE (or sealed_manifest in the amendment input): the sealed-data manifest "
+                                  "whose sha256 is the sealed sha; only a dry run (--out-root) may use --sealed-sha alone")
+        return d
+    p = Path(sm)
+    if not p.is_file():
+        raise lb.LockboxError(f"the sealed manifest {p} does not exist")
+    sha = _sha(p)
+    if d.get("sealed_sha") and d["sealed_sha"] != sha:
+        raise lb.LockboxError(f"sealed_sha {d['sealed_sha']} differs from the sha256 of the sealed manifest {p} ({sha})")
+    d["sealed_sha"] = sha
+    return d
+
+
+def amendment_input(path=None, sealed_sha: str | None = None, sealed_manifest: str | None = None) -> dict:
     """The amendment inputs the controller supplies (a JSON file): date, sealed_sha, timing_day, cross_day, p7_2 and optionally changes; `sealed_sha`
     overrides the file's. LockboxError for a missing file, a missing, placeholder or non-sha256 sealed sha, or missing keys."""
     d = {}
@@ -272,7 +295,9 @@ def amendment_input(path=None, sealed_sha: str | None = None) -> dict:
         d = json.loads(p.read_text())
     if sealed_sha:
         d["sealed_sha"] = sealed_sha
-    return validate_amendment(d)
+    if sealed_manifest:
+        d["sealed_manifest"] = sealed_manifest
+    return validate_amendment(resolve_sealed(d))
 
 
 def validate_amendment(d: dict) -> dict:
@@ -571,7 +596,9 @@ def prepare_freeze(seed: int, margin: float = 0.25, n_jobs: int = 4, timing_imag
                     ("LM timing calibration", lm_calibration), ("PROTOCOL.md", PROTOCOL_MD), ("lm_model.json", lm.R7_LM_JSON)):
         if not Path(p).is_file():
             raise lb.LockboxError(f"{what} {p} is missing")
-    inp = validate_amendment(dict(amendment)) if amendment is not None else amendment_input()
+    inp = validate_amendment(resolve_sealed(amendment, require_manifest=not dry_run)) if amendment is not None else amendment_input()
+    if amendment is None and not dry_run and not inp.get("sealed_manifest"):
+        resolve_sealed(inp, require_manifest=True)
     p7 = p7_2_statuses(inp)
     check_lm_stems()
     exits, peri = r7freeze.load_exit_checks(r7freeze.EXIT_CHECKS), pd.read_csv(PERIPHERAL_CSV)
@@ -653,6 +680,10 @@ def write_freeze(prep: dict) -> dict:
     mpred.to_csv(P["mission"], index=False)
     prep["peaks"].to_csv(P["peaks"], index=False)
     exp.to_csv(P["expected"], index=False)
+    sealed_rec = {}
+    if prep["inp"].get("sealed_manifest"):                     # Ruling 102: the manifest is frozen with the predictions; `score` verifies every cell against it
+        shutil.copyfile(prep["inp"]["sealed_manifest"], P["sealed"])
+        sealed_rec = {"sealed_manifest": _rec(P["sealed"])}
     changes, inputs, comp, timed, mis_t = prep["changes"], prep["inputs"], prep["comp"], prep["timed"], prep["mis_t"]
     man = {"schema": SCHEMA, "dry_run": prep["dry_run"], "seed": prep["seed"], "frozen_at_ns": time.time_ns(), "margin": prep["margin"],
            "prereg_commit": r7freeze.PREREG_COMMIT, "protocol_commit": r7.PROTOCOL_COMMIT, "rules": rules, "rules_json": _rec(P["rules"]), **records,
@@ -670,7 +701,7 @@ def write_freeze(prep: dict) -> dict:
            "static": {k: v for k, v in inputs.items() if k.startswith(("static", "opgraph"))},
            "matrix_v8": _rec(settings.HERE.parent / "host" / "matrix_v8.py"),
            "manifests_p7": {p.name: _sha(p) for p in sorted((settings.HERE.parent / "host" / "manifests_p7").glob("*.jsonl"))},
-           "p7_2_status": prep["p7"], "sealed_sha": prep["inp"]["sealed_sha"], "predictions": {k: _rec(P[k]) for k in ("pred", "mission", "peaks", "expected")},
+           "p7_2_status": prep["p7"], "sealed_sha": prep["inp"]["sealed_sha"], **sealed_rec, "predictions": {k: _rec(P[k]) for k in ("pred", "mission", "peaks", "expected")},
            "tier_counts": pred.groupby(["request", "tier", "role"]).size().rename("n").reset_index().to_dict("records"),
            "expected_mismatches": exp.loc[~exp["match"], ["id", "request", "frozen_tier"]].to_dict("records"),
            "idle_model_params": comp["idle_describe"], "swap_training_cells": comp["swap_cells"], "code": checks.code_pin()}
@@ -905,6 +936,51 @@ def check_started_after(cells: pd.DataFrame, frozen_at_ns: int, sealed: str | No
     return early
 
 
+def verify_sealed_cells(cells: pd.DataFrame, sealed_manifest, sealed_sha: str) -> None:
+    """Ruling 102: every scored cell is provably a sealed one. `sealed_manifest` is the `sha256sum` file of the sealed data (lines `<64 hex>  ./<cell_id>/
+    <file>`), whose sha256 must be `sealed_sha` (the freeze's record); for every cell of `cells` the sha256 of `<cell dir>/run_meta.json` must equal the
+    entry `./<cell_id>/run_meta.json`. LockboxError for a missing or changed manifest, a line that is not a sha256sum line, a cell with no entry and a
+    cell whose run_meta.json differs. Run before anything derives from the cells (`t0_real_ns` is read from the file this verifies)."""
+    p = Path(sealed_manifest)
+    if not p.is_file():
+        raise lb.LockboxError(f"the sealed manifest {p} does not exist")
+    if _sha(p) != sealed_sha:
+        raise lb.LockboxError(f"the sealed manifest {p} does not have the frozen sha256 of the sealed manifest ({_sha(p)} vs {sealed_sha}): it changed since the freeze")
+    entries = {}
+    for i, line in enumerate(p.read_text().splitlines(), 1):
+        if not line.strip():
+            continue
+        m = re.fullmatch(r"([0-9a-f]{64})[ ]{2}\*?(.+)", line)
+        if not m:
+            raise lb.LockboxError(f"{p} line {i} is not a sha256sum line: {line[:60]!r}")
+        entries[m.group(2)] = m.group(1)
+    bad, missing = [], []
+    for c in cells.itertuples():
+        want = entries.get(f"./{c.cell_id}/run_meta.json")
+        if want is None:
+            missing.append(c.cell_id)
+        elif _sha(Path(c.path) / "run_meta.json") != want:
+            bad.append(c.cell_id)
+    if missing:
+        raise lb.LockboxError(f"cells not in the sealed manifest (not sealed cells): {missing[:5]}")
+    if bad:
+        raise lb.LockboxError(f"run_meta.json of {bad[:5]} differs from the sealed manifest: not the sealed cell")
+
+
+def peak_check(ppred: pd.DataFrame, tier_by: dict, role_by: dict) -> None:
+    """The peak rows' `tier` must equal the recomputed tier of their (id, request) and their `role` the frozen role of the prediction row they belong
+    to (`tier_by`, `role_by`: {(id, request): value}). LockboxError naming each difference or missing row."""
+    bad = []
+    for r in ppred.itertuples():
+        k = (r.id, r.request)
+        if tier_by.get(k) != r.tier:
+            bad.append(f"peak row {r.id}/{r.request}: tier {r.tier!r}, recomputed {tier_by.get(k)!r}")
+        elif role_by.get(k) != r.role:
+            bad.append(f"peak row {r.id}/{r.request}: role {r.role!r}, frozen prediction row {role_by.get(k)!r}")
+    if bad:
+        raise lb.LockboxError(f"refusal correctness: {len(bad)} peak row(s) disagree with the frozen predictions: {bad[:5]}")
+
+
 def refusal_check(pred: pd.DataFrame, recompute, key=("id", "request")) -> None:
     """Refusal correctness (P7-6): every row's frozen `tier` must equal the tier recomputed from the frozen context. `recompute` is a mapping
     {key tuple: tier} or a callable(row dict) -> tier; `key` the identifying columns (a mission prediction file has several rows per
@@ -1019,14 +1095,24 @@ def _image_cells(cells: pd.DataFrame, pred: pd.DataFrame) -> pd.DataFrame:
     ids, groups = [], []
     for c in cells.itertuples():
         k = (c.base_model, int(c.imgsz), c.quant, int(c.cpu_mhz))
-        ids.append(one.loc[k, "id"] if k in one.index else "")
-        groups.append(one.loc[k, "group"] if k in one.index else "")
+        if k not in one.index:
+            raise lb.LockboxError(f"lockbox-6 cell {c.cell_id} ({c.base_model}@{c.imgsz} {c.quant} {c.cpu_mhz} MHz) has no frozen configuration")
+        ids.append(one.loc[k, "id"])
+        groups.append(one.loc[k, "group"])
     return cells.assign(pred_id=ids, group=groups)
 
 
 def score(seed: int, allow_code_change: bool = False, out=None, frozen=None) -> dict:
     """Score lockbox 6 and mission 3 once (see the module docstring). Reads the frozen files of `frozen` (default `OUT`), writes the score frames,
-    `mission3_phase_scores.csv` and `lockbox6.md` to `out` (default `SCORE_OUT`). Returns the frames, the report text and the label."""
+    `lockbox6_score_meta.json`, `mission3_phase_scores.csv` and `lockbox6.md` to `out` (default `SCORE_OUT`) through a temporary folder, the report
+    last, so a crash leaves nothing. Returns the frames, the report text and the label.
+
+    Order: report absent, frozen files' sha256, code pin, `verify_sealed_cells` (Ruling 102: every scored cell's run_meta.json is the sealed one;
+    before anything derives from the cells), tier recomputation (`refusal_check`, `peak_check`), QC, frames.
+
+    The code pin (`lockbox_checks.check_code`) covers every analytics `*.py`, uv.lock, pyproject.toml and config.toml: the freeze must be made
+    after the last analytics code commit, or this refuses (or, with `allow_code_change`, labels EVERY output exploratory: the frames' `lockbox6_score_meta.json`
+    sidecar, `battery-ready --round r7` and `lockbox6.md`)."""
     out, frozen = Path(out or SCORE_OUT), Path(frozen or OUT)
     report = out / REPORT_NAME
     if report.exists():
@@ -1049,10 +1135,15 @@ def score(seed: int, allow_code_change: bool = False, out=None, frozen=None) -> 
         if cells[cells["source"] == s].empty:
             raise lb.LockboxError(f"no {s} cells under {settings.data_root() / s / 'cells'}")
     early = check_started_after(cells, man["frozen_at_ns"], man.get("sealed_sha"))
+    if man.get("sealed_sha"):
+        verify_sealed_cells(cells, frozen / FILES["sealed"], man["sealed_sha"])
     der = derive.derive_all(cells)
     cfg_tiers, mis_tiers = recompute_tiers(bundle, man, pred, mpred)
     refusal_check(pred, cfg_tiers)
     refusal_check(mpred.rename(columns={"profile": "id"}), {(k[0], k[1]): v for k, v in mis_tiers.items()})
+    mrole = {(r.profile, r.request): ("gated" if (mpred[(mpred["profile"] == r.profile) & (mpred["request"] == r.request)]["role"] == "gated").any() else "exploratory")
+             for r in mpred.drop_duplicates(["profile", "request"]).itertuples()}
+    peak_check(ppred, {**cfg_tiers, **mis_tiers}, {**{(r.id, r.request): r.role for r in pred.itertuples()}, **mrole})
     qc_df = holdout_qc(cells, der)
     li, mi = cells[cells["source"] == HOLDOUT].reset_index(drop=True), cells[cells["source"] == MISSION_HOLDOUT].reset_index(drop=True)
     li_s, mi_s = scorable(li, qc_df), scorable(mi, qc_df, peripheral_filters=True)
@@ -1077,9 +1168,22 @@ def score(seed: int, allow_code_change: bool = False, out=None, frozen=None) -> 
     label = ("EXPLORATORY: the scoring code changed since the freeze (" + ", ".join(code["changed_files"]) + ")"
              if exploratory else "confirmatory: frozen models, frozen predictions, unchanged code")
     text = render(frames, truth, phases, man, label, dropped, excluded, early, qc_df)
-    write_frames(frames, "lockbox6", out)
-    phases.to_csv(out / PHASE_SCORES, index=False)
-    report.write_text(text)
+    meta = {"exploratory": bool(exploratory), "label": label, "changed_files": code["changed_files"], "relation": code["relation"]}
+    names = [f"lockbox6_{k}.csv" for k in frames] + ["lockbox6_score_meta.json", PHASE_SCORES, REPORT_NAME]
+    if (have := [n for n in names if (out / n).exists()]):
+        raise lb.LockboxError(f"{out / have[0]} exists: the score files are written once")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=f".{out.name}.tmp-", dir=out.parent))
+    try:
+        write_frames(frames, "lockbox6", tmp)
+        (tmp / "lockbox6_score_meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+        phases.to_csv(tmp / PHASE_SCORES, index=False)
+        (tmp / REPORT_NAME).write_text(text)
+        out.mkdir(parents=True, exist_ok=True)
+        for n in names:                                        # the report moves last: its presence is the "scored" marker
+            shutil.move(str(tmp / n), out / n)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     runlog.append({"command": "lockbox6-score", "seed": seed, "label": label, "n_cells": len(cells), "n_scored_image_cells": len(li_s),
                    "n_scored_mission_cells": len(mi_s), "n_dropped": len(dropped), "n_excluded": len(excluded),
                    "manifest_sha256": _sha(man_path)})
@@ -1152,7 +1256,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--calibration", default=str(CALIBRATION))
     p.add_argument("--lm-calibration", default=str(LM_CALIBRATION))
     p.add_argument("--amendment-input", help="JSON: date, sealed_sha, timing_day, cross_day, p7_2 [, changes]")
-    p.add_argument("--sealed-sha", help="sha256 of the sealed-data manifest (overrides the input file's)")
+    p.add_argument("--sealed-sha", help="sha256 of the sealed-data manifest (dry run only; a given value must equal the manifest's sha256)")
+    p.add_argument("--sealed-manifest", help="the sealed-data manifest FILE (`sha256sum` of every file under runs/p7, written on the EliteBook): its "
+                                             "sha256 is the sealed sha, it is copied to frozen/p7_sealed_manifest.sha256 and `score` verifies every cell "
+                                             "against it (Ruling 102); required for a real freeze")
     p.add_argument("--out-root", help="dry run: write every output (pickles included) under this folder, not reports/r7/frozen, and skip the "
                                       "PROTOCOL.md append and the runlog line")
     q = sub.add_parser("score", help="score the frozen predictions against the measured holdout cells (once; Task 20)")
@@ -1173,7 +1280,7 @@ def main(argv=None) -> int:
         return 0
     try:
         out = freeze(settings.seed(), a.margin, a.n_jobs, a.timing_images, a.timing_missions, a.calibration, a.lm_calibration,
-                     amendment_input(a.amendment_input, a.sealed_sha), out_root=a.out_root)
+                     amendment_input(a.amendment_input, a.sealed_sha, a.sealed_manifest), out_root=a.out_root)
     except (lb.LockboxError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

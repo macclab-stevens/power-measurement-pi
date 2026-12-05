@@ -28,12 +28,17 @@ from test_r7freeze import IDLE7, R6IDLE, _Lin, _Pwr, _lm_models, exits
 
 REAL_ROOT = settings.data_root()
 STATUS = {"met": {}, "a_not": {"P3_a": "not met"}, "b_not": {"P3_b": "not met"}, "both_not": {"P3_a": "not met", "P3_b": "not met"}}
-SEALED = "ab" * 32
+import hashlib
+import tempfile
+
+_SM = Path(tempfile.mkdtemp(prefix="p7sealed_")) / "p7_sealed_manifest.sha256"
+_SM.write_text(f"{'0' * 64}  ./some_cell/run_meta.json\n")
+SEALED = hashlib.sha256(_SM.read_bytes()).hexdigest()                # the sealed_sha of a freeze is the sha256 of the manifest file (Ruling 102)
 P7_2 = [{"holdout": "lockbox6", "timing_end": "2026-12-04T21:00:00", "monsoon_start": "2026-12-05T01:00:00", "monsoon_end": "2026-12-05T06:00:00"},
         {"holdout": "mission3", "timing_end": "2026-12-04T21:00:00", "monsoon_start": "2026-12-05T08:00:00", "monsoon_end": "2026-12-05T20:00:00"},
         {"holdout": "lmhold", "timing_end": "2026-12-05T01:00:00", "monsoon_start": "2026-12-05T02:00:00", "monsoon_end": "2026-12-05T03:00:00"},
         {"holdout": "lmgen", "timing_end": "2026-12-01T01:00:00", "monsoon_start": "2026-12-05T04:00:00", "monsoon_end": "2026-12-05T05:00:00"}]
-AMEND = {"date": "2026-12-08", "sealed_sha": SEALED, "timing_day": {"start": "2026-12-04T15:00:00", "end": "2026-12-04T21:00:00"},
+AMEND = {"date": "2026-12-08", "sealed_sha": SEALED, "sealed_manifest": str(_SM), "timing_day": {"start": "2026-12-04T15:00:00", "end": "2026-12-04T21:00:00"},
          "cross_day": {"d1": "2026-12-02", "d2": "2026-12-04"}, "p7_2": P7_2}
 PROTO0 = "# Protocol\n\n- **2026-12-02, R7 (draft amendment)**. The last bullet.\n"
 
@@ -165,7 +170,7 @@ def test_a_listed_configuration_without_a_timing_file_has_no_timed_row(env, tmp_
 
 def test_freeze_refuses_without_the_sealed_sha_or_with_the_placeholder(tmp_path):
     for bad in (None, "", r7freeze.SEALED_PLACEHOLDER, "xyz", "AB" * 32):
-        d = {k: v for k, v in AMEND.items() if k != "sealed_sha"}
+        d = {k: v for k, v in AMEND.items() if k not in ("sealed_sha", "sealed_manifest")}
         if bad is not None:
             d["sealed_sha"] = bad
         p = tmp_path / "a.json"
@@ -176,8 +181,12 @@ def test_freeze_refuses_without_the_sealed_sha_or_with_the_placeholder(tmp_path)
 
 def test_amendment_input_flag_overrides_and_requires_every_key(tmp_path):
     p = tmp_path / "a.json"
-    p.write_text(json.dumps({k: v for k, v in AMEND.items() if k != "sealed_sha"}))
+    p.write_text(json.dumps({k: v for k, v in AMEND.items() if k not in ("sealed_sha", "sealed_manifest")}))
     assert lockbox6.amendment_input(p, SEALED)["sealed_sha"] == SEALED
+    assert lockbox6.amendment_input(p, None, str(_SM))["sealed_sha"] == SEALED                     # --sealed-manifest computes it
+    assert lockbox6.amendment_input(p, SEALED, str(_SM))["sealed_manifest"] == str(_SM)
+    with pytest.raises(lb.LockboxError, match="differs from the sha256 of the sealed manifest"):
+        lockbox6.amendment_input(p, "cd" * 32, str(_SM))
     p.write_text(json.dumps({"sealed_sha": SEALED}))
     with pytest.raises(lb.LockboxError, match="lacks"):
         lockbox6.amendment_input(p)
@@ -195,12 +204,40 @@ def test_freeze_refuses_when_protocol_already_has_the_amendment(env):
 
 
 def test_freeze_validates_the_sealed_sha_of_a_dict_amendment(env):
+    no_man = {k: v for k, v in AMEND.items() if k != "sealed_manifest"}
     for bad in ("", r7freeze.SEALED_PLACEHOLDER, "zz", "AB" * 32):
         with pytest.raises(lb.LockboxError, match="sealed"):
-            env(amendment={**AMEND, "sealed_sha": bad})
+            env(amendment={**no_man, "sealed_sha": bad})                 # no manifest: a real freeze refuses whatever the sha says
+    for bad in (r7freeze.SEALED_PLACEHOLDER, "zz", "cd" * 32):
+        with pytest.raises(lb.LockboxError, match="differs from the sha256 of the sealed manifest"):
+            env(amendment={**AMEND, "sealed_sha": bad})                  # with the manifest, a sha that is not its sha256 is refused
     with pytest.raises(lb.LockboxError, match="sealed"):
-        env(amendment={k: v for k, v in AMEND.items() if k != "sealed_sha"})
+        env(amendment={k: v for k, v in no_man.items() if k != "sealed_sha"})
     assert not (env.tmp / "frozen").exists()
+
+
+def test_a_real_freeze_needs_the_sealed_manifest_and_computes_the_sha_from_it(env):
+    no_man = {k: v for k, v in AMEND.items() if k != "sealed_manifest"}
+    with pytest.raises(lb.LockboxError, match="--sealed-manifest"):
+        env(amendment=no_man)
+    res = env(amendment={k: v for k, v in AMEND.items() if k != "sealed_sha"})          # the sha is computed from the file
+    man = res["manifest"]
+    copy = env.tmp / "frozen" / "p7_sealed_manifest.sha256"
+    assert man["sealed_sha"] == SEALED and copy.read_bytes() == _SM.read_bytes()
+    assert man["sealed_manifest"]["sha256"] == SEALED and man["sealed_manifest"]["path"] == str(copy)
+    assert lockbox6.FILES["sealed"] == "p7_sealed_manifest.sha256"
+
+
+def test_a_dry_run_may_use_the_sealed_sha_alone_and_copies_the_manifest_under_the_out_root(env, tmp_path, monkeypatch):
+    no_man = {k: v for k, v in AMEND.items() if k != "sealed_manifest"}
+    dry = tmp_path / "dry1"
+    exits().to_csv(env.tmp / "exit_checks.csv", index=False)
+    monkeypatch.setattr(r7freeze, "EXIT_CHECKS", env.tmp / "exit_checks.csv")
+    r = lockbox6.freeze(7, amendment=no_man, out_root=dry)
+    assert r["manifest"]["sealed_sha"] == SEALED and "sealed_manifest" not in r["manifest"] and not (dry / "p7_sealed_manifest.sha256").exists()
+    dry2 = tmp_path / "dry2"
+    r = lockbox6.freeze(7, amendment=dict(AMEND), out_root=dry2)
+    assert (dry2 / "p7_sealed_manifest.sha256").read_bytes() == _SM.read_bytes()
 
 
 @pytest.mark.parametrize("seam", ["predict_missions", "predict_lockbox", "predict_peaks", "input_records"])
@@ -691,13 +728,14 @@ def test_cli_defaults_and_flags():
     assert a.timing_images == str(settings.data_root() / "r7" / "timing" / "p7_d2" / "images")
     assert a.timing_missions == str(settings.data_root() / "r7" / "timing" / "p7_d2" / "missions")
     assert a.calibration == str(r7freeze.OUT_P7 / "timing_calibration_p7.json") and a.lm_calibration == str(r7freeze.OUT_P7 / "lm_timing_calibration.json")
-    b = lockbox6.build_parser().parse_args(["freeze", "--n-jobs", "2", "--margin", "0.3", "--timing-images", "i", "--sealed-sha", SEALED, "--amendment-input", "x.json"])
-    assert (b.n_jobs, b.margin, b.timing_images, b.sealed_sha, b.amendment_input) == (2, 0.3, "i", SEALED, "x.json")
+    b = lockbox6.build_parser().parse_args(["freeze", "--n-jobs", "2", "--margin", "0.3", "--timing-images", "i", "--sealed-sha", SEALED, "--amendment-input", "x.json",
+                                            "--sealed-manifest", "m.sha256"])
+    assert (b.n_jobs, b.margin, b.timing_images, b.sealed_sha, b.amendment_input, b.sealed_manifest) == (2, 0.3, "i", SEALED, "x.json", "m.sha256")
 
 
 def test_cli_main_refuses_without_the_sealed_sha(capsys, tmp_path):
     p = tmp_path / "a.json"
-    p.write_text(json.dumps({k: v for k, v in AMEND.items() if k != "sealed_sha"}))
+    p.write_text(json.dumps({k: v for k, v in AMEND.items() if k not in ("sealed_sha", "sealed_manifest")}))
     assert lockbox6.main(["freeze", "--amendment-input", str(p)]) == 1
     assert "sealed" in capsys.readouterr().err
 
@@ -1004,7 +1042,18 @@ def test_refusal_and_exploratory_frames_carry_the_exploratory_ape(tmp_path):
 
 # ------------------------------------------------------------------ the scorer end to end on a synthetic freeze
 
-def _freeze_dir(tmp_path, monkeypatch, frozen_at=5 * 10**12, sealed="ab" * 32, tiers_ok=True):
+def _sealed_manifest(root: Path, fz: Path, skip=()) -> str:
+    """The sealed manifest of the synthetic cells (`sha256sum` lines `<hex>  ./<cell_id>/<file>` of every file, as the EliteBook command writes
+    it), copied to the frozen folder; returns its sha256."""
+    lines = []
+    for f in sorted(p for p in root.rglob("*") if p.is_file() and p.parent.parent.name == "cells" and p.parent.name not in skip):
+        lines.append(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  ./{f.parent.name}/{f.name}")
+    lines.append(f"{'1' * 64}  ./p7chain.log")
+    (fz / lockbox6.FILES["sealed"]).write_text("\n".join(lines) + "\n")
+    return hashlib.sha256((fz / lockbox6.FILES["sealed"]).read_bytes()).hexdigest()
+
+
+def _freeze_dir(tmp_path, monkeypatch, frozen_at=5 * 10**12, sealed="ab" * 32, tiers_ok=True, peak_role="gated", manifest_skip=()):
     """A synthetic frozen folder (the freeze's file names and manifest keys), synthetic cells under a tmp data root, and the seams
     (`_bundle`, `recompute_tiers`, the code pin) replaced: the scorer's own logic runs on real catalogue / derive / QC / trace code."""
     root = tmp_path / "root"
@@ -1025,12 +1074,16 @@ def _freeze_dir(tmp_path, monkeypatch, frozen_at=5 * 10**12, sealed="ab" * 32, t
                        for i, r, t, ro, w in (("L01", "spec", "blind-supported", "gated", 13.0), ("L01", "timed", "calibrated", "gated", 11.0))]
                       + [{"holdout": "mission3", "id": i, "request": r, "tier": t, "role": "gated", "pred_peak_W": w}
                          for i, r, t, w in (("M3C", "spec", "blind-supported", 16.0), ("M3C", "timed", "calibrated", 14.0))])
+    pp.loc[(pp["id"] == "L01") & (pp["request"] == "spec"), "role"] = peak_role
     pp.to_csv(fz / lockbox6.FILES["peaks"], index=False)
     pd.DataFrame({"id": ["L01"]}).to_csv(fz / lockbox6.FILES["expected"], index=False)
     rules = {"margin": 0.25, "llm_calibrated_enabled": False, "int8_enabled": True}
     (fz / lockbox6.FILES["rules"]).write_text(json.dumps(rules))
     sha = lockbox6._sha
-    man = {"frozen_at_ns": frozen_at, "margin": 0.25, "sealed_sha": sealed, "rules": rules, "code": {"files": {}, "dependency_files": {}},
+    sealed_sha = _sealed_manifest(root, fz, manifest_skip) if sealed else ""
+    if not sealed:
+        (fz / lockbox6.FILES["sealed"]).unlink(missing_ok=True)
+    man = {"frozen_at_ns": frozen_at, "margin": 0.25, "sealed_sha": sealed_sha, "rules": rules, "code": {"files": {}, "dependency_files": {}},
            "rules_json": {"sha256": sha(fz / lockbox6.FILES["rules"])}, "missions": {},
            "predictions": {k: {"sha256": sha(fz / lockbox6.FILES[k])} for k in ("pred", "mission", "peaks", "expected")}}
     (fz / lockbox6.FILES["manifest"]).write_text(json.dumps(man))
@@ -1184,3 +1237,210 @@ def test_recompute_tiers_uses_the_frozen_context_and_rules(tmp_path):
     assert cfg8 == {("L02", "spec"): "refuse"}
     with pytest.raises(lb.LockboxError, match="refusal correctness"):
         lockbox6.refusal_check(i8, cfg8)                                     # the frozen row says blind-supported
+
+
+# ================================================================== Task 11 fix round 1
+
+# ---- I3 / Ruling 102: every scored cell is provably a sealed cell
+
+def _sealed_cells(tmp_path):
+    for i, n in enumerate(("a", "b")):
+        sh.image_cell(tmp_path, "lockbox6", n, "resnet50", repeat=i + 1)
+    cells = _cat(tmp_path)
+    fz = tmp_path / "fz"
+    fz.mkdir()
+    sha = _sealed_manifest(tmp_path, fz)
+    return cells, fz / lockbox6.FILES["sealed"], sha
+
+
+def test_verify_sealed_cells_accepts_the_sealed_set(tmp_path):
+    cells, m, sha = _sealed_cells(tmp_path)
+    lockbox6.verify_sealed_cells(cells, m, sha)
+    assert m.read_text().splitlines()[0].split("  ")[1].startswith("./")
+
+
+def test_verify_sealed_cells_refuses_a_tampered_run_meta(tmp_path):
+    cells, m, sha = _sealed_cells(tmp_path)
+    p = Path(cells.iloc[0]["path"]) / "run_meta.json"
+    p.write_text(p.read_text().replace("resnet50", "resnet51", 1))
+    with pytest.raises(lb.LockboxError, match=rf"run_meta.json of \['{cells.iloc[0]['cell_id']}'\] differs from the sealed manifest"):
+        lockbox6.verify_sealed_cells(cells, m, sha)
+
+
+def test_verify_sealed_cells_refuses_a_cell_not_in_the_manifest(tmp_path):
+    cells, m, sha = _sealed_cells(tmp_path)
+    sh.image_cell(tmp_path, "lockbox6", "stranger", "resnet50", repeat=3)
+    with pytest.raises(lb.LockboxError, match=r"not in the sealed manifest.*stranger"):
+        lockbox6.verify_sealed_cells(_cat(tmp_path), m, sha)
+
+
+def test_verify_sealed_cells_refuses_a_manifest_whose_sha_differs(tmp_path):
+    cells, m, sha = _sealed_cells(tmp_path)
+    with pytest.raises(lb.LockboxError, match="sha256 of the sealed manifest"):
+        lockbox6.verify_sealed_cells(cells, m, "cd" * 32)
+    m.write_text(m.read_text() + f"{'2' * 64}  ./extra/run_meta.json\n")                  # an edited manifest no longer has the frozen sha
+    with pytest.raises(lb.LockboxError, match="sha256 of the sealed manifest"):
+        lockbox6.verify_sealed_cells(cells, m, sha)
+    with pytest.raises(lb.LockboxError, match="does not exist"):
+        lockbox6.verify_sealed_cells(cells, m.parent / "gone", sha)
+
+
+def test_verify_sealed_cells_refuses_an_unparsable_manifest(tmp_path):
+    cells, m, sha = _sealed_cells(tmp_path)
+    m.write_text("garbage\n")
+    with pytest.raises(lb.LockboxError, match="not a sha256sum line"):
+        lockbox6.verify_sealed_cells(cells, m, hashlib.sha256(m.read_bytes()).hexdigest())
+
+
+def test_score_verifies_the_sealed_link_before_deriving(tmp_path, monkeypatch):
+    fz, out = _freeze_dir(tmp_path, monkeypatch)
+    meta = next((tmp_path / "root" / "lockbox6" / "cells").iterdir()) / "run_meta.json"
+    meta.write_text(meta.read_text().replace('"threads": 4', '"threads": 3'))
+    monkeypatch.setattr(derive, "derive_all", lambda *a, **k: (_ for _ in ()).throw(AssertionError("derive ran before the sealed check")))
+    with pytest.raises(lb.LockboxError, match="differs from the sealed manifest"):
+        lockbox6.score(7, frozen=fz, out=out)
+    assert not out.exists()
+
+
+def test_score_refuses_a_cell_that_is_not_sealed_and_a_changed_manifest(tmp_path, monkeypatch):
+    fz, out = _freeze_dir(tmp_path, monkeypatch, manifest_skip=("m3_c2",))
+    with pytest.raises(lb.LockboxError, match=r"not in the sealed manifest.*m3_c2"):
+        lockbox6.score(7, frozen=fz, out=out)
+    fz, out = _freeze_dir(tmp_path / "b", monkeypatch)
+    with open(fz / lockbox6.FILES["sealed"], "a") as fh:
+        fh.write(f"{'3' * 64}  ./x/run_meta.json\n")
+    with pytest.raises(lb.LockboxError, match="sha256 of the sealed manifest"):
+        lockbox6.score(7, frozen=fz, out=out)
+
+
+# ---- I1: the exploratory label reaches the frames and battery-ready
+
+def test_an_exploratory_score_labels_the_frames_the_flags_and_the_cli(tmp_path, monkeypatch, capsys):
+    import cli
+    fz, out = _freeze_dir(tmp_path, monkeypatch)
+    monkeypatch.setattr(checks, "check_code", lambda pin, allow: {"changed_files": ["analytics/lockbox6.py"], "relation": "same", "config_changed": False, "commit": "x"})
+    res = lockbox6.score(7, allow_code_change=True, frozen=fz, out=out)
+    meta = json.loads((out / "lockbox6_score_meta.json").read_text())
+    assert meta["exploratory"] is True and "lockbox6.py" in meta["label"]
+    fr = tiers.read_score_frames(out)
+    assert fr["exploratory"] is True and fr["exploratory_label"].startswith("EXPLORATORY")
+    r = tiers.split_flags(fr)
+    assert all(v["exploratory"] and "exploratory" in v["note"] and "allow-code-change" in v["note"] for v in r.values())
+    assert cli.main(["battery-ready", "--round", "r7", "--scores", str(out)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines and all("exploratory" in ln.lower() for ln in lines)
+    assert not any(ln.rstrip().endswith(("true", "false")) for ln in lines)                        # never a bare BATTERY_READY_* = true
+    assert res["label"].startswith("EXPLORATORY")
+
+
+def test_a_confirmatory_score_has_no_exploratory_label(tmp_path, monkeypatch, capsys):
+    import cli
+    fz, out = _freeze_dir(tmp_path, monkeypatch)
+    lockbox6.score(7, frozen=fz, out=out)
+    assert json.loads((out / "lockbox6_score_meta.json").read_text())["exploratory"] is False
+    fr = tiers.read_score_frames(out)
+    assert fr["exploratory"] is False and not any(v["exploratory"] for v in tiers.split_flags(fr).values())
+    assert cli.main(["battery-ready", "--round", "r7", "--scores", str(out)]) == 0
+    assert "exploratory" not in capsys.readouterr().out.lower()
+
+
+# ---- I2: recompute_tiers on the timed request, the mission branch and a tamper
+
+def _fake_timings(monkeypatch, sha="aa"):
+    """`calibrated.load_timing` returns one shufv2x05 record whose sha256 is `sha` (the files on disk now)."""
+    import dataclasses
+    from test_r7freeze import rec
+    monkeypatch.setattr(calibrated, "load_timing", lambda path, warns=None, quants=None, **k: {("shufv2x05", 224, "fp32"): dataclasses.replace(rec("shufv2x05"), sha256=sha)})
+
+
+def _rman(tmp_path, sha="aa"):
+    for d in ("img", "mis"):
+        (tmp_path / d).mkdir(exist_ok=True)
+    f = {"shufv2x05|224|fp32": {"path": "x.json", "sha256": sha}}
+    return {"timing": {"images": {"dir": str(tmp_path / "img"), "files": f}, "missions": {"dir": str(tmp_path / "mis"), "files": f}}}
+
+
+def test_recompute_tiers_timed_request_is_calibrated_per_clock(tmp_path, monkeypatch):
+    from test_r7freeze import synth_bundle
+    _fake_timings(monkeypatch)
+    pred = _pred_rows().iloc[:2].assign(model="shufv2x05", imgsz=224, quant="fp32", id="L01")
+    pred.loc[:, "request"] = ["spec", "timed"]
+    cfg, _ = lockbox6.recompute_tiers(synth_bundle(), _rman(tmp_path), pred, _mpred().iloc[:0])
+    assert cfg == {("L01", "spec"): "blind-supported", ("L01", "timed"): "calibrated"}
+    cfg, _ = lockbox6.recompute_tiers(synth_bundle(), _rman(tmp_path), pred.assign(cpu_mhz=[2400, 1500]), _mpred().iloc[:0])
+    assert set(cfg) == {("L01", "spec"), ("L01", "timed")}                                       # two clocks are two groups, both tiered
+
+
+def test_recompute_tiers_mission_branch(tmp_path, monkeypatch):
+    from test_r7freeze import synth_bundle
+    _fake_timings(monkeypatch)
+    prof = {"name": "M3C", "rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full",
+            "phases": [{"kind": "idle", "duration_s": 5}, {"kind": "swap", "model": "shufv2x05", "imgsz": 224},
+                       {"kind": "infer", "model": "shufv2x05", "imgsz": 224, "n_images": 5}]}
+    idle = {**prof, "name": "IDLE", "phases": [{"kind": "idle", "duration_s": 5}]}
+    monkeypatch.setattr(lockbox6, "mission_clocks", lambda: {"M3C": 2400, "IDLE": 2400})
+    monkeypatch.setattr(lockbox6, "load_profile_file", lambda n, c: (prof if n == "M3C" else idle, "sha"))
+    mp = pd.concat([_mpred("M3C"), _mpred("IDLE")])
+    _, mis = lockbox6.recompute_tiers(synth_bundle(), _rman(tmp_path), _pred_rows().iloc[:0], mp)
+    assert mis[("M3C", "spec")] == "blind-supported" and mis[("M3C", "timed")] == "calibrated"
+    assert mis[("IDLE", "spec")] == "none" and mis[("IDLE", "timed")] == "none"                         # no model phase: tier none, not an error
+    lockbox6.refusal_check(mp.rename(columns={"profile": "id"}).assign(tier=lambda d: [mis[(i, r)] for i, r in zip(d["id"], d["request"])]),
+                           {(k[0], k[1]): v for k, v in mis.items()})
+
+
+def test_recompute_tiers_refuses_a_timing_file_changed_since_the_freeze(tmp_path, monkeypatch):
+    from test_r7freeze import synth_bundle
+    _fake_timings(monkeypatch, sha="bb")                                                           # on disk now
+    pred = _pred_rows().iloc[:1].assign(model="shufv2x05", imgsz=224, quant="fp32", request="timed")
+    with pytest.raises(lb.LockboxError, match="timing files of .*shufv2x05.* changed since the freeze"):
+        lockbox6.recompute_tiers(synth_bundle(), _rman(tmp_path, sha="aa"), pred, _mpred().iloc[:0])     # the manifest says aa
+
+
+# ---- M2, M3, M6
+
+def test_an_image_cell_with_no_frozen_configuration_is_an_error(tmp_path, monkeypatch):
+    fz, out = _freeze_dir(tmp_path, monkeypatch)
+    sh.image_cell(tmp_path / "root", "lockbox6", "l6_x", "alexnet", repeat=5)
+    _sealed_manifest(tmp_path / "root", fz)
+    man = json.loads((fz / lockbox6.FILES["manifest"]).read_text())
+    man["sealed_sha"] = hashlib.sha256((fz / lockbox6.FILES["sealed"]).read_bytes()).hexdigest()
+    (fz / lockbox6.FILES["manifest"]).write_text(json.dumps(man))
+    with pytest.raises(lb.LockboxError, match="l6_x.*no frozen configuration"):
+        lockbox6.score(7, frozen=fz, out=out)
+    assert not out.exists()
+
+
+def test_peak_rows_are_checked_against_the_recomputed_tier_and_the_frozen_role(tmp_path, monkeypatch):
+    fz, out = _freeze_dir(tmp_path, monkeypatch, peak_role="exploratory")
+    with pytest.raises(lb.LockboxError, match="peak row L01/spec"):
+        lockbox6.score(7, frozen=fz, out=out)
+    pp = pd.read_csv(fz / lockbox6.FILES["peaks"])
+    pred, mp = _pred_rows(), _mpred()
+    lockbox6.refusal_check(pp.iloc[:0], {})
+    ok = {(r.id, r.request): r.tier for r in pred.itertuples()} | {("M3C", "spec"): "blind-supported", ("M3C", "timed"): "calibrated"}
+    roles = {(r.id, r.request): r.role for r in pred.itertuples()} | {("M3C", "spec"): "gated", ("M3C", "timed"): "gated"}
+    good = pp.assign(role="gated")
+    lockbox6.peak_check(good, ok, roles)
+    with pytest.raises(lb.LockboxError, match="peak row L01/timed.*tier"):
+        lockbox6.peak_check(good, {**ok, ("L01", "timed"): "wide"}, roles)
+
+
+def test_a_crash_while_writing_leaves_nothing_in_the_output_folder(tmp_path, monkeypatch):
+    fz, out = _freeze_dir(tmp_path, monkeypatch)
+    real = lockbox6.write_frames
+    def crash(frames, prefix, folder):
+        real(frames, prefix, folder)
+        raise OSError("disk full")
+    monkeypatch.setattr(lockbox6, "write_frames", crash)
+    with pytest.raises(OSError):
+        lockbox6.score(7, frozen=fz, out=out)
+    assert not out.exists() or list(out.iterdir()) == []
+    assert not [p for p in tmp_path.iterdir() if p.name.startswith(".")]                          # no temp folder left behind
+    monkeypatch.setattr(lockbox6, "write_frames", real)
+    lockbox6.score(7, frozen=fz, out=out)                                                        # a rerun is not blocked by the crash
+    assert (out / "lockbox6.md").is_file()
+
+
+def test_score_docstring_states_the_freeze_after_code_rule():
+    d = lockbox6.score.__doc__
+    assert "after the last analytics code commit" in d and "uv.lock" in d and "config.toml" in d

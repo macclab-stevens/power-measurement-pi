@@ -271,9 +271,10 @@ def _battery_ready_r7(args) -> int:
     frozen = frames.get("frozen_m", tiers.MARGIN)
     m = getattr(args, "margin", None)
     for flag, r in tiers.split_flags(frames, frozen if m is None else m, frozen).items():
+        tag = " [EXPLORATORY]" if r["exploratory"] else ""
         for g in r["gates"]:
-            print(f"{g['gate']:8s} {'PASS' if g['passed'] else 'FAIL':5s} {g['value']}  [{flag}]")
-        print(f"{flag}: {'true' if r['ready'] else 'false'}" + (f" ({r['note']})" if r["note"] else ""))
+            print(f"{g['gate']:8s} {'PASS' if g['passed'] else 'FAIL':5s} {g['value']}  [{flag}]{tag}")
+        print(f"{flag}: {'true' if r['ready'] else 'false'}{tag}" + (f" ({r['note']})" if r["note"] else ""))
     return 0
 
 

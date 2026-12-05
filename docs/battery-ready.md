@@ -125,9 +125,12 @@ Language models (Pi-only timing smoke runs, no energy yet): smollm2-135m decode 
   predicted power). With LM data an LLM is keyed by (model, seq, quant): calibrated when a valid LM timing record exists, otherwise
   refused with "blind LLM not confirmed (LLM holdout pending)" until Phase 4 is confirmed. It never goes through the vision
   family / MACs checks.
-- **Score frames.** Energy: group, tier (`calibrated` or `blind-supported`; `blind` is accepted as an alias), ape. Missions:
-  group, covered, half_width_rel. Peaks: group, covered. Missions and peaks may carry a `tier` column: then BATTERY_READY_CALIBRATED's
-  G-band and G-peak use calibrated rows only; without it they pool all rows and the output says "pooled across tiers".
+- **Score frames (P7-6, Task 11).** Every frame carries `holdout`, `group`, `request` (spec | timed), `tier`, `role` (gated | exploratory) and
+  `p7_2_status`; energy adds `id`, `ape`; missions `covered`, `half_width_rel`; peaks `covered`. Each flag selects its own rows and nothing is
+  pooled: CALIBRATED = gated, timed, calibrated rows of every group; CORE / VIT / LLM = gated, spec, blind-supported rows of that group
+  (`blind` is accepted as an alias). Wide, refuse and exploratory rows never enter a statistic. A frame without tier / request / role
+  makes every gate not evaluable. Fewer than 3 rows (configurations for energy, cells otherwise) is not evaluable, which is not met.
+  `lockbox6_score_meta.json` marks a score made with `--allow-code-change`: every flag is then printed `[EXPLORATORY]`.
 - **NaN.** A NaN (or a missing column) in ape, covered or half_width_rel fails that gate for that group, with a reason; it never passes.
 - **Static-MAC share.** The 99 % criterion uses the op graph's flops column; flops = 2 x MACs, so the share is the static-MAC share.
 - **Follow-up.** `mission-predict` applies `tiers.quote_context` and `tiers.quote_tiers` (`cli.py`, `lockbox5.py`); printing the full tier per quote stays a follow-up.
