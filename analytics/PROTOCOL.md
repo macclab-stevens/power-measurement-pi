@@ -305,3 +305,37 @@ under-voltage bits were current in any cell (all non-zero words are the 0x50000 
       run id. The parquets stay in `derived/mode_a_r7/`.
     - `lm_model.json` stores the fitted coefficients of the picked variant. `lm.load_r7_lm` builds the model from them and
       refuses when a refit from `lm_table.csv` differs.
+- **2026-12-05, R7 final form (Phase 7; plan `docs/superpowers/plans/2026-12-04-r7-phase7.md`, pre-registered at
+  `2852555457d39d77853e3e071fb1389ca639de7b`; frozen at tag `r7-frozen`, the LLM part at tag `r7-llm-frozen`)**. This entry completes the R7 draft.
+  It is committed with the frozen predictions. All Phase 7 holdout cells (lockbox 6, mission 3 including the M3A radio block, the
+  LLM holdout and the generate missions G1-G3) were measured BEFORE this commit, with their data sealed (see Sealed measurement).
+  The quotes and the frozen fit hold for this Pi 5 unit.
+  - **Margin.** M = 25 % (the default; Ruling 58). Gates: calibrated worst energy error ≤ M/2; blind-supported worst ≤ M;
+    mission band coverage ≥ 80 % with median half-width ≤ M/3; peak-envelope coverage ≥ 90 %; at least 3 rows per gate,
+    else not evaluable; not evaluable counts as not met.
+  - **Training set.** The R7 table plus lockbox 5 (spent at R6, scored once); swap and idle models also on mission 2.
+    Table `reports/r7/frozen/mode_a_configs_r7f.csv` sha256 `10cac8236a286d6ae405bfc1e7dced459c215bddb247d6aec0da25874b792919`, 159 configurations, 41 base models.
+    Only post-fix data (v3 onward) trains the models, by the user's decision: v1, v2 and lockbox 1 are excluded and their files
+    are kept.
+  - **Quote model.** The R7 bundle refitted once at the freeze with GRIDS_R7: AUTO_R6 for energy and latency, M4Physics
+    for the calibrated tier's power. `mission-predict` keeps the R6 bundle by default; `--bundle r7` selects R7.
+  - **Decisions from the ingest exits** (`reports/r7/exit_checks.csv` sha256 `a7598a089cf2098aa2ef0b6d82d69c53e8d5c18fe36b4fc1f2cf2ff197614648`): int8 refused (P3-a not met); ViT families
+    capped at wide (P3-b not met); blind LLM exploratory (P4-a not met, P4-b met); calibrated LLM enabled (P4-c met); fp16 refused; peripheral units not reproducible:
+    none. The int8 flow is PyTorch eager torch.ao with the qnnpack backend (confirmed by the user).
+  - **Consequences.** int8 rows (blind and calibrated, lockbox 6 included) are scored for refusal correctness and are exploratory; ViT rows (vit, swin, maxvit) are capped at wide and exploratory, so BATTERY_READY_VIT is not evaluable (counts as not met); blind LLM rows are exploratory, so BATTERY_READY_LLM is not evaluable (counts as not met); P5-a applies per peripheral unit: a mission-3 row with a camera or radio phase is gated only if every peripheral unit it uses is reproducible, otherwise it is quoted with the widened band and flag and is exploratory; fp16 stays refused because no Phase 3 criterion exists for it (Ruling 34).
+  - **Tiers.** refuse → ViT cap → calibrated → blind-supported (family, novelty, MACs range, ≥ 99 % of fp32 op-graph flops
+    in trained op classes) → wide. Wide quotes carry a band of at least ±M and are never gated. LLMs: blind quotes stay
+    refused (Ruling 33); no LLM blind candidate exists (P4-a / P4-b), so blind LLM rows are exploratory.
+  - **Holdouts.** Lockbox 6 (20 configurations × 2, unseen families alexnet, vgg, inception), mission 3 (M3A camera +
+    radio, M3B > 30 min, M3C; 3 repeats), LLM holdout (danube3-500m, llama-160m, qwen3-0.6b, gemma-3-1b; 12
+    configurations × 2) and generate missions G1–G3. Changes before the freeze: none.
+  - **Sealed measurement (Ruling 82, the user's decision).** The Phase 7 holdouts were measured before the freeze, not after
+    it; this replaces freeze-before-measure for this round only. Sealing procedure: the data stays on the EliteBook in runs/p7;
+    nothing is packaged, copied, derived, QC'd or aligned by the controller or any agent until both tags exist; the controller
+    reads only orchestrator pass/fail/stage lines, as needed to re-run failures; a sha256 manifest of runs/p7 is taken before
+    unsealing, `240e9540f0f5173d6f7bc600d77621c43b40d224f5372acee3a7e1ab6e283224`, and recorded in the freeze commit message and in PROTOCOL.md; any choice change after cells started
+    requires a ruling made without reading cell data.
+  - **Timing day (Ruling 91).** P7-2 (timing on a different day from every Monsoon holdout session), per holdout: timing day 2026-12-04T21:37:24-05:00 to 2026-12-04T23:59:07-05:00; lockbox6: nominal (timing ended 2026-12-04T22:17:41-05:00, Monsoon cells 2026-12-05T02:02:09-05:00 to 2026-12-05T02:39:07-05:00; a different calendar day, but under 24 h before the Monsoon session); mission3: nominal (timing ended 2026-12-04T22:20:42-05:00, Monsoon cells 2026-12-05T02:39:07-05:00 to 2026-12-05T04:54:56-05:00; a different calendar day, but under 24 h before the Monsoon session); lmhold: nominal (timing ended 2026-12-04T23:59:07-05:00, Monsoon cells 2026-12-05T04:54:56-05:00 to 2026-12-05T07:02:21-05:00; a different calendar day, but under 24 h before the Monsoon session); lmgen: nominal (timing ended 2026-12-04T23:59:07-05:00, Monsoon cells 2026-12-05T07:02:21-05:00 to 2026-12-05T07:24:54-05:00; a different calendar day, but under 24 h before the Monsoon session). The timing day moved from Dec 6 to Dec 4 (Ruling 81). The cross-day reproducibility sets (d1 2026-12-02, d2 2026-12-04) still measure the day-to-day latency spread that feeds the calibrated band. Consequence: the calibrated-tier results for lockbox6, mission3, lmhold, lmgen use timing that is not fully separated from the Monsoon session, so they are optimistic relative to the pre-registered design and are flagged as such.
+  - **Scoring.** Once per holdout, by `lockbox6.py score` and `lmhold.py score`; the split flags BATTERY_READY_CALIBRATED,
+    _CORE, _VIT, _LLM by `cli.py battery-ready --round r7`, as the plan's P7-6 defines them. Spent holdouts stay
+    exploratory.

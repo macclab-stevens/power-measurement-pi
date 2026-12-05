@@ -1,0 +1,41 @@
+id,request,expected,frozen_tier,match
+L03,spec,"BS (blind-supported, else wide)",blind-supported,True
+L08,spec,refuse,refuse,True
+L11,spec,wide,wide,True
+L16,spec,wide (capped),wide,True
+L20,spec,refuse,refuse,True
+L01,spec,"BS (blind-supported, else wide)",blind-supported,True
+L06,spec,"BS (blind-supported, else wide)",blind-supported,True
+L10,spec,refuse,refuse,True
+L13,spec,wide,wide,True
+L15,spec,wide (capped),wide,True
+L18,spec,wide (capped),wide,True
+L02,spec,"BS (blind-supported, else wide)",blind-supported,True
+L04,spec,"BS (blind-supported, else wide)",blind-supported,True
+L05,spec,"BS (blind-supported, else wide)",blind-supported,True
+L07,spec,refuse,refuse,True
+L09,spec,wide,wide,True
+L12,spec,refuse,refuse,True
+L14,spec,refuse,refuse,True
+L17,spec,wide (capped),wide,True
+L19,spec,refuse,refuse,True
+L03,timed,calibrated,calibrated,True
+L08,timed,refuse,refuse,True
+L11,timed,calibrated,calibrated,True
+L16,timed,wide (capped),wide,True
+L20,timed,refuse,refuse,True
+L01,timed,calibrated,calibrated,True
+L06,timed,calibrated,calibrated,True
+L10,timed,refuse,refuse,True
+L13,timed,calibrated,calibrated,True
+L15,timed,wide (capped),wide,True
+L18,timed,wide (capped),wide,True
+L02,timed,calibrated,calibrated,True
+L04,timed,calibrated,calibrated,True
+L05,timed,calibrated,calibrated,True
+L07,timed,refuse,refuse,True
+L09,timed,calibrated,calibrated,True
+L12,timed,refuse,refuse,True
+L14,timed,refuse,refuse,True
+L17,timed,wide (capped),wide,True
+L19,timed,refuse,refuse,True

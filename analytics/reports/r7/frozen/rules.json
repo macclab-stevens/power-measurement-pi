@@ -1,0 +1,37 @@
+{
+  "capped_families": [
+    "vit",
+    "swin",
+    "maxvit"
+  ],
+  "fp16_enabled": false,
+  "int8_enabled": false,
+  "llm_blind_candidate": false,
+  "llm_calibrated_enabled": true,
+  "margin": 0.25,
+  "peripheral_reproducible": {
+    "camera|15|||1500": true,
+    "camera|15|||2400": true,
+    "camera|30|||1500": true,
+    "camera|30|||2400": true,
+    "camera|5|||1500": true,
+    "camera|5|||2400": true,
+    "radio||idle|0|2400": true,
+    "radio||tx|1|2400": true,
+    "radio||tx|20|2400": true,
+    "radio||tx|5|2400": true
+  },
+  "schema": "r7-p7-rules-1",
+  "statuses": {
+    "P3-a": "not met",
+    "P3-b": "not met",
+    "P4-a": "not met",
+    "P4-b": "met",
+    "P4-c": "met",
+    "P5-a": "met"
+  },
+  "train_precisions": [
+    "fp32"
+  ],
+  "vit_supported": false
+}
