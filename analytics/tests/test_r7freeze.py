@@ -575,8 +575,11 @@ MAN = {"date": "2026-12-05", "prereg_commit": "2852555457d39d77853e3e071fb1389ca
        "timing_day": {"start": "2026-12-04T21:37", "end": "2026-12-05T03:10"},
        "cross_day": {"d1": "2026-12-02", "d2": "2026-12-04"},
        "p7_2": [{"holdout": "lockbox6", "timing_end": "2026-12-04T23:50", "monsoon_start": "2026-12-05T01:05", "monsoon_end": "2026-12-05T20:00"},
-                {"holdout": "lmhold", "timing_end": "2026-12-05T03:10", "monsoon_start": "2026-12-05T21:00", "monsoon_end": "2026-12-06T06:00"}]}
-GOOD_P72 = [{"holdout": "lockbox6", "timing_end": "2026-12-04T10:00", "monsoon_start": "2026-12-06T09:00", "monsoon_end": "2026-12-06T20:00"}]
+                {"holdout": "lmhold", "timing_end": "2026-12-05T03:10", "monsoon_start": "2026-12-05T21:00", "monsoon_end": "2026-12-06T06:00"},
+                {"holdout": "mission3", "timing_end": "2026-12-04T23:50", "monsoon_start": "2026-12-05T01:05", "monsoon_end": "2026-12-05T20:00"},
+                {"holdout": "lmgen", "timing_end": "2026-12-05T03:10", "monsoon_start": "2026-12-05T21:00", "monsoon_end": "2026-12-06T06:00"}]}
+GOOD_P72 = [{"holdout": h, "timing_end": "2026-12-04T10:00", "monsoon_start": "2026-12-06T09:00", "monsoon_end": "2026-12-06T20:00"}
+            for h in ("lockbox6", "mission3", "lmhold", "lmgen")]
 NOT_MET = {c: "not met" for c in ("P3_a", "P3_b", "P4_a", "P4_b", "P4_c")}
 
 
@@ -683,6 +686,21 @@ def test_p7_2_classifier():
     assert f("2026-12-04T10:00", "2026-12-04T08:00", "2026-12-04T20:00") == "not met"
 
 
+def test_p7_2_after_session_start_and_tz_guard():
+    f = r7freeze.p7_2_status
+    assert f("2026-12-07T10:00", "2026-12-05T01:00", "2026-12-05T20:00") == "not met"      # timing ended after the session
+    assert f("2026-12-04T10:00", "2026-12-05T01:00", "2026-12-05T20:00") == "nominal"      # 15 h before
+    assert f("2026-12-04T10:00+00:00", "2026-12-06T01:00+00:00", "2026-12-06T20:00+00:00") == "met"
+    with pytest.raises(ValueError):
+        f("2026-12-04T10:00", "2026-12-06T01:00+00:00", "2026-12-06T20:00+00:00")
+
+
+def test_amendment_requires_every_holdout_and_states_the_day_move():
+    assert "The timing day moved from Dec 6 to Dec 4 (Ruling 81)" in flat(amend())
+    with pytest.raises(ValueError, match="lmgen"):
+        amend(p7_2=[r for r in MAN["p7_2"] if r["holdout"] != "lmgen"])
+
+
 def test_amendment_rejects_bad_inputs():
     with pytest.raises(ValueError):
         amend(table_sha="")
@@ -701,4 +719,5 @@ def test_docs_battery_ready_r7_section():
               "requires a ruling made without reading cell data", "recorded in the freeze commit message and in PROTOCOL.md",
               "measured before the freeze", "not evaluable"):
         assert s in sec, s
-    assert "tier_of` is not wired into `mission-predict` yet" not in t
+    assert "tier_of` is not wired into `mission-predict` yet" not in t and "In the R6 default" not in t
+    assert "the R7 quote path added by Task 8b" in sec

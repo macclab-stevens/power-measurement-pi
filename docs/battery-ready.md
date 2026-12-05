@@ -130,7 +130,7 @@ Language models (Pi-only timing smoke runs, no energy yet): smollm2-135m decode 
   G-band and G-peak use calibrated rows only; without it they pool all rows and the output says "pooled across tiers".
 - **NaN.** A NaN (or a missing column) in ape, covered or half_width_rel fails that gate for that group, with a reason; it never passes.
 - **Static-MAC share.** The 99 % criterion uses the op graph's flops column; flops = 2 x MACs, so the share is the static-MAC share.
-- **Follow-up.** In the R6 default, `mission-predict` does not apply `tier_of`; the R7 quote path (`--bundle r7`) applies the tiers.
+- **Follow-up.** `mission-predict` applies `tiers.quote_context` and `tiers.quote_tiers` (`cli.py`, `lockbox5.py`); printing the full tier per quote stays a follow-up.
 
 ## R7 final form (Phase 7; `docs/superpowers/plans/2026-12-04-r7-phase7.md`)
 
@@ -140,7 +140,7 @@ The R7 quote is finished by the Phase 7 freeze. Its rules are fixed in the plan'
 - **What the quote does (P7-5).** The tier order is refuse, ViT cap, calibrated, blind-supported, wide. Wide quotes carry a band of at
   least +-M and never enter a gate. int8 is quoted only when exit P3-a is met; ViT families are capped at wide unless P3-b is met;
   blind LLM quotes stay refused (Ruling 33) whatever P4-a / P4-b say; a timed LLM needs P4-c; fp16 stays refused. The R7 bundle is
-  selected with `mission-predict --bundle r7`; the default stays R6, so the R6 quote and `battery-ready --round r6` are unchanged.
+  selected with `mission-predict --bundle r7`, the R7 quote path added by Task 8b; the default stays R6, so the R6 quote and `battery-ready --round r6` are unchanged.
 - **Flags (P7-6).** `BATTERY_READY_CALIBRATED`, `_CORE`, `_VIT` and `_LLM` come from `cli.py battery-ready --round r7`, in the margin
   M = 25 % unless the freeze recorded another value: calibrated worst energy error <= M/2, blind-supported worst <= M, mission
   band coverage >= 80 % with median half-width <= M/3, peak-envelope coverage >= 90 %, at least 3 rows per gate (fewer: not

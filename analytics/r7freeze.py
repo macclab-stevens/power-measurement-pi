@@ -541,15 +541,18 @@ def predict_per_image(ctx: R7Ctx, keys, cpu_mhz, rules: dict, timings: dict | No
 # ------------------------------------------------------------------ the PROTOCOL final amendment (Task 9)
 
 SEALED_PLACEHOLDER = "<sealed-data manifest sha256: the freeze fills this field>"
+P7_HOLDOUTS = ("lockbox6", "mission3", "lmhold", "lmgen")      # the sets P7-2 is stated for
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 
 
 def p7_2_status(timing_end: str, monsoon_start: str, monsoon_end: str) -> str:
-    """P7-2 'timing on a different day from every Monsoon holdout session' for one holdout, from ISO timestamps:
-    `not met` when the timing ended on a calendar day the Monsoon session covers, `nominal` when it ended on an earlier day but less
+    """P7-2 'timing on a different day from every Monsoon holdout session' for one holdout, from ISO timestamps (all naive or all
+    timezone-aware, else ValueError): `not met` when the timing ended after the Monsoon session began or on a calendar day it covers, `nominal` when it ended on an earlier day but less
     than 24 h before the session began, else `met`."""
     t, a, b = (datetime.fromisoformat(x) for x in (timing_end, monsoon_start, monsoon_end))
-    if a.date() <= t.date() <= b.date():
+    if len({x.tzinfo is None for x in (t, a, b)}) != 1:
+        raise ValueError("p7_2_status: naive and timezone-aware timestamps are mixed")
+    if t >= a or a.date() <= t.date() <= b.date():          # ended after the session began, or on a day it covers
         return "not met"
     return "nominal" if a - t < timedelta(hours=24) else "met"
 
@@ -567,6 +570,9 @@ def _sha(man: dict, key: str, required: bool = True) -> str:
 
 def _p7_2_text(man: dict) -> str:
     td, cd = man["timing_day"], man["cross_day"]
+    missing = [h for h in P7_HOLDOUTS if h not in {r["holdout"] for r in man["p7_2"]}]
+    if missing:
+        raise ValueError(f"protocol_amendment: man['p7_2'] has no row for {', '.join(missing)}")
     rows, bad = [], []
     for r in man["p7_2"]:
         st = p7_2_status(r["timing_end"], r["monsoon_start"], r["monsoon_end"])
@@ -577,7 +583,7 @@ def _p7_2_text(man: dict) -> str:
         if st != "met":
             bad.append(r["holdout"])
     out = (f"P7-2 (timing on a different day from every Monsoon holdout session), per holdout: timing day {td['start']} to {td['end']}; "
-           + "; ".join(rows) + f". The cross-day reproducibility sets (d1 {cd['d1']}, d2 {cd['d2']}) still measure the day-to-day latency spread "
+           + "; ".join(rows) + f". The timing day moved from Dec 6 to Dec 4 (Ruling 81). The cross-day reproducibility sets (d1 {cd['d1']}, d2 {cd['d2']}) still measure the day-to-day latency spread "
            "that feeds the calibrated band.")
     if bad:
         out += (f" Consequence: the calibrated-tier results for {', '.join(bad)} use timing that is not fully separated from the Monsoon "
@@ -599,11 +605,11 @@ def protocol_amendment(rules: dict, man: dict) -> str:
     changes = man.get("changes") or "none"
     if not isinstance(changes, str):
         changes = "; ".join(str(c) for c in changes) or "none"
-    int8 = f"enabled (P3-a met)" if rules["int8_enabled"] else f"refused (P3-a {st['P3-a']})"
+    int8 = "enabled (P3-a met)" if rules["int8_enabled"] else f"refused (P3-a {st['P3-a']})"
     vit = "follow the general rules (P3-b met)" if rules["vit_supported"] else f"capped at wide (P3-b {st['P3-b']})"
     llm_blind = ("gated candidates, quote path still refuses (Ruling 33)" if rules["llm_blind_candidate"]
                  else f"exploratory (P4-a {st['P4-a']}, P4-b {st['P4-b']})")
-    llm_cal = f"enabled (P4-c met)" if rules["llm_calibrated_enabled"] else f"refused (P4-c {st['P4-c']})"
+    llm_cal = "enabled (P4-c met)" if rules["llm_calibrated_enabled"] else f"refused (P4-c {st['P4-c']})"
     blind_tier = ("the LLM holdout scores blind candidates under the LLM support rule" if rules["llm_blind_candidate"]
                   else "no LLM blind candidate exists (P4-a / P4-b), so blind LLM rows are exploratory")
     cons = []
