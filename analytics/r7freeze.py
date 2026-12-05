@@ -616,16 +616,16 @@ PRIMARY = lockbox5.PRIMARY                                                # AUTO
 NO_BUNDLE = "R7 bundle not frozen: run lockbox6.py freeze"
 
 
-def _pickle(obj, name: str) -> dict:
-    """{"path", "sha256"} of `obj` pickled under `settings.derived_dir() / "models" / "lockbox6_r7"` (as `lockbox5._pickle`)."""
-    d = settings.derived_dir() / "models" / BUNDLE_DIR
+def _pickle(obj, name: str, models_dir=None) -> dict:
+    """{"path", "sha256"} of `obj` pickled under `models_dir`, default `settings.derived_dir() / "models" / "lockbox6_r7"` (as `lockbox5._pickle`)."""
+    d = Path(models_dir) if models_dir is not None else settings.derived_dir() / "models" / BUNDLE_DIR
     d.mkdir(parents=True, exist_ok=True)
     p = d / f"{name}.pkl"
     p.write_bytes(pickle.dumps(obj))
     return {"path": str(p), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
 
 
-def save_bundle(bundle: dict) -> dict:
+def save_bundle(bundle: dict, models_dir=None) -> dict:
     """Pickle every part of a fitted R7 bundle and return the manifest records the freeze writes into `lockbox6_frozen.json`.
     `bundle`: ctx (R7Ctx), load_model, swap_model, idle_model, idle, offsets, share, rules and, optional, r6_idle (the R6 frozen idle table the
     Wi-Fi association delta is defined against), calibration {"image": the timing calibration of the ctx, "lm": {path, sha256} of the LM
@@ -636,17 +636,17 @@ def save_bundle(bundle: dict) -> dict:
     ctx = bundle["ctx"]
     out: dict = {"threshold": float(ctx.threshold), "macs_range": [float(x) for x in ctx.macs_range], "rig": ctx.rig, "rules": bundle["rules"]}
     for grp, sel in (("seen_model", ctx.seen), ("mode_a", ctx.new)):
-        out[grp] = {f"{t}/{PRIMARY}": {**_pickle(v["model"], f"{grp}_{t}"), "qcf": float(v["qcf"]),
+        out[grp] = {f"{t}/{PRIMARY}": {**_pickle(v["model"], f"{grp}_{t}", models_dir), "qcf": float(v["qcf"]),
                                        "qcf_physics": float(v.get("qcf_physics", v["qcf"])), "macs_range": out["macs_range"]}
                     for t, v in sel.items()}
     pmodel, qp = ctx.power
-    out["power"] = {**_pickle(pmodel, "power_mean_P_W"), "qcf": float(qp)}
+    out["power"] = {**_pickle(pmodel, "power_mean_P_W", models_dir), "qcf": float(qp)}
     for k in ("load_model", "swap_model", "idle_model"):
-        out[k] = _pickle(bundle[k], k)
+        out[k] = _pickle(bundle[k], k, models_dir)
     parts = {"train_models": list(ctx.train_models), "desc_train": ctx.desc_train, "static_table": ctx.static_table,
              "trained_classes": frozenset(ctx.trained_classes), "op_graph_dirs": [str(d) for d in ctx.op_graph_dirs],
              "idle": bundle["idle"], "offsets": bundle["offsets"], "harness_share": bundle["share"], "r6_idle": bundle.get("r6_idle")}
-    out["bundle"] = _pickle(parts, "bundle")
+    out["bundle"] = _pickle(parts, "bundle", models_dir)
     cal = bundle.get("calibration") or {}
     out["calibration"] = {"image": dict(ctx.calibration), "image_file": cal.get("image_file"), "lm": cal.get("lm")}
     for k, src in (("peak_model", "peak_model_file"), ("peripheral", "peripheral_file"), ("inputs", "inputs")):
@@ -665,6 +665,9 @@ def _bundle_records(man: dict) -> list:
     return recs
 
 
+INPUT_KEYS = ("lm_model", "lm_table", "static_flops_l6", "static_params_l6")      # fixed `inputs` records of a freeze (plus hf_config/<stem> ...)
+
+
 def _require_records(man: dict, mp) -> None:
     """LockboxError when a manifest lacks a record the quote path reads (Ruling 96): the peripheral table, the peak model, the image
     timing calibration file and the LM timing calibration, or the `inputs` records (LM model files, HF configs, static and op-graph
@@ -674,9 +677,13 @@ def _require_records(man: dict, mp) -> None:
             "calibration.image_file": cal.get("image_file"), "calibration.lm": cal.get("lm"),
             "inputs": man.get("inputs") if isinstance(man.get("inputs"), dict) else None}
     miss = [k for k, v in need.items() if not v]
+    inp = man.get("inputs") or {}
+    miss += [f"inputs.{k}" for k in INPUT_KEYS if k not in inp]
+    if inp and not any(k.startswith("hf_config/") for k in inp):
+        miss.append("inputs.hf_config/*")
     if miss:
         raise lb.LockboxError(f"{mp} lacks the record(s) {', '.join(miss)}: not a complete R7 freeze (the quote path would read live files)")
-    if cal["image"].get("sha256") != cal["image_file"].get("sha256"):
+    if not cal["image"].get("sha256") or cal["image"].get("sha256") != cal["image_file"].get("sha256"):
         raise lb.LockboxError(f"{mp}: the image calibration's sha256 differs from its recorded file")
 
 

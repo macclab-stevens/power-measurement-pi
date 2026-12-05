@@ -41,6 +41,7 @@ import argparse
 import json
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -94,7 +95,8 @@ MISSION_PRED_COLS = [*lockbox4.MISSION_COLS, "request", "tier", "quote_tier", "g
 PEAK_COLS = ["holdout", "id", "model", "request", "tier", "role", "mean_W", "r_max_1ms", "r_p99_10ms", "family", "pred_peak_W", "p99_W",
              "peak_A_5V1", "peak_phase", "note"]
 EXPECTED_COLS = ["id", "request", "expected", "frozen_tier", "match"]
-CHANGE = re.compile(r"^\W*(substitute|drop|no timing(?: file)?(?: for)?)\s+(L\d\d)\b", re.I | re.M)
+ID_MENTION = re.compile(r"\bL(?:0[1-9]|1\d|20)\b", re.I)                  # a lockbox-6 id L01 .. L20 anywhere in a line
+CHANGE_FORMS = re.compile(r"^(?:(substitute)\s+(L\d\d)\s+by\s+\S|(drop)\s+(L\d\d)\b|(no\s+timing)\s+file\s+for\s+(L\d\d)\b)", re.I)
 
 
 # ------------------------------------------------------------------ small helpers
@@ -124,11 +126,8 @@ def _host():
 
 
 def mission_clocks() -> dict:
-    """{profile: MHz}: host/matrix_v8.py MISSION3 when it imports, else MISSION_MHZ."""
-    try:
-        return {n: int(m) for n, m, _ in _host().MISSION3}
-    except Exception:           # noqa: BLE001 - the constant is the pre-registration
-        return dict(MISSION_MHZ)
+    """{profile: MHz} of host/matrix_v8.py MISSION3. An import error is raised, not hidden (`MISSION_MHZ` is only the test pin of the same values)."""
+    return {n: int(m) for n, m, _ in _host().MISSION3}
 
 
 def load_profile_file(name: str, clock: int) -> tuple:
@@ -139,19 +138,43 @@ def load_profile_file(name: str, clock: int) -> tuple:
     return mission.expand_profile(json.loads(p.read_text()), clock, MISSION_FIXED["fan_mode"], MISSION_FIXED["rig"], "swap"), _sha(p)
 
 
+def _clean_change_line(line: str) -> str:
+    """One markdown line without its decoration: bold and code marks removed, leading `|`, `-`, `*`, `+`, `>` and blanks stripped, a trailing `|`
+    (table row) stripped. Inner text, the reason included, is kept."""
+    s = line.replace("**", "").replace("__", "").replace("`", "")
+    return re.sub(r"^[\s|>*+\-]+", "", s).strip().rstrip("|").strip()
+
+
 def parse_changes(path) -> dict:
-    """{"lines": [text], "listed": {id}, "substitute": {id}, "drop": {id}} of holdout_changes.md (absent file: nothing). A change is a line that
-    starts (after bullet marks) with `substitute L07`, `drop L12` or `no timing [file] [for] L07`."""
+    """{"lines": [text], "substitute": {id}, "drop": {id}, "no_timing": {id}} of holdout_changes.md (absent file: nothing), parsed per line.
+    The controller (Task 15) writes one change per line, as a plain line, a markdown bullet (`-`, `*`), with bold, or as a table row (a
+    leading `|` is stripped), case-insensitive, the reason after the id free text:
+
+        substitute L07 by <model> \u2014 <reason>
+        drop L13 \u2014 <reason>
+        no timing file for L11 \u2014 <reason>
+
+    `lines` keeps each such line whole (reason included, decoration removed). A line that mentions an id L01 .. L20 and matches none of the
+    forms (or names an id outside L01 .. L20 in a form) raises LockboxError, so nothing is silently ignored; a line with no id is prose. A
+    substitution does not excuse a missing timing file: only `no timing file for <id>` does (`usable_timings`)."""
     p = Path(path)
-    out = {"lines": [], "listed": set(), "substitute": set(), "drop": set()}
+    out = {"lines": [], "substitute": set(), "drop": set(), "no_timing": set()}
     if not p.is_file():
         return out
-    for m in CHANGE.finditer(p.read_text()):
-        kind = m.group(1).lower().split()[0]
-        out["lines"].append(m.group(0).strip(" -*"))
-        out["listed"].add(m.group(2).upper())
-        if kind in ("substitute", "drop"):
-            out[kind].add(m.group(2).upper())
+    valid = {c[0] for c in r7freeze.LOCKBOX6}
+    for raw in p.read_text().splitlines():
+        line = _clean_change_line(raw)
+        m = CHANGE_FORMS.match(line)
+        if not m:
+            if ID_MENTION.search(line):
+                raise lb.LockboxError(f"holdout_changes.md line {raw.strip()!r} mentions a lockbox-6 id but is none of the forms "
+                                      "`substitute Lnn by <model> - <reason>`, `drop Lnn - <reason>`, `no timing file for Lnn - <reason>`")
+            continue
+        kind, uid = next((g, m.group(i + 2).upper()) for i, g in enumerate(m.groups()) if i % 2 == 0 and g)
+        if uid not in valid:
+            raise lb.LockboxError(f"holdout_changes.md line {raw.strip()!r}: {uid} is not a lockbox-6 id")
+        out["no_timing" if kind.lower() == "no timing" else kind.lower()].add(uid)
+        out["lines"].append(line)
     return out
 
 
@@ -178,7 +201,7 @@ def lockbox_configs(changes: dict) -> list:
 
 def all_candidate_configs() -> list:
     """Every lockbox-6 configuration and every pre-registered substitute (leak, family and op-graph checks cover all of them)."""
-    out = lockbox_configs({"substitute": set(), "drop": set()})
+    out = lockbox_configs({"substitute": set(), "drop": set(), "no_timing": set()})
     for uid, (_run, short, imgsz, mhz, variant) in sorted(_host().SUBSTITUTES.items()):
         quant = r7freeze.QUANT_OF_VARIANT[variant]
         out.append({"id": uid, "model": short, "imgsz": int(imgsz), "mhz": int(mhz), "quant": quant, "group": "", "change": f"substitute {uid}",
@@ -198,8 +221,13 @@ def check_leaks_and_families(t: pd.DataFrame, configs=None) -> dict:
     if leaked:
         raise lb.LockboxError(f"lockbox-6 configurations in the frozen training table: {leaked}")
     fams = {mm.family_of(m) for m in set(t["base_model"])}
-    seen = {c["id"]: mm.family_of(c["model"]) in fams for c in configs}
-    bad = {i: v for i, v in seen.items() if r7freeze.SEEN_FAMILY_PREREG.get(i) != v}
+    seen, bad = {}, {}
+    for c in configs:                       # per configuration: a substitute (same id) never masks its primary
+        v = mm.family_of(c["model"]) in fams
+        if r7freeze.SEEN_FAMILY_PREREG.get(c["id"]) != v:
+            bad[f"{c['id']} {c['model']}"] = v
+        if not c["change"]:
+            seen[c["id"]] = v
     if bad:
         raise lb.LockboxError(f"family labels differ from the pre-registration (P7-1 SEEN_FAMILY_PREREG): {bad}; the training table holds "
                               f"families {sorted(fams)}")
@@ -244,6 +272,12 @@ def amendment_input(path=None, sealed_sha: str | None = None) -> dict:
         d = json.loads(p.read_text())
     if sealed_sha:
         d["sealed_sha"] = sealed_sha
+    return validate_amendment(d)
+
+
+def validate_amendment(d: dict) -> dict:
+    """The checks of `amendment_input` on a dict (`freeze(amendment=...)` runs them too): a 64-hex lowercase sealed sha that is not the
+    placeholder, and the keys date, timing_day, cross_day, p7_2."""
     s = d.get("sealed_sha")
     if not s or s == r7freeze.SEALED_PLACEHOLDER or not re.fullmatch(r"[0-9a-f]{64}", str(s)):
         raise lb.LockboxError("the sealed-data manifest sha256 is missing, a placeholder or not a sha256 hex digest (M6): pass --sealed-sha or "
@@ -302,16 +336,16 @@ def expected_vs_frozen(pred: pd.DataFrame, rules: dict) -> pd.DataFrame:
 
 def usable_timings(configs: list, timings: dict, changes: dict) -> dict:
     """{key: TimingRecord} of the configurations whose timing record exists at the configuration's clock. LockboxError for a configuration
-    without one that holdout_changes.md does not list (P7-2)."""
+    without one that holdout_changes.md does not list as `no timing file for <id>` (P7-2; a substitution alone does not excuse it)."""
     ok, missing = {}, []
     for c in configs:
         r = timings.get(c["key"])
         if r is not None and r.clock_mhz == c["mhz"]:
             ok[c["key"]] = r
-        elif c["id"] not in changes["listed"]:
+        elif c["id"] not in changes["no_timing"]:
             missing.append(f"{c['id']} {c['model']}@{c['imgsz']} {c['quant']} {c['mhz']} MHz")
     if missing:
-        raise lb.LockboxError(f"no valid timing file for {missing} and holdout_changes.md does not list them")
+        raise lb.LockboxError(f"no valid timing file for {missing} and holdout_changes.md does not list them as `no timing file for <id>`")
     return ok
 
 
@@ -509,9 +543,19 @@ def input_records(op_graphs: dict, configs: list) -> dict:
 # ------------------------------------------------------------------ freeze
 
 def freeze(seed: int, margin: float = 0.25, n_jobs: int = 4, timing_images=None, timing_missions=None, calibration=None, lm_calibration=None,
-           amendment: dict | None = None, out=None, r6_manifest=None) -> dict:
-    """Freeze lockbox 6 and mission 3 (see the module docstring). `amendment` is `amendment_input(...)`. Returns the frames, the results and the
-    manifest. Every refusal comes before any file is written; PROTOCOL.md is appended last."""
+           amendment: dict | None = None, out=None, r6_manifest=None, out_root=None) -> dict:
+    """Freeze lockbox 6 and mission 3 (see the module docstring): `prepare_freeze` (everything in memory, every refusal) then `write_freeze`.
+    `out_root` makes a dry run: the same code path, every output (pickles included) under `out_root`, no PROTOCOL.md append, no runlog line."""
+    dry = out_root is not None
+    prep = prepare_freeze(seed, margin, n_jobs, timing_images, timing_missions, calibration, lm_calibration, amendment,
+                          out_root if dry else out, r6_manifest, dry_run=dry)
+    return write_freeze(prep)
+
+
+def prepare_freeze(seed: int, margin: float = 0.25, n_jobs: int = 4, timing_images=None, timing_missions=None, calibration=None,
+                   lm_calibration=None, amendment: dict | None = None, out=None, r6_manifest=None, dry_run: bool = False) -> dict:
+    """Every check, fit and prediction of the freeze, in memory: nothing is written under `out`, the derived dir or PROTOCOL.md (a temporary
+    folder holds the table CSV the peak model reads). Returns what `write_freeze` writes. `amendment` is `amendment_input(...)`'s dict."""
     out = Path(out or OUT)
     timing_images = Path(timing_images or TIMING_IMAGES())
     timing_missions = Path(timing_missions or TIMING_MISSIONS())
@@ -527,7 +571,7 @@ def freeze(seed: int, margin: float = 0.25, n_jobs: int = 4, timing_images=None,
                     ("LM timing calibration", lm_calibration), ("PROTOCOL.md", PROTOCOL_MD), ("lm_model.json", lm.R7_LM_JSON)):
         if not Path(p).is_file():
             raise lb.LockboxError(f"{what} {p} is missing")
-    inp = amendment if amendment is not None else amendment_input()
+    inp = validate_amendment(dict(amendment)) if amendment is not None else amendment_input()
     p7 = p7_2_statuses(inp)
     check_lm_stems()
     exits, peri = r7freeze.load_exit_checks(r7freeze.EXIT_CHECKS), pd.read_csv(PERIPHERAL_CSV)
@@ -548,7 +592,7 @@ def freeze(seed: int, margin: float = 0.25, n_jobs: int = 4, timing_images=None,
         profiles[n], pshas[n] = load_profile_file(n, clocks[n])
     r7freeze.protocol_amendment(rules, _amend_man(inp, rules, {"table_file": "x", "table_sha": "0" * 64, "n_configs": 0, "n_models": 0,
                                                               "exit_sha": "0" * 64}, changes))          # every amendment input is valid before anything is written
-    if "R7 final form (Phase 7" in PROTOCOL_MD.read_text():
+    if not dry_run and "R7 final form (Phase 7" in PROTOCOL_MD.read_text():
         raise lb.LockboxError(f"{PROTOCOL_MD} already holds the R7 final form amendment")
 
     cat, der, t, desc_train, st = _load_world()
@@ -566,60 +610,78 @@ def freeze(seed: int, margin: float = 0.25, n_jobs: int = 4, timing_images=None,
     graphs = check_op_graphs(ctx, {(c["model"], c["imgsz"]) for c in all_candidate_configs()} | mission_models)
     comp = _composers(cat, der, t, ok)
     r6idle = _r6_idle(r6_manifest)
-    out.mkdir(parents=True, exist_ok=True)
-    t.to_csv(P["table"], index=False)
-    pm = _peak_model(cat, P["table"])
-    pm.to_csv(P["peak_model"], index=False)
+    with tempfile.TemporaryDirectory() as td:        # the peak model reads the table CSV; its sha is the one the written file will have
+        tcsv = Path(td) / FILES["table"]
+        t.to_csv(tcsv, index=False)
+        table_sha, pm = _sha(tcsv), _peak_model(cat, tcsv)
     inputs = input_records(graphs, all_candidate_configs())
     bundle = {"ctx": ctx, "load_model": comp["load_model"], "swap_model": comp["swap_model"], "idle_model": comp["idle_model"], "idle": comp["idle"],
               "offsets": comp["offsets"], "share": comp["share"], "rules": rules, "r6_idle": r6idle,
               "calibration": {"image_file": _rec(calibration), "lm": {"path": str(lm_calibration), "sha256": lmcal["sha256"]}},
-              "peak_model_file": _rec(P["peak_model"]), "peripheral_file": _rec(PERIPHERAL_CSV), "inputs": inputs}
-    records = r7freeze.save_bundle(bundle)
+              "peripheral_file": _rec(PERIPHERAL_CSV), "inputs": inputs}
     live = {**bundle, "peripheral": peri, "peak_model": pm}
-
     pred = predict_lockbox(live, configs, timed, seen, p7)
     mpred, results = predict_missions(live, profiles, mis_t, p7)
     mroles = {k: "gated" if (mpred[(mpred["profile"] == k[0]) & (mpred["request"] == k[1])]["role"] == "gated").any() else "exploratory"
               for k in results}
     ppred = predict_peaks(pred, results, pm, mroles)
     exp = expected_vs_frozen(pred, rules)
+    text = r7freeze.protocol_amendment(rules, _amend_man(inp, rules, {"table_file": f"reports/r7/frozen/{FILES['table']}", "table_sha": table_sha,
+                                                                      "n_configs": len(t), "n_models": int(t["base_model"].nunique()),
+                                                                      "exit_sha": _sha(r7freeze.EXIT_CHECKS)}, changes))
+    return {"seed": seed, "margin": float(margin), "dry_run": dry_run, "out": out, "P": P, "rules": rules, "t": t, "table_sha": table_sha,
+            "pm": pm, "bundle": bundle, "pred": pred, "mission": mpred, "results": results, "peaks": ppred, "expected": exp, "text": text,
+            "inp": inp, "p7": p7, "changes": changes, "configs": configs, "seen": seen, "timed": timed, "mis_t": mis_t, "warns": warns,
+            "timing_images": timing_images, "timing_missions": timing_missions, "calibration": calibration, "lm_calibration": lm_calibration,
+            "inputs": inputs, "comp": comp, "clocks": clocks, "pshas": pshas}
 
-    rules_json = json.dumps(rules, indent=2, sort_keys=True) + "\n"
-    P["rules"].write_text(rules_json)
+
+def write_freeze(prep: dict) -> dict:
+    """Write what `prepare_freeze` computed: the table and peak model CSVs, the pickles (`r7freeze.save_bundle`; under `out/models` in a dry
+    run), rules.json, the prediction files, the manifest, then (not in a dry run) the runlog line and the PROTOCOL.md amendment last."""
+    P, out, t, rules = prep["P"], prep["out"], prep["t"], prep["rules"]
+    out.mkdir(parents=True, exist_ok=True)
+    t.to_csv(P["table"], index=False)
+    if _sha(P["table"]) != prep["table_sha"]:
+        raise lb.LockboxError("the written table differs from the one the amendment's sha256 was taken on")
+    prep["pm"].to_csv(P["peak_model"], index=False)
+    bundle = {**prep["bundle"], "peak_model_file": _rec(P["peak_model"])}
+    records = r7freeze.save_bundle(bundle, models_dir=out / "models" if prep["dry_run"] else None)
+    P["rules"].write_text(json.dumps(rules, indent=2, sort_keys=True) + "\n")
+    pred, mpred, exp = prep["pred"], prep["mission"], prep["expected"]
     pred.to_csv(P["pred"], index=False)
     mpred.to_csv(P["mission"], index=False)
-    ppred.to_csv(P["peaks"], index=False)
+    prep["peaks"].to_csv(P["peaks"], index=False)
     exp.to_csv(P["expected"], index=False)
-    man = {"schema": SCHEMA, "seed": seed, "frozen_at_ns": time.time_ns(), "margin": float(margin), "prereg_commit": r7freeze.PREREG_COMMIT,
-           "protocol_commit": r7.PROTOCOL_COMMIT, "rules": rules, "rules_json": _rec(P["rules"]), **records,
+    changes, inputs, comp, timed, mis_t = prep["changes"], prep["inputs"], prep["comp"], prep["timed"], prep["mis_t"]
+    man = {"schema": SCHEMA, "dry_run": prep["dry_run"], "seed": prep["seed"], "frozen_at_ns": time.time_ns(), "margin": prep["margin"],
+           "prereg_commit": r7freeze.PREREG_COMMIT, "protocol_commit": r7.PROTOCOL_COMMIT, "rules": rules, "rules_json": _rec(P["rules"]), **records,
            "table": {**_rec(P["table"]), "n_configs": len(t), "n_models": int(t["base_model"].nunique()), "base_models": sorted(set(t["base_model"])),
                      "ingest_table": _rec(r7.TABLE)},
            "exit_checks": _rec(r7freeze.EXIT_CHECKS),
-           "timing": {"images": {"dir": str(timing_images), "files": {f"{k[0]}|{k[1]}|{k[2]}": {"path": v.source, "sha256": v.sha256} for k, v in sorted(timed.items())}},
-                      "missions": {"dir": str(timing_missions), "files": {f"{k[0]}|{k[1]}|{k[2]}": {"path": v.source, "sha256": v.sha256} for k, v in sorted(mis_t.items())}},
-                      "warnings": warns},
-           "calibration_files": {"image": _rec(calibration), "lm": _rec(lm_calibration)},
+           "timing": {"images": {"dir": str(prep["timing_images"]), "files": {f"{k[0]}|{k[1]}|{k[2]}": {"path": v.source, "sha256": v.sha256} for k, v in sorted(timed.items())}},
+                      "missions": {"dir": str(prep["timing_missions"]), "files": {f"{k[0]}|{k[1]}|{k[2]}": {"path": v.source, "sha256": v.sha256} for k, v in sorted(mis_t.items())}},
+                      "warnings": prep["warns"]},
+           "calibration_files": {"image": _rec(prep["calibration"]), "lm": _rec(prep["lm_calibration"])},
            "holdout_changes": {**(_rec(HOLDOUT_CHANGES) if HOLDOUT_CHANGES.is_file() else {"path": str(HOLDOUT_CHANGES), "sha256": None}),
                                "lines": changes["lines"]},
-           "configs": [{k: v for k, v in c.items() if k != "key"} for c in configs], "seen_family": seen,
-           "missions": {n: {"path": f"host/missions/{n}.json", "sha256": h, "cpu_mhz": clocks[n]} for n, h in pshas.items()},
+           "configs": [{k: v for k, v in c.items() if k != "key"} for c in prep["configs"]], "seen_family": prep["seen"],
+           "missions": {n: {"path": f"host/missions/{n}.json", "sha256": h, "cpu_mhz": prep["clocks"][n]} for n, h in prep["pshas"].items()},
            "static": {k: v for k, v in inputs.items() if k.startswith(("static", "opgraph"))},
            "matrix_v8": _rec(settings.HERE.parent / "host" / "matrix_v8.py"),
            "manifests_p7": {p.name: _sha(p) for p in sorted((settings.HERE.parent / "host" / "manifests_p7").glob("*.jsonl"))},
-           "p7_2_status": p7, "sealed_sha": inp["sealed_sha"], "predictions": {k: _rec(P[k]) for k in ("pred", "mission", "peaks", "expected")},
+           "p7_2_status": prep["p7"], "sealed_sha": prep["inp"]["sealed_sha"], "predictions": {k: _rec(P[k]) for k in ("pred", "mission", "peaks", "expected")},
            "tier_counts": pred.groupby(["request", "tier", "role"]).size().rename("n").reset_index().to_dict("records"),
            "expected_mismatches": exp.loc[~exp["match"], ["id", "request", "frozen_tier"]].to_dict("records"),
            "idle_model_params": comp["idle_describe"], "swap_training_cells": comp["swap_cells"], "code": checks.code_pin()}
     P["manifest"].write_text(json.dumps(man, indent=2, sort_keys=True, default=str) + "\n")
-    text = r7freeze.protocol_amendment(rules, _amend_man(inp, rules, {"table_file": f"reports/r7/frozen/{FILES['table']}",
-                                                                      "table_sha": _sha(P["table"]), "n_configs": len(t),
-                                                                      "n_models": int(t["base_model"].nunique()), "exit_sha": _sha(r7freeze.EXIT_CHECKS)}, changes))
-    append_protocol(PROTOCOL_MD, text)
-    runlog.append({"command": "lockbox6-freeze", "seed": seed, "margin": float(margin), "manifest_sha256": _sha(P["manifest"]),
-                   "predictions_sha256": _sha(P["pred"]), "mission_predictions_sha256": _sha(P["mission"]), "n_rows": len(pred),
-                   "n_mission_rows": len(mpred)})
-    return {"pred": pred, "mission": mpred, "peaks": ppred, "expected": exp, "manifest": man, "results": results, "rules": rules}
+    if not prep["dry_run"]:
+        runlog.append({"command": "lockbox6-freeze", "seed": prep["seed"], "margin": prep["margin"], "manifest_sha256": _sha(P["manifest"]),
+                       "predictions_sha256": _sha(P["pred"]), "mission_predictions_sha256": _sha(P["mission"]), "n_rows": len(pred),
+                       "n_mission_rows": len(mpred)})
+        append_protocol(PROTOCOL_MD, prep["text"])               # last: every other output exists
+    return {"pred": pred, "mission": mpred, "peaks": prep["peaks"], "expected": exp, "manifest": man, "results": prep["results"], "rules": rules,
+            "dry_run": prep["dry_run"], "out": out}
 
 
 def _amend_man(inp: dict, rules: dict, table: dict, changes: dict) -> dict:
@@ -1091,6 +1153,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--lm-calibration", default=str(LM_CALIBRATION))
     p.add_argument("--amendment-input", help="JSON: date, sealed_sha, timing_day, cross_day, p7_2 [, changes]")
     p.add_argument("--sealed-sha", help="sha256 of the sealed-data manifest (overrides the input file's)")
+    p.add_argument("--out-root", help="dry run: write every output (pickles included) under this folder, not reports/r7/frozen, and skip the "
+                                      "PROTOCOL.md append and the runlog line")
     q = sub.add_parser("score", help="score the frozen predictions against the measured holdout cells (once; Task 20)")
     q.add_argument("--allow-code-change", action="store_true", help="score although the code changed since the freeze (outputs say EXPLORATORY)")
     return ap
@@ -1109,7 +1173,7 @@ def main(argv=None) -> int:
         return 0
     try:
         out = freeze(settings.seed(), a.margin, a.n_jobs, a.timing_images, a.timing_missions, a.calibration, a.lm_calibration,
-                     amendment_input(a.amendment_input, a.sealed_sha))
+                     amendment_input(a.amendment_input, a.sealed_sha), out_root=a.out_root)
     except (lb.LockboxError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -1120,7 +1184,10 @@ def main(argv=None) -> int:
     print(m[m["label"] == lockbox4.TOTAL][["profile", "request", "tier", "role", "E_J", "lo_J", "hi_J", "Wh", "board_J"]].to_string(index=False))
     if out["manifest"]["expected_mismatches"]:
         print("tiers that differ from the P7-1 expectation:", out["manifest"]["expected_mismatches"])
-    print(f"frozen -> {OUT}; commit reports/r7/frozen/ and PROTOCOL.md, tag r7-frozen, before measuring")
+    if out["dry_run"]:
+        print(f"dry run -> {out['out']} (PROTOCOL.md and reports/r7/frozen untouched); nothing to commit")
+    else:
+        print(f"frozen -> {OUT}; commit reports/r7/frozen/ and PROTOCOL.md, tag r7-frozen, before measuring")
     return 0
 
 
