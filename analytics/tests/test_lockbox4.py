@@ -890,3 +890,16 @@ def test_mission_predict_r7_quant_reaches_the_generate_phase_of_a_run_time_profi
     assert "LM precision bf16 is not a training precision" in capsys.readouterr().out
     assert cli.main(["mission-predict", str(p), "--cpu-mhz", "2400", "--bundle", "r7", "--quant", "int8-dynamic"]) == 0
     assert "blind LLM not confirmed" in capsys.readouterr().out                                                     # a gated quant gets as far as the blind rule
+
+
+def test_mission_predict_r7_fan_auto_exits_0_with_the_refusal(tmp_path, monkeypatch, capsys):
+    """Ruling 98: the R7 bundle refuses fan auto / off phases (tier refuse, a reason), it does not error."""
+    _r7_frozen(tmp_path, monkeypatch)
+    p = tmp_path / "prof.json"
+    p.write_text(json.dumps({**R7_PROFILE, "fan_mode": "auto"}))
+    assert cli.main(["mission-predict", str(p), "--bundle", "r7", "--fan", "auto"]) == 0
+    out = capsys.readouterr().out
+    assert "fan auto/off not supported in the R7 bundle" in out and "Ruling 80" in out and "refuse" in out
+    p.write_text(json.dumps(R7_PROFILE))
+    assert cli.main(["mission-predict", str(p), "--bundle", "r7", "--fan", "full"]) == 0
+    assert "fan auto/off not supported" not in capsys.readouterr().out

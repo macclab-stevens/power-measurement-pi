@@ -68,6 +68,8 @@ LM_TRAIN_STEMS = ("smollm2-135m", "smollm2-360m", "qwen2.5-0.5b", "tinyllama-1.1
 LM_SEQ_RANGE = (32, 512)                                            # P7-5
 WIDE_FLAG = "wide tier: band widened to at least ±M"
 VIT_CAP_REASON = "ViT-family power unconfirmed (P3-b not met)"
+FAN_REFUSE = ("fan auto/off not supported in the R7 bundle: fan offsets exist only in pre-fix data excluded by the user's decision, "
+              "Ruling 80")                                                         # Ruling 98
 
 
 def _load_lockbox6() -> list:
@@ -760,8 +762,10 @@ def predict_mission(profile: dict, bundle: dict, timings: dict | None = None, re
     prof = {**profile, "phases": mission.expand_repeats(profile["phases"])}
     mission.validate_profile(prof)
     offsets = bundle.get("offsets")
-    lockbox4.check_offsets(prof, offsets)
     phases, mhz = prof["phases"], prof["cpu_mhz"]
+    fan_refuse = {i: FAN_REFUSE for i in range(len(phases))} if prof["fan_mode"] != "full" else {}      # Ruling 98: refused, not an error
+    if not fan_refuse:
+        lockbox4.check_offsets(prof, offsets)
     recs, lmt = (dict(timings or {}), dict(lm_timings or {})) if request == "timed" else ({}, {})
     lm_rec = (bundle.get("calibration") or {}).get("lm")
     if lm_rec:           # Ruling 96: the frozen quote uses the frozen LM calibration; raw `lm.load_lm_timing` output is refused
@@ -771,7 +775,7 @@ def predict_mission(profile: dict, bundle: dict, timings: dict | None = None, re
             raise lb.LockboxError(f"lm_timings carry calibration sha256 {bad}, not the frozen {lm_rec['sha256'][:12]}: build them with "
                                   "r7freeze.load_lm_timings")
     tctx = dataclasses.replace(tier_context(ctx, rl, recs), **tiers.lm_context(lm, lmt, mhz), **(lm_support_fields() if llm_blind_candidate else {}))
-    refuse = tiers.refused_phases(phases, set(rl["train_precisions"]))                  # the precision rule; generate phases are tiered below
+    refuse = {**tiers.refused_phases(phases, set(rl["train_precisions"])), **fan_refuse}   # the precision rule; generate phases are tiered below
     mph = [i for i, p in enumerate(phases) if p["kind"] in mission.MODEL_KINDS and i not in refuse]
     keys = sorted({_q7(phases[i]) for i in mph})
     quoted, feats, tier_of, _ = predict_per_image(ctx, keys, mhz, rl, recs, request) if keys else ({}, pd.DataFrame(), {}, {})
@@ -781,7 +785,7 @@ def predict_mission(profile: dict, bundle: dict, timings: dict | None = None, re
         odd = int(ph.get("threads", 4)) != 4 or int(ph.get("batch", 1)) != 1           # the quote tiers a key at threads 4, batch 1: a phase that differs refuses
         quote[i] = tiers.tier_of(tiers.request_of(ph), tctx) if odd else tier_of[_q7(ph)]
     for i, ph in enumerate(phases):
-        if ph["kind"] != "generate":
+        if ph["kind"] != "generate" or i in fan_refuse:
             continue
         req = tiers.request_of(ph)
         # X4: the blind candidate is exactly a rate-less, record-less generate phase of an LM that is there and a pinned clock; everything else
@@ -811,8 +815,8 @@ def predict_mission(profile: dict, bundle: dict, timings: dict | None = None, re
         return out
     import peripheral                      # lazy: peripheral imports lockbox4 / lockbox5 in its function bodies
     r6_idle = bundle.get("r6_idle")
-    res = mission.compose(prof, pimg, priced(mission.LOAD_KINDS, bundle["load_model"]), lockbox4.idle_for(bundle["idle"], prof, offsets),
-                          offsets if prof["fan_mode"] != "full" else None, swaps=priced(("swap",), bundle["swap_model"]),
+    res = mission.compose(prof, pimg, priced(mission.LOAD_KINDS, bundle["load_model"]), lockbox4.idle_for(bundle["idle"], {**prof, "fan_mode": "full"} if fan_refuse else prof, offsets),
+                          offsets if prof["fan_mode"] != "full" and not fan_refuse else None, swaps=priced(("swap",), bundle["swap_model"]),
                           idle_model=bundle["idle_model"], lm=lm, peripheral=bundle.get("peripheral"), refuse=refuse,
                           wifi_idle_W=peripheral.r6_idle_full_W(r6_idle, mhz) if r6_idle is not None else float("nan"),
                           wifi_associated=any(p["kind"] == "radio" for p in phases))

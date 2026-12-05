@@ -17,8 +17,23 @@ the quote path and the freeze share `r7freeze.predict_per_image`); `role` is gat
 or capped row carries its unrestricted prediction. A calibrated row of a holdout whose P7-2 status is `not met` or `nominal` carries
 `p7_2_status` (Ruling 94): the amendment says such rows are flagged.
 
+`score` (Task 11, run once by Task 20 after both tags exist and the sealed data is unpacked) scores the frozen predictions against the measured cells
+(P7-6): it refuses when `reports/r7/lockbox6.md` exists, a frozen file's sha256 differs from the manifest, or the code pin differs (unless
+`--allow-code-change`: then the outputs say EXPLORATORY). It rebuilds the frozen context with `r7freeze.load_bundle()` (no refit), recomputes every
+row's tier with it and aborts on a difference (`refusal_check`: refusal correctness), runs `qc.run_qc(..., known=qc.R7_KNOWN)` over the holdout
+cells, drops cells in `host/p7_exclusions.json` and cells that are not QC-primary, whose `alignment.json` does not pass or (M3A) that have a
+camera / radio phase failing the ingest P5 filters (`peripheral.phase_passes` with the holdout QC flag passed explicitly: its default reads the v7
+QC, which has no mission3 cell), and writes `lockbox6_{energy,missions,peaks,refusals,exploratory}.csv`, `mission3_phase_scores.csv` and
+`lockbox6.md`. A configuration or mission profile with no scorable cell gets a NaN row, so every gate that would use it is not evaluable. The
+shared helpers (`holdout_cells`, `holdout_qc`, `scorable`, `image_truth`, `mission_frame`, `peak_frame`, `check_started_after`, `refusal_check`,
+`write_frames`) are what `lmhold.score` (Task 12b) imports; the flags are `tiers.split_flags`.
+
+Ruling 82: the holdout cells were measured sealed BEFORE the freeze, so "a cell started before `frozen_at_ns`" is the normal case of a sealed
+freeze (the manifest carries `sealed_sha`); `check_started_after` raises only for a freeze with no sealed record.
+
   uv run python lockbox6.py freeze --amendment-input FILE.json [--n-jobs 4] [--margin 0.25] [--timing-images DIR] [--timing-missions DIR]
                                    [--calibration PATH] [--lm-calibration PATH] [--sealed-sha SHA256]
+  uv run python lockbox6.py score [--allow-code-change]          # once, Task 20; then: cli.py battery-ready --round r7
 """
 from __future__ import annotations
 
@@ -38,6 +53,7 @@ import deploy
 import derive
 import lm
 import lockbox as lb
+import lockbox2 as lb2
 import lockbox4
 import lockbox5
 import lockbox_checks as checks
@@ -621,6 +637,446 @@ def append_protocol(path, text: str) -> None:
     p.write_text(body.rstrip("\n") + "\n" + text.rstrip("\n") + "\n")
 
 
+# ------------------------------------------------------------------ score: the shared helpers (lmhold.score imports these; P7-6)
+
+SCORE_OUT = r7.OUT                                             # where the score files and lockbox6.md go (reports/r7)
+EXCLUSIONS = settings.HERE.parent / "host" / "p7_exclusions.json"
+REPORT_NAME = "lockbox6.md"
+PHASE_SCORES = "mission3_phase_scores.csv"
+LM_PEAK_LABELS = ("prefill", "decode")                         # the peak labels of LM cells (P7-6); image cells use IMAGE_PEAK_LABELS
+IMAGE_PEAK_LABELS, MISSION_PEAK_LABELS = ("forward",), ("mission:*",)
+ENERGY_COLS = ["holdout", "id", "config_key", "model", "imgsz", "quant", "cpu_mhz", "family", "seen_family", "group", "request", "phase", "tier",
+               "quote_tier", "role", "pred", "lo", "hi", "truth", "ape", "covered", "n_cells", "reason", "p7_2_status", "pred_unrestricted",
+               "ape_unrestricted", "covered_unrestricted"]
+MISSION_FRAME_COLS = ["holdout", "mission", "cell_id", "group", "request", "tier", "quote_tier", "role", "pred_J", "lo_J", "hi_J", "truth_J", "ape",
+                      "covered", "half_width_rel", "complete", "flags", "p7_2_status"]
+PEAK_FRAME_COLS = ["holdout", "cell_id", "id", "group", "request", "tier", "role", "pred_peak_W", "meas_peak_W", "covered", "p7_2_status"]
+PHASE_COLS = ["holdout", "mission", "cell_id", "request", "tier", "role", "i", "label", "kind", "model", "truth_J", "pred_J", "lo_J", "hi_J", "ape",
+              "err_pct", "inside"]
+
+
+def load_exclusions(path=None) -> dict:
+    """The "cells" dict of host/p7_exclusions.json: excluded cell id -> {reason, ...}."""
+    p = Path(path or EXCLUSIONS)
+    return dict(json.loads(p.read_text()).get("cells") or {}) if p.is_file() else {}
+
+
+def holdout_cells(cat: pd.DataFrame, sources, exclusions) -> pd.DataFrame:
+    """The catalogue rows of `sources` that are not excluded (`exclusions`: a mapping or an iterable of cell ids, `load_exclusions`); the
+    excluded ids that were present are in `.attrs["excluded"]`."""
+    cells = cat[cat["source"].isin(tuple(sources))]
+    ex = set(exclusions or ())
+    out = cells[~cells["cell_id"].isin(ex)].reset_index(drop=True)
+    out.attrs["excluded"] = sorted(set(cells["cell_id"]) & ex)
+    return out
+
+
+def holdout_qc(cells: pd.DataFrame, der: pd.DataFrame) -> pd.DataFrame:
+    """The P7-6 QC of the holdout cells: `qc.run_qc(cells, der, qc.bounds_from_cfg(), known=qc.R7_KNOWN)` (the mission:* labels and the `done`
+    marker are known; the same rule as the v7 ingest)."""
+    import qc
+    return qc.run_qc(cells, der, qc.bounds_from_cfg(), known=qc.R7_KNOWN)
+
+
+def scorable(cells: pd.DataFrame, qc_df: pd.DataFrame, peripheral_filters: bool = False) -> pd.DataFrame:
+    """The cells that may enter a statistic: QC-primary (`qc_df`), `alignment.json` pass and, with `peripheral_filters`, every camera / radio
+    phase of the cell passing the ingest P5 cell filters (`peripheral.phase_passes`, with the holdout QC flag passed explicitly: its default
+    reads the committed v7 QC, which holds no mission3 cell). The dropped cells and why are in `.attrs["dropped"]` [(cell_id, reason)]."""
+    import peripheral
+    prim = dict(zip(qc_df["cell_id"], qc_df["primary"].astype(bool)))
+    keep, dropped = [], []
+    for c in cells.itertuples():
+        pri = bool(prim.get(c.cell_id, False))
+        if not pri:
+            dropped.append((c.cell_id, "not QC-primary" if c.cell_id in prim else "not in the QC run"))
+            continue
+        if not (data.read_json_opt(c.path, "alignment.json") or {}).get("pass"):
+            dropped.append((c.cell_id, "alignment.json does not pass"))
+            continue
+        if peripheral_filters:
+            bad = []
+            for i, ph in enumerate((data.read_meta(c.path).get("mission") or {}).get("phases") or []):
+                if ph.get("kind") in ("camera", "radio") and not (r := peripheral.phase_passes(c, i, qc_primary=pri))[0]:
+                    bad.append(f"phase {i} {ph['kind']}: {r[1]}")
+            if bad:
+                dropped.append((c.cell_id, "; ".join(bad)))
+                continue
+        keep.append(c.cell_id)
+    out = cells[cells["cell_id"].isin(keep)].reset_index(drop=True)
+    out.attrs["dropped"] = dropped
+    return out
+
+
+def image_truth(cells: pd.DataFrame, der: pd.DataFrame, qc_df: pd.DataFrame) -> pd.DataFrame:
+    """One row per (base_model, imgsz, quant) over the QC-primary `cells` with a finite `forward` energy: n_cells, cell_ids and the mean
+    energy_mJ, latency_ms and mean_P_W per image (`lockbox_score.lockbox_cell_table`, keyed by quant as well: an int8 and an fp32
+    configuration of one model are two truths)."""
+    import lockbox_score as ls
+    import tables
+    t = ls.lockbox_cell_table(cells, der, qc_df)
+    t = t[np.isfinite(t["energy_mJ_per_image"].astype(float))] if len(t) else t
+    rows = []
+    for (m, s, q), g in (t.sort_values("cell_id").groupby(["base_model", "imgsz", "quant"], sort=True) if len(t) else []):
+        rows.append({"base_model": m, "imgsz": int(s), "quant": q, "config_key": tables.config_key(g.iloc[0]), "n_cells": len(g),
+                     "cell_ids": ";".join(g["cell_id"]), **{k: float(g[col].mean()) for k, col in tables.MEASURES.items() if k in ls.TARGET_COL}})
+    return pd.DataFrame(rows, columns=["base_model", "imgsz", "quant", "config_key", "n_cells", "cell_ids", *ls.TARGET_COL])
+
+
+def _ape(pred, truth) -> float:
+    return abs(pred / truth - 1.0) if np.isfinite(pred) and np.isfinite(truth) and truth > 0 else float("nan")
+
+
+def _covered(lo, hi, truth) -> float:
+    """lo <= truth <= hi as a bool, NaN when a value is missing (a missing value is not a miss: it makes the gate not evaluable)."""
+    return bool(lo <= truth <= hi) if np.isfinite(lo) and np.isfinite(hi) and np.isfinite(truth) else float("nan")
+
+
+def energy_frame(pred: pd.DataFrame, truth: pd.DataFrame, holdout: str = HOLDOUT) -> pd.DataFrame:
+    """The P7-6 energy frame: one row per frozen lockbox-6 prediction row (configuration x request) with the measured truth of its (model,
+    imgsz, quant) (NaN and n_cells 0 when it has no scorable cell), the frozen prediction's ape and coverage (NaN for a refused row) and the
+    unrestricted prediction's (exploratory) ape and coverage. `role` and `tier` are the frozen ones, never re-derived from the numbers."""
+    tr = {(t.base_model, int(t.imgsz), t.quant): (float(t.energy_mJ), int(t.n_cells)) for t in truth.itertuples()}
+    rows = []
+    for r in pred.itertuples():
+        k = (r.model, int(r.imgsz), r.quant)
+        y, n = tr.get(k, (float("nan"), 0))
+        rows.append({"holdout": holdout, "id": r.id, "config_key": r.config_key, "model": r.model, "imgsz": int(r.imgsz), "quant": r.quant,
+                     "cpu_mhz": int(r.cpu_mhz), "family": r.family, "seen_family": r.seen_family, "group": r.group, "request": r.request,
+                     "phase": "infer", "tier": r.tier, "quote_tier": r.quote_tier, "role": r.role, "pred": r.pred, "lo": r.lo, "hi": r.hi,
+                     "truth": y, "ape": _ape(r.pred, y), "covered": _covered(r.lo, r.hi, y),
+                     "n_cells": n, "reason": r.reason,
+                     "p7_2_status": r.p7_2_status if isinstance(r.p7_2_status, str) else "", "pred_unrestricted": r.pred_unrestricted,
+                     "ape_unrestricted": _ape(r.pred_unrestricted, y), "covered_unrestricted": _covered(r.lo_unrestricted, r.hi_unrestricted, y)})
+    return pd.DataFrame(rows, columns=ENERGY_COLS)
+
+
+def _mission_name(path) -> str | None:
+    return (data.read_meta(path).get("mission") or {}).get("name")
+
+
+def _truth_by_label(path) -> pd.DataFrame:
+    """phase -> E_J of the `mission:*` labels of a cell's trace (`mission.cell_phase_energy`)."""
+    pe = mission.cell_phase_energy(path)
+    return pe[pe["phase"].str.startswith(lockbox4.MISSION_LABEL)].set_index("phase")
+
+
+def mission_frame(cells: pd.DataFrame, mpred: pd.DataFrame, holdout: str | None = None) -> pd.DataFrame:
+    """The P7-6 missions frame: one row per mission cell x request of `cells` (scorable mission cells) against the frozen TOTAL row of its
+    profile (`mpred`: `lockbox4.MISSION_COLS` + request, tier, quote_tier, group, role, complete, p7_2_status). truth_J is the sum of the
+    cell's `mission:*` labels, ape |pred / truth - 1|, covered lo <= truth <= hi, half_width_rel (hi - lo) / (2 pred). A profile / request with
+    no scorable cell gets one NaN row (cell_id ""), so every gate that would use it is not evaluable. A cell whose profile has no frozen
+    prediction is a LockboxError. `tier` / `role` are the frozen ones (a mission with no model phase has tier "none")."""
+    tot = mpred[mpred["label"] == lockbox4.TOTAL].drop_duplicates(["profile", "request"]).set_index(["profile", "request"])
+    names = {c.cell_id: _mission_name(c.path) for c in cells.itertuples()}
+    unknown = sorted({f"{cid} ({n!r})" for cid, n in names.items() if n not in set(tot.index.get_level_values(0))})
+    if unknown:
+        raise lb.LockboxError(f"mission cells whose profile has no frozen prediction: {unknown[:3]}")
+    src = dict(zip(cells["cell_id"], cells["source"]))
+    rows = []
+    for (name, request), p in tot.iterrows():
+        mine = [c for c in cells.itertuples() if names[c.cell_id] == name]
+        base = {"mission": name, "group": p["group"], "request": request, "tier": p["tier"], "quote_tier": p["quote_tier"], "role": p["role"],
+                "pred_J": float(p["E_J"]), "lo_J": float(p["lo_J"]), "hi_J": float(p["hi_J"]), "complete": bool(p["complete"]),
+                "flags": p["flags"] if isinstance(p["flags"], str) else "", "p7_2_status": p["p7_2_status"] if isinstance(p["p7_2_status"], str) else ""}
+        base["half_width_rel"] = (base["hi_J"] - base["lo_J"]) / (2.0 * base["pred_J"]) if base["pred_J"] > 0 else float("nan")
+        for c in mine or [None]:
+            y = float(_truth_by_label(c.path)["E_J"].sum()) if c is not None else float("nan")
+            rows.append({"holdout": holdout or (src[c.cell_id] if c is not None else "mission3"), "cell_id": c.cell_id if c is not None else "", **base,
+                         "truth_J": y, "ape": _ape(base["pred_J"], y), "covered": _covered(base["lo_J"], base["hi_J"], y)})
+    return pd.DataFrame(rows, columns=MISSION_FRAME_COLS)
+
+
+def phase_frame(cells: pd.DataFrame, mpred: pd.DataFrame, holdout: str | None = None) -> pd.DataFrame:
+    """One row per mission cell x request x phase of the frozen mission prediction: the phase's measured energy (its `mission:<i>:<kind>` label)
+    against the frozen phase energy (`mission3_phase_scores.csv`; `lockbox4.kind_table` aggregates it by phase kind)."""
+    ph = mpred[mpred["label"] != lockbox4.TOTAL]
+    rows = []
+    for c in cells.itertuples():
+        name, te = _mission_name(c.path), _truth_by_label(c.path)
+        for r in ph[ph["profile"] == name].itertuples():
+            y = float(te.loc[r.label, "E_J"]) if r.label in te.index else float("nan")
+            rows.append({"holdout": holdout or c.source, "mission": name, "cell_id": c.cell_id, "request": r.request, "tier": r.tier, "role": r.role,
+                         "i": int(r.i), "label": r.label, "kind": r.kind, "model": r.model, "truth_J": y, "pred_J": r.E_J, "lo_J": r.lo_J, "hi_J": r.hi_J,
+                         "ape": _ape(r.E_J, y), "err_pct": 100 * (r.E_J - y) / y if y > 0 and np.isfinite(r.E_J) else float("nan"),
+                         "inside": _covered(r.lo_J, r.hi_J, y)})
+    return pd.DataFrame(rows, columns=PHASE_COLS)
+
+
+def _label_match(label: str, specs) -> bool:
+    return any(label.startswith(x[:-1]) if x.endswith("*") else label == x for x in specs)
+
+
+def measured_peak_W(path, labels) -> float:
+    """The largest `P_W_max_1ms` (ctx_read samples dropped, `peaks.cell_peaks`) over the phase labels matching `labels` (exact names; a name ending in
+    `*` is a prefix: `("mission:*",)`); NaN when no label matches."""
+    pk = peaks.cell_peaks(path)
+    v = pk[pk["phase"].map(lambda x: _label_match(str(x), labels))]["P_W_max_1ms"].astype(float)
+    return float(v.max()) if len(v) and v.notna().any() else float("nan")
+
+
+def peak_frame(cells: pd.DataFrame, ppred: pd.DataFrame, labels, holdout: str | None = None) -> pd.DataFrame:
+    """The P7-6 peaks frame: per cell x request, the frozen `pred_peak_W` of the row (`ppred`: the peak predictions of this holdout) whose `id` is
+    the cell's `pred_id` (a column the caller sets: the configuration id of an image / LM cell, the profile name of a mission cell; `group` is
+    set the same way), `meas_peak_W` = `measured_peak_W(cell, labels)` and covered = meas <= pred. A prediction id with no scorable cell gets a
+    NaN row (cell_id ""). `tier` / `role` are the frozen ones. `p7_2_status` is the prediction row's when it has one, else ''."""
+    rows = []
+    for r in ppred.itertuples():
+        mine = cells[cells["pred_id"] == r.id] if len(cells) else cells
+        base = {"holdout": holdout or r.holdout, "id": r.id, "request": r.request, "tier": r.tier, "role": r.role, "pred_peak_W": r.pred_peak_W,
+                "p7_2_status": getattr(r, "p7_2_status", "") if isinstance(getattr(r, "p7_2_status", ""), str) else ""}
+        if not len(mine):
+            rows.append({**base, "cell_id": "", "group": "", "meas_peak_W": float("nan"), "covered": float("nan")})
+        for c in mine.itertuples():
+            meas = measured_peak_W(c.path, labels)
+            rows.append({**base, "cell_id": c.cell_id, "group": c.group, "meas_peak_W": meas,
+                         "covered": bool(meas <= r.pred_peak_W) if np.isfinite(meas) and np.isfinite(r.pred_peak_W) else float("nan")})
+    return pd.DataFrame(rows, columns=PEAK_FRAME_COLS)
+
+
+def check_started_after(cells: pd.DataFrame, frozen_at_ns: int, sealed: str | None = None) -> list:
+    """The cells that started at or before the freeze (`run_meta.t0_real_ns` <= `frozen_at_ns`), sorted. LockboxError unless `sealed` (the
+    freeze's sealed-data manifest sha256, Ruling 82): a sealed freeze is made after the holdout cells were measured, so for it the list is
+    reported, not refused."""
+    early = sorted(c.cell_id for c in cells.itertuples() if int(data.read_meta(c.path)["t0_real_ns"]) <= int(frozen_at_ns))
+    if early and not sealed:
+        raise lb.LockboxError(f"holdout cells started before the freeze and the freeze records no sealed manifest: {early[:3]}")
+    return early
+
+
+def refusal_check(pred: pd.DataFrame, recompute, key=("id", "request")) -> None:
+    """Refusal correctness (P7-6): every row's frozen `tier` must equal the tier recomputed from the frozen context. `recompute` is a mapping
+    {key tuple: tier} or a callable(row dict) -> tier; `key` the identifying columns (a mission prediction file has several rows per
+    (profile, request): they are collapsed). LockboxError listing the differences and the rows with no recomputed tier."""
+    rows = pred.drop_duplicates(list(key)).to_dict("records")
+    bad = []
+    for r in rows:
+        k = tuple(r[c] for c in key)
+        got = recompute(r) if callable(recompute) else recompute.get(k)
+        if got != r["tier"]:
+            bad.append(f"{'/'.join(map(str, k))}: frozen {r['tier']!r}, recomputed {got!r}")
+    if bad:
+        raise lb.LockboxError(f"refusal correctness: {len(bad)} frozen tier(s) differ from the tier recomputed from the frozen context: {bad[:5]}")
+
+
+def write_frames(frames: dict, prefix: str, out) -> dict:
+    """Write {name: DataFrame} to `<out>/<prefix>_<name>.csv`; {name: path}. LockboxError when a target already exists (a score is written once)."""
+    out = Path(out)
+    paths = {k: out / f"{prefix}_{k}.csv" for k in frames}
+    have = [str(p) for p in paths.values() if p.exists()]
+    if have:
+        raise lb.LockboxError(f"{have[0]} exists: the score files are written once")
+    out.mkdir(parents=True, exist_ok=True)
+    for k, df in frames.items():
+        df.to_csv(paths[k], index=False)
+    return paths
+
+
+def refusal_frame(energy: pd.DataFrame, missions: pd.DataFrame) -> pd.DataFrame:
+    """The refused rows (tier refuse) with the frozen reason and, for an energy row, the exploratory ape of the unrestricted prediction ("what the
+    refusal avoided"); a refused mission row carries the frozen flags (no unrestricted mission prediction exists)."""
+    e = energy[energy["tier"] == tiers.REFUSE]
+    m = missions[missions["tier"] == tiers.REFUSE]
+    rows = [{"kind": "energy", "holdout": r.holdout, "id": r.id, "cell_id": "", "request": r.request, "tier": r.tier, "reason": r.reason,
+             "truth": r.truth, "pred_unrestricted": r.pred_unrestricted, "ape_unrestricted": r.ape_unrestricted} for r in e.itertuples()]
+    rows += [{"kind": "mission", "holdout": r.holdout, "id": r.mission, "cell_id": r.cell_id, "request": r.request, "tier": r.tier, "reason": r.flags,
+              "truth": r.truth_J, "pred_unrestricted": float("nan"), "ape_unrestricted": float("nan")} for r in m.itertuples()]
+    return pd.DataFrame(rows, columns=["kind", "holdout", "id", "cell_id", "request", "tier", "reason", "truth", "pred_unrestricted", "ape_unrestricted"])
+
+
+def exploratory_frame(energy: pd.DataFrame) -> pd.DataFrame:
+    """The exploratory energy rows (role exploratory: wide, capped, refused, blind LLM candidates...), with the exploratory ape and band coverage of
+    the unrestricted prediction. Never part of a gate."""
+    e = energy[energy["role"] == "exploratory"]
+    return e[["holdout", "id", "model", "imgsz", "quant", "group", "request", "phase", "tier", "reason", "truth", "n_cells", "pred", "ape", "covered",
+              "pred_unrestricted", "ape_unrestricted", "covered_unrestricted"]].reset_index(drop=True)
+
+
+# ------------------------------------------------------------------ score: recompute the frozen tiers
+
+def recompute_tiers(bundle: dict, man: dict, pred: pd.DataFrame, mpred: pd.DataFrame, timing_images=None, timing_missions=None) -> tuple:
+    """({(id, request): tier}, {(profile, request): mission tier or "none"}) recomputed from the frozen bundle (`r7freeze.load_bundle`) and the timing
+    files of the manifest (each file's sha256 is checked against the record): `r7freeze.predict_per_image` per clock and request for the
+    configurations, `r7freeze.predict_mission` for the mission profiles."""
+    rules = bundle["rules"]
+    img_dir = Path(timing_images or man["timing"]["images"]["dir"])
+    mis_dir = Path(timing_missions or man["timing"]["missions"]["dir"])
+    warns: list = []
+    img_t = calibrated.load_timing(img_dir, warns, quants=r7freeze.TIMING_QUANTS)
+    mis_t = calibrated.load_timing(mis_dir, warns, quants=r7freeze.TIMING_QUANTS)
+    for grp, t in (("images", img_t), ("missions", mis_t)):
+        want = {k: v["sha256"] for k, v in man["timing"][grp]["files"].items()}
+        bad = sorted(k for k, v in t.items() if f"{k[0]}|{k[1]}|{k[2]}" in want and v.sha256 != want[f"{k[0]}|{k[1]}|{k[2]}"])
+        if bad:
+            raise lb.LockboxError(f"timing files of {bad} changed since the freeze")
+    cfg = {}
+    for request in ("spec", "timed"):
+        sub = pred[pred["request"] == request]
+        for mhz in sorted(set(sub["cpu_mhz"])):
+            rows = sub[sub["cpu_mhz"] == mhz]
+            keys = [r7freeze._key((r.model, r.imgsz, r.quant)) for r in rows.itertuples()]
+            _, _, tier_of, _ = r7freeze.predict_per_image(bundle["ctx"], keys, int(mhz), rules, {k: img_t[k] for k in keys if k in img_t}, request)
+            for r, k in zip(rows.itertuples(), keys):
+                cfg[(r.id, request)] = tier_of[k].tier
+    mis = {}
+    clocks = mission_clocks()
+    for name in sorted(set(mpred["profile"])):
+        prof, _ = load_profile_file(name, clocks[name])
+        for request in ("spec", "timed"):
+            res = r7freeze.predict_mission(prof, bundle, timings=mis_t if request == "timed" else None, request=request)
+            mis[(name, request)] = res["mission_tier"] or "none"
+    return cfg, mis
+
+
+# ------------------------------------------------------------------ score
+
+def _bundle(manifest) -> dict:
+    """The frozen bundle (seam: tests replace it)."""
+    return r7freeze.load_bundle(manifest)
+
+
+def _catalogue() -> pd.DataFrame:
+    return data.catalogue()
+
+
+def _check_manifest_files(man: dict, frozen: Path) -> None:
+    """LockboxError when a frozen prediction file, rules.json or a mission profile differs from the manifest's sha256."""
+    for k in ("pred", "mission", "peaks", "expected"):
+        rec = man["predictions"][k]
+        if _sha(frozen / FILES[k]) != rec["sha256"]:
+            raise lb.LockboxError(f"{frozen / FILES[k]} changed since the freeze")
+    if _sha(frozen / FILES["rules"]) != man["rules_json"]["sha256"]:
+        raise lb.LockboxError(f"{frozen / FILES['rules']} changed since the freeze")
+    for n, rec in man["missions"].items():
+        if _sha(settings.HERE.parent / rec["path"]) != rec["sha256"]:
+            raise lb.LockboxError(f"mission profile {rec['path']} changed since the freeze")
+
+
+def _image_cells(cells: pd.DataFrame, pred: pd.DataFrame) -> pd.DataFrame:
+    """The scorable lockbox-6 cells with the `pred_id` (configuration id) and `group` of the frozen row they are scored against."""
+    one = pred.drop_duplicates("id").set_index(["model", "imgsz", "quant", "cpu_mhz"]) if len(pred) else pred
+    ids, groups = [], []
+    for c in cells.itertuples():
+        k = (c.base_model, int(c.imgsz), c.quant, int(c.cpu_mhz))
+        ids.append(one.loc[k, "id"] if k in one.index else "")
+        groups.append(one.loc[k, "group"] if k in one.index else "")
+    return cells.assign(pred_id=ids, group=groups)
+
+
+def score(seed: int, allow_code_change: bool = False, out=None, frozen=None) -> dict:
+    """Score lockbox 6 and mission 3 once (see the module docstring). Reads the frozen files of `frozen` (default `OUT`), writes the score frames,
+    `mission3_phase_scores.csv` and `lockbox6.md` to `out` (default `SCORE_OUT`). Returns the frames, the report text and the label."""
+    out, frozen = Path(out or SCORE_OUT), Path(frozen or OUT)
+    report = out / REPORT_NAME
+    if report.exists():
+        raise lb.LockboxError(f"{report} exists: lockbox 6 is scored once")
+    man_path = frozen / FILES["manifest"]
+    if not man_path.is_file():
+        raise lb.LockboxError(f"{man_path} does not exist: freeze lockbox 6 first")
+    man = json.loads(man_path.read_text())
+    _check_manifest_files(man, frozen)
+    code = checks.check_code(man["code"], allow_code_change)
+    exploratory = bool(code["changed_files"]) or code["relation"] == "not an ancestor of HEAD"
+    bundle = _bundle(man_path)
+    pred, mpred, ppred = (pd.read_csv(frozen / FILES[k]) for k in ("pred", "mission", "peaks"))
+    for df in (pred, mpred):
+        df["p7_2_status"] = df["p7_2_status"].astype(object).where(df["p7_2_status"].notna(), "").astype(str)
+    cat = _catalogue()
+    cells = holdout_cells(cat, SOURCES, load_exclusions())
+    excluded = cells.attrs["excluded"]
+    for s in SOURCES:
+        if cells[cells["source"] == s].empty:
+            raise lb.LockboxError(f"no {s} cells under {settings.data_root() / s / 'cells'}")
+    early = check_started_after(cells, man["frozen_at_ns"], man.get("sealed_sha"))
+    der = derive.derive_all(cells)
+    cfg_tiers, mis_tiers = recompute_tiers(bundle, man, pred, mpred)
+    refusal_check(pred, cfg_tiers)
+    refusal_check(mpred.rename(columns={"profile": "id"}), {(k[0], k[1]): v for k, v in mis_tiers.items()})
+    qc_df = holdout_qc(cells, der)
+    li, mi = cells[cells["source"] == HOLDOUT].reset_index(drop=True), cells[cells["source"] == MISSION_HOLDOUT].reset_index(drop=True)
+    li_s, mi_s = scorable(li, qc_df), scorable(mi, qc_df, peripheral_filters=True)
+    dropped = li_s.attrs["dropped"] + mi_s.attrs["dropped"]
+    truth = image_truth(li_s, der, qc_df)
+    energy = energy_frame(pred, truth)
+    missions = mission_frame(mi_s, mpred, MISSION_HOLDOUT)
+    phases = phase_frame(mi_s, mpred, MISSION_HOLDOUT)
+    status = {(r.id, r.request): r.p7_2_status for r in pred.itertuples()}
+    status.update({(r.profile, r.request): r.p7_2_status for r in mpred.drop_duplicates(["profile", "request"]).itertuples()})
+    imgc = _image_cells(li_s, pred)
+    pk_i = peak_frame(imgc, ppred[ppred["holdout"] == HOLDOUT], IMAGE_PEAK_LABELS, HOLDOUT)
+    mg = dict(zip(missions["mission"], missions["group"]))
+    mic = mi_s.assign(pred_id=[_mission_name(p) for p in mi_s["path"]], group=[mg.get(_mission_name(p), "") for p in mi_s["path"]])
+    pk_m = peak_frame(mic, ppred[ppred["holdout"] == MISSION_HOLDOUT], MISSION_PEAK_LABELS, MISSION_HOLDOUT)
+    pk_m["group"] = [g or mg.get(i, "") for g, i in zip(pk_m["group"], pk_m["id"])]
+    pk_i["group"] = [g or dict(zip(pred["id"], pred["group"])).get(i, "") for g, i in zip(pk_i["group"], pk_i["id"])]
+    peaks_df = pd.concat([pk_i, pk_m], ignore_index=True)
+    peaks_df["p7_2_status"] = [status.get((i, r), "") for i, r in zip(peaks_df["id"], peaks_df["request"])]
+    frames = {"energy": energy, "missions": missions, "peaks": peaks_df, "refusals": refusal_frame(energy, missions),
+              "exploratory": exploratory_frame(energy)}
+    label = ("EXPLORATORY: the scoring code changed since the freeze (" + ", ".join(code["changed_files"]) + ")"
+             if exploratory else "confirmatory: frozen models, frozen predictions, unchanged code")
+    text = render(frames, truth, phases, man, label, dropped, excluded, early, qc_df)
+    write_frames(frames, "lockbox6", out)
+    phases.to_csv(out / PHASE_SCORES, index=False)
+    report.write_text(text)
+    runlog.append({"command": "lockbox6-score", "seed": seed, "label": label, "n_cells": len(cells), "n_scored_image_cells": len(li_s),
+                   "n_scored_mission_cells": len(mi_s), "n_dropped": len(dropped), "n_excluded": len(excluded),
+                   "manifest_sha256": _sha(man_path)})
+    return {**frames, "truth": truth, "phases": phases, "label": label, "report": text, "dropped": dropped}
+
+
+def _flag_table(frames: dict, man: dict) -> str:
+    rules = man["rules"]
+    fr = {k: frames[k] for k in ("energy", "missions", "peaks")}
+    fl = tiers.split_flags({**fr, "scored": {"lockbox6"}, "llm_calibrated_enabled": bool(rules["llm_calibrated_enabled"]), "frozen_m": man["margin"]},
+                           man["margin"], man["margin"])
+    rows = [{"flag": k, "ready": r["ready"], "gate": g["gate"], "passed": g["passed"], "value": g["value"]} for k, r in fl.items() for g in r["gates"]]
+    return lb2._md(pd.DataFrame(rows))
+
+
+def render(frames: dict, truth: pd.DataFrame, phases: pd.DataFrame, man: dict, label: str, dropped: list, excluded: list, early: list, qc_df) -> str:
+    """lockbox6.md: header, truth, energy table per request and tier, missions, peaks, refusals with their exploratory ape, wide-band coverage, P5-b,
+    phase-kind errors, the lockbox-6-only flags (the LLM holdout is not part of them)."""
+    en, ms, pk = frames["energy"], frames["missions"], frames["peaks"]
+
+    def agg(df, ape, cov, by):
+        rows = []
+        for k, g in df.groupby(by, sort=True):
+            k = k if isinstance(k, tuple) else (k,)
+            a = g[ape].astype(float)
+            rows.append({**dict(zip(by, k)), "rows": len(g), "gated": int((g["role"] == "gated").sum()),
+                         "median_ape": float(a.median()) if a.notna().any() else float("nan"), "max_ape": float(a.max()) if a.notna().any() else float("nan"),
+                         "coverage": float(g[cov].dropna().astype(bool).mean()) if g[cov].notna().any() else float("nan")})
+        return pd.DataFrame(rows)
+    wide = en[(en["tier"] == tiers.WIDE) & en["covered"].notna()]
+    m3a = ms[(ms["mission"] == "M3A") & (ms["cell_id"] != "")]
+    L = [r7freeze.header_line("exploratory" if label.startswith("EXPLORATORY") else "") + "\n",
+         f"# Lockbox 6 and mission holdout 3 (R7 Phase 7), scored once\n\n**{label}.** Predictions frozen at "
+         f"{time.strftime('%Y-%m-%d %H:%M:%S %Z', time.localtime(man['frozen_at_ns'] / 1e9))}; the holdout cells were measured sealed before the freeze "
+         f"(Ruling 82, by the user's decision; sealed manifest sha256 `{man.get('sealed_sha')}`); {len(early)} cells started before the freeze. "
+         f"M = {man['margin']:g}. Excluded by `host/p7_exclusions.json`: {', '.join(excluded) or 'none'}. Dropped (not QC-primary, alignment, P5 filters): "
+         + ("; ".join(f"{c} ({w})" for c, w in dropped) or "none") + ".\n",
+         "## Truth (mean energy per image over the scorable cells)\n\n" + lb2._md(truth.drop(columns=["cell_ids"], errors="ignore")),
+         "## Energy, per request and tier (percent in APE)\n\n" + lb2._md(agg(en, "ape", "covered", ["request", "tier"]), pct=("median_ape", "max_ape", "coverage")),
+         "## Missions, per request and tier\n\n" + lb2._md(agg(ms[ms["cell_id"] != ""], "ape", "covered", ["request", "tier"]),
+                                                            pct=("median_ape", "max_ape", "coverage")),
+         "## Peaks, per request and tier (coverage = measured peak inside the envelope)\n\n"
+         + lb2._md(pk.groupby(["request", "tier"]).agg(rows=("id", "size"), coverage=("covered", lambda x: float(x.dropna().astype(bool).mean())
+                                                                                         if x.notna().any() else float("nan"))).reset_index(),
+                   pct=("coverage",)),
+         "## Refusals (frozen reason; exploratory APE of the unrestricted prediction: what the refusal avoided)\n\n"
+         + lb2._md(frames["refusals"].drop(columns=["holdout"]), pct=("ape_unrestricted",)),
+         "## Wide-tier band coverage (exploratory, never gated)\n\n"
+         + (f"{int(wide['covered'].astype(bool).sum())} of {len(wide)} wide rows have the truth inside the widened band.\n" if len(wide) else "_no scored wide rows_\n"),
+         "## P5-b (a mission-3 profile uses both the camera and the radio)\n\n"
+         f"{'met' if len(m3a) else 'not met'}: {m3a['cell_id'].nunique()} scorable M3A cell(s).\n",
+         "## Phase-kind errors (mission cells; percent)\n\n"
+         + "".join(f"### {r} request\n\n" + lb2._md(lockbox4.kind_table(phases[phases["request"] == r]), pct=("median_ape",)) + "\n"
+                   for r in ("spec", "timed")),
+         "## Flags from lockbox 6 alone (the LLM holdout is not part of this report; `cli.py battery-ready --round r7` reads every score file)\n\n"
+         + _flag_table(frames, man)]
+    return "\n".join(L)
+
+
 # ------------------------------------------------------------------ command line
 
 def build_parser() -> argparse.ArgumentParser:
@@ -635,11 +1091,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--lm-calibration", default=str(LM_CALIBRATION))
     p.add_argument("--amendment-input", help="JSON: date, sealed_sha, timing_day, cross_day, p7_2 [, changes]")
     p.add_argument("--sealed-sha", help="sha256 of the sealed-data manifest (overrides the input file's)")
+    q = sub.add_parser("score", help="score the frozen predictions against the measured holdout cells (once; Task 20)")
+    q.add_argument("--allow-code-change", action="store_true", help="score although the code changed since the freeze (outputs say EXPLORATORY)")
     return ap
 
 
 def main(argv=None) -> int:
     a = build_parser().parse_args(argv)
+    if a.cmd == "score":
+        try:
+            out = score(settings.seed(), a.allow_code_change)
+        except (lb.LockboxError, ValueError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(out["label"])
+        print(f"scored -> {SCORE_OUT}; flags: cli.py battery-ready --round r7")
+        return 0
     try:
         out = freeze(settings.seed(), a.margin, a.n_jobs, a.timing_images, a.timing_missions, a.calibration, a.lm_calibration,
                      amendment_input(a.amendment_input, a.sealed_sha))

@@ -12,21 +12,21 @@ A request (model, imgsz, precision, threads, batch) lands in one of four tiers, 
                     reported "unchecked" in `Tier.unchecked`, not failed.
   wide              everything else (a quote with a wide band).
 
-Gates in the margin M (default 0.25) come from score frames passed in (lockbox 6, not yet measured):
-  energy   columns group, tier ("calibrated" | "blind-supported"; "blind" is an alias), ape (relative absolute energy error)
-  missions columns group, covered (bool: measured inside the 90 % band), half_width_rel (half-width / predicted energy),
-           optional tier (calibrated | blind-supported | blind)
-  peaks    columns group, covered (bool: measured peak inside the peak envelope), optional tier
-A NaN (or missing column) in a required column fails that gate with a reason. With a `tier` column in both the missions and peaks
-frames the CALIBRATED flag's G-band / G-peak use calibrated rows only; without it they pool all rows ("pooled across tiers").
-`group` is core / vit / llm. G-cal: worst calibrated ape <= M/2; G-blind: worst blind ape <= M; G-band: mission coverage >= 80 % and
-median half-width <= M/3; G-peak: peak coverage >= 90 %. BATTERY_READY_CALIBRATED needs G-cal, G-band, G-peak over all groups;
-_CORE / _VIT / _LLM need G-blind, G-band, G-peak over that group's rows (a group with no rows is not ready). The 99 % criterion uses the op graph's flops column
+Gates in the margin M (default 0.25, the freeze's value) come from the lockbox-6 / LLM-holdout score frames (P7-6; see `split_flags`):
+  energy   columns holdout, id, group, request (spec | timed), tier, role (gated | exploratory), ape, p7_2_status
+  missions columns holdout, group, request, tier, role, covered (measured inside the 90 % band), half_width_rel, p7_2_status
+  peaks    columns holdout, group, request, tier, role, covered (measured peak inside the peak envelope), p7_2_status
+Only gated rows enter a statistic; a frame without tier / request / role makes every gate not evaluable (nothing is pooled). A NaN in a
+gated row fails its gate with a reason; fewer than N_MIN rows is not evaluable. `group` is core / vit / llm. G-cal: worst calibrated ape
+<= M/2; G-blind: worst blind-supported ape <= M; G-band: mission coverage >= 80 % and median half-width <= M/3; G-peak: peak coverage
+>= 90 %. BATTERY_READY_CALIBRATED needs G-cal, G-band, G-peak over the timed calibrated rows of every group; _CORE / _VIT / _LLM need them over
+the spec blind-supported rows of that group (a group with no rows is not evaluable, not ready). The 99 % criterion uses the op graph's flops column
 (flops = 2 x MACs, so the share equals the static-MAC share).
 """
 from __future__ import annotations
 
 import dataclasses
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -41,7 +41,6 @@ COVERAGE_BAND, COVERAGE_PEAK = 0.80, 0.90
 GROUPS = ("core", "vit", "llm")
 LM_CLOCKS = frozenset({1500.0, 2000.0, 2400.0})     # the pinned clocks the LM model was trained at (P7-5)
 LLM_BLIND_REFUSE = "blind LLM not confirmed (LLM holdout pending)"
-POOLED = "pooled across tiers"
 NOT_SCORED = "not scored yet (lockbox 6 not measured)"
 SCORE_FILES = {"energy": "lockbox6_energy.csv", "missions": "lockbox6_missions.csv", "peaks": "lockbox6_peaks.csv"}
 OUT = Path(__file__).resolve().parent / "reports" / "r7"
@@ -351,77 +350,133 @@ def llm_blind_support(model, quant, seq, cpu_mhz, ctx: Context, threads: int = 4
     return Tier(BLIND, "blind-supported LLM (model_type, linear_params, seq and clock inside the training set)")
 
 
-# ------------------------------------------------------------------ gates
+# ------------------------------------------------------------------ gates (P7-6)
 
 TIER_ALIASES = {"blind": BLIND, BLIND: BLIND, CALIBRATED: CALIBRATED}
+N_MIN = 3                                           # rows a gate needs to be evaluable (P7-6); fewer is "not evaluable" = not met
+NOT_EVALUABLE = "not evaluable"
+HOLDOUT_SET = {"lockbox6": "lockbox6", "mission3": "lockbox6", "lmhold": "lmhold", "lmgen": "lmhold"}   # frame `holdout` -> the score set that wrote it
+FLAG_GROUP = {"CORE": "core", "VIT": "vit", "LLM": "llm"}
+_NEED = {"energy": ["ape"], "missions": ["covered", "half_width_rel"], "peaks": ["covered"]}
 
 
-def _rows(df, group=None, tier=None):
-    """Rows of `df` in `group` and, when asked and the frame has a tier column, of `tier` (aliases normalized)."""
+def _fail(gate: str, value: str) -> dict:
+    return {"gate": gate, "passed": False, "value": value, "p7_2": {}}
+
+
+def _p7_2(df) -> dict:
+    """{status: rows} of the non-empty `p7_2_status` labels of the rows a gate used (Ruling 94: the statistic is as pre-registered; the label is added)."""
+    if df is None or "p7_2_status" not in df.columns:
+        return {}
+    c = df["p7_2_status"]
+    s = c.astype(object).where(c.notna(), "").astype(str)
+    return {k: int(v) for k, v in s[s != ""].value_counts().items()}
+
+
+def _label(p7: dict) -> str:
+    return "" if not p7 else "; P7-2 status of the rows: " + ", ".join(f"{k} {v}" for k, v in sorted(p7.items()))
+
+
+def _gate(name: str, df, kind: str, request: str, tier: str, group: str | None, m: float) -> dict:
+    """One gate over the rows of `df` with role gated, `request`, `tier` (aliases normalized) and `group` (None: every group).
+    The rows' `role`, `request` and `tier` columns are required (a frame without them is not evaluable, never pooled). `kind` is energy
+    (max ape <= m_bound), missions (coverage >= 80 % and median half_width_rel <= M/3) or peaks (coverage >= 90 %)."""
     if df is None or not len(df):
-        return df
-    if group is not None:
-        df = df[df["group"] == group]
-    if tier is not None and "tier" in df.columns:
-        df = df[df["tier"].map(lambda t: TIER_ALIASES.get(t, t)) == tier]
-    return df
+        return _fail(name, f"{NOT_EVALUABLE}: no {kind} frame rows")
+    need = ["role", "request", "tier"] + (["group"] if group else [])
+    if (miss := [c for c in need if c not in df.columns]):
+        return _fail(name, f"{NOT_EVALUABLE}: the {kind} frame has no {', '.join(miss)} column")
+    sel = df[(df["role"] == "gated") & (df["request"] == request) & (df["tier"].map(lambda t: TIER_ALIASES.get(t, t)) == tier)]
+    if group:
+        sel = sel[sel["group"] == group]
+    n = int(sel["id"].nunique()) if kind == "energy" and "id" in sel.columns else len(sel)
+    if n == 0:
+        return _fail(name, f"{NOT_EVALUABLE}: no gated {request} {tier} rows" + (f" of group {group}" if group else ""))
+    if n < N_MIN:
+        return _fail(name, f"{NOT_EVALUABLE}: {n} rows < N_MIN {N_MIN}")
+    p7 = _p7_2(sel)
+    bad = [c for c in _NEED[kind] if c not in sel.columns or sel[c].isna().any()]
+    if bad:
+        return {**_fail(name, f"NaN or missing in {', '.join(bad)} ({NOT_EVALUABLE} for those rows)"), "p7_2": p7}
+    if kind == "energy":
+        limit = m if tier == BLIND else m / 2
+        w = float(sel["ape"].max())
+        ok, value = w <= limit, f"worst {100 * w:.1f} % vs <= {100 * limit:.2f} % (n {n})"
+    elif kind == "missions":
+        cov, hw = float(sel["covered"].astype(bool).mean()), float(sel["half_width_rel"].median())
+        ok = cov >= COVERAGE_BAND and hw <= m / 3
+        value = f"coverage {100 * cov:.0f} % (>= 80 %), median half-width {100 * hw:.1f} % (<= {100 * m / 3:.1f} %) (n {n})"
+    else:
+        cov = float(sel["covered"].astype(bool).mean())
+        ok, value = cov >= COVERAGE_PEAK, f"coverage {100 * cov:.0f} % (>= 90 %) (n {n})"
+    return {"gate": name, "passed": bool(ok), "value": value + _label(p7), "p7_2": p7}
 
 
-def _empty(name):
-    return {"gate": name, "passed": False, "value": "no rows"}
+def _scored_holdouts(frames: dict):
+    """The score sets present: `frames["scored"]` when given, else the sets of the `holdout` columns; None when neither says (no check)."""
+    if frames.get("scored") is not None:
+        return set(frames["scored"])
+    got = {HOLDOUT_SET.get(h, h) for k in ("energy", "missions", "peaks") if frames.get(k) is not None and "holdout" in frames[k].columns
+           for h in frames[k]["holdout"].dropna().unique()}
+    return got or None
 
 
-def _nan(df, cols, name):
-    """A failing gate row naming the NaN columns, or None when every required value is present (a NaN is never a pass)."""
-    bad = [c for c in cols if c not in df.columns or df[c].isna().any()]
-    return None if not bad else {"gate": name, "passed": False, "value": f"NaN or missing in {', '.join(bad)}"}
-
-
-def _worst(df, limit: float, name: str) -> dict:
-    if df is None or not len(df):
-        return _empty(name)
-    if (r := _nan(df, ["ape", "tier"], name)):      # M3: without the tier column blind and calibrated rows would pool
-        return r
-    w = float(df["ape"].max())
-    return {"gate": name, "passed": w <= limit, "value": f"worst {100 * w:.1f} % vs <= {100 * limit:.2f} %"}
-
-
-def _band(df, m: float, name: str = "G-band") -> dict:
-    if df is None or not len(df):
-        return _empty(name)
-    if (r := _nan(df, ["covered", "half_width_rel"], name)):
-        return r
-    cov, hw = float(df["covered"].astype(bool).mean()), float(df["half_width_rel"].median())
-    return {"gate": name, "passed": cov >= COVERAGE_BAND and hw <= m / 3,
-            "value": f"coverage {100 * cov:.0f} % (>= 80 %), median half-width {100 * hw:.1f} % (<= {100 * m / 3:.1f} %)"}
-
-
-def _peak(df, name: str = "G-peak") -> dict:
-    if df is None or not len(df):
-        return _empty(name)
-    if (r := _nan(df, ["covered"], name)):
-        return r
-    cov = float(df["covered"].astype(bool).mean())
-    return {"gate": name, "passed": cov >= COVERAGE_PEAK, "value": f"coverage {100 * cov:.0f} % (>= 90 %)"}
-
-
-def split_flags(frames: dict, m: float = MARGIN) -> dict:
-    """{flag: {"ready": bool, "gates": [{gate, passed, value}], "note": str}} for BATTERY_READY_CALIBRATED / _CORE / _VIT / _LLM.
-    The missions and peaks frames may carry a `tier` column: then the CALIBRATED flag's G-band / G-peak use only calibrated rows;
-    without it they pool every row and the note says "pooled across tiers"."""
+def split_flags(frames: dict, m: float = MARGIN, frozen_m: float | None = None) -> dict:
+    """{flag: {"ready", "gates": [{gate, passed, value, p7_2}], "note", "exploratory", "p7_2"}} for BATTERY_READY_CALIBRATED / _CORE / _VIT / _LLM,
+    the table of P7-6 exactly. Frames (`energy`, `missions`, `peaks`, from `read_score_frames`) carry `role`, `request`, `tier` and, for the
+    group flags, `group`; a frame without one of those columns makes every gate that needs it not evaluable (nothing is pooled). Rows with
+    role exploratory, or tier wide / refuse, never enter a statistic. CALIBRATED: gated timed calibrated rows of every group (energy max
+    ape <= M/2; missions coverage >= 80 % and median half_width_rel <= M/3; peaks coverage >= 90 %). CORE / VIT / LLM: gated spec
+    blind-supported rows of that group (energy max ape <= M, the same band and peak gates). Fewer than N_MIN rows (configurations for energy,
+    cells otherwise) is not evaluable, which is not met. A flag whose holdout is not in `frames["scored"]` prints "not evaluable:
+    <holdout> not scored" (CALIBRATED needs lmhold only when `frames["llm_calibrated_enabled"]`, P4-c, which defaults to True).
+    `m` other than `frozen_m` (default: `frames["frozen_m"]`, else MARGIN) marks the flag exploratory. Gates report the `p7_2_status` counts
+    of their rows (Ruling 94)."""
     en, ms, pk = (frames.get(k) for k in ("energy", "missions", "peaks"))
-    tiered = all(f is not None and "tier" in f.columns for f in (ms, pk))
-    cal_ms, cal_pk = (_rows(ms, tier=CALIBRATED), _rows(pk, tier=CALIBRATED)) if tiered else (ms, pk)
-    out = {"BATTERY_READY_CALIBRATED": ([_worst(_rows(en, tier=CALIBRATED), m / 2, "G-cal"), _band(cal_ms, m), _peak(cal_pk)],
-                                        "" if tiered else POOLED)}
-    for g in GROUPS:
-        out[f"BATTERY_READY_{g.upper()}"] = ([_worst(_rows(en, g, BLIND), m, "G-blind"), _band(_rows(ms, g), m), _peak(_rows(pk, g))], "")
-    return {k: {"ready": all(x["passed"] for x in v[0]), "gates": v[0], "note": v[1]} for k, v in out.items()}
+    frozen_m = frozen_m if frozen_m is not None else frames.get("frozen_m", MARGIN)
+    exploratory = abs(m - frozen_m) > 1e-12
+    scored = _scored_holdouts(frames)
+    llm_cal = frames.get("llm_calibrated_enabled", True)
+    out = {}
+    for name, (tier, request, group) in {"CALIBRATED": (CALIBRATED, "timed", None), **{k: (BLIND, "spec", g) for k, g in FLAG_GROUP.items()}}.items():
+        need = {"lmhold"} if name == "LLM" else {"lockbox6"} | ({"lmhold"} if name == "CALIBRATED" and llm_cal else set())
+        missing = sorted(need - scored) if scored is not None else []
+        if missing:
+            gates = [_fail(g, f"{NOT_EVALUABLE}: {', '.join(missing)} not scored") for g in ("G-cal" if name == "CALIBRATED" else "G-blind", "G-band", "G-peak")]
+        else:
+            gates = [_gate("G-cal" if tier == CALIBRATED else "G-blind", en, "energy", request, tier, group, m),
+                     _gate("G-band", ms, "missions", request, tier, group, m), _gate("G-peak", pk, "peaks", request, tier, group, m)]
+        p7: dict = {}
+        for g in gates:
+            for k, v in g["p7_2"].items():
+                p7[k] = p7.get(k, 0) + v
+        out[f"BATTERY_READY_{name}"] = {"ready": all(g["passed"] for g in gates), "gates": gates, "exploratory": bool(exploratory), "p7_2": p7,
+                                        "note": f"exploratory: margin {m:g} is not the frozen M {frozen_m:g}" if exploratory else ""}
+    return out
+
+
+def _frozen(d: Path) -> dict:
+    """{frozen_m, llm_calibrated_enabled} of `d/frozen/rules.json` when it exists (the freeze's record), else {} (defaults: MARGIN, P4-c required)."""
+    p = d / "frozen" / "rules.json"
+    if not p.is_file():
+        return {}
+    r = json.loads(p.read_text())
+    return {"frozen_m": float(r["margin"]), "llm_calibrated_enabled": bool(r["llm_calibrated_enabled"])}
 
 
 def read_score_frames(out_dir=None):
-    """The lockbox-6 score frames of `out_dir` (default reports/r7), or None when any file is missing."""
+    """The score frames of `out_dir` (default reports/r7): `lockbox6_{energy,missions,peaks}.csv` and `lmhold_*` concatenated into one frame each
+    (a `holdout` column marks the rows), plus `scored` (the sets whose three files exist: a partial set counts as not scored) and the freeze's
+    `frozen_m` / `llm_calibrated_enabled` when `frozen/rules.json` exists. None when no set is scored (then `battery-ready` says so)."""
     d = Path(out_dir or OUT)
-    if not all((d / n).is_file() for n in SCORE_FILES.values()):
+    scored, parts = set(), {k: [] for k in SCORE_FILES}
+    for prefix in ("lockbox6", "lmhold"):
+        names = {k: n.replace("lockbox6", prefix) for k, n in SCORE_FILES.items()}
+        if all((d / n).is_file() for n in names.values()):
+            scored.add(prefix)
+            for k, n in names.items():
+                parts[k].append(pd.read_csv(d / n))
+    if not scored:
         return None
-    return {k: pd.read_csv(d / n) for k, n in SCORE_FILES.items()}
+    out = {k: pd.concat(v, ignore_index=True) for k, v in parts.items()}
+    return {**out, "scored": scored, **_frozen(d)}

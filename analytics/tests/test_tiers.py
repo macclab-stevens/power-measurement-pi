@@ -70,49 +70,9 @@ def test_refuse_rules_name_the_rule():
     assert blind(llm=True).reason.endswith(mission.NO_LM_DATA)
 
 
-def frames(cal=0.12, blind_=0.24, cov=0.85, hw=0.08, peak=0.95):
-    en = pd.DataFrame({"group": ["core", "vit", "llm"] * 2, "tier": ["calibrated"] * 3 + ["blind"] * 3,
-                       "ape": [0.01, cal, 0.02, blind_, 0.1, 0.1]})
-    n = 20
-    ms = pd.DataFrame({"group": ["core"] * n + ["vit"] * n + ["llm"] * n, "covered": [i < cov * n for i in range(n)] * 3,
-                       "half_width_rel": [hw] * (3 * n)})
-    pk = pd.DataFrame({"group": ["core"] * n + ["vit"] * n + ["llm"] * n, "covered": [i < peak * n for i in range(n)] * 3})
-    return {"energy": en, "missions": ms, "peaks": pk}
-
-
-def test_gate_arithmetic_in_m():
-    assert all(r["ready"] for r in tiers.split_flags(frames()).values())
-    f = lambda **k: tiers.split_flags(frames(**k))                         # noqa: E731
-    assert f(cal=0.125)["BATTERY_READY_CALIBRATED"]["ready"]               # M/2 = 0.125 inclusive
-    assert not f(cal=0.13)["BATTERY_READY_CALIBRATED"]["ready"]
-    assert not f(blind_=0.26)["BATTERY_READY_CORE"]["ready"] and f(blind_=0.26)["BATTERY_READY_VIT"]["ready"]
-    assert not f(cov=0.75)["BATTERY_READY_CORE"]["ready"]
-    assert not f(hw=0.09)["BATTERY_READY_CORE"]["ready"] and f(hw=0.08)["BATTERY_READY_CORE"]["ready"]  # M/3 = 0.0833
-    assert not f(peak=0.85)["BATTERY_READY_LLM"]["ready"]
-    assert tiers.split_flags(frames(blind_=0.35), m=0.40)["BATTERY_READY_CORE"]["ready"]   # M is a parameter
-
-
-def test_split_flags_are_independent():
-    fr = frames()
-    fr["energy"].loc[(fr["energy"]["group"] == "vit") & (fr["energy"]["tier"] == "blind"), "ape"] = 0.5
-    r = tiers.split_flags(fr)
-    assert [k for k, v in r.items() if not v["ready"]] == ["BATTERY_READY_VIT"]
-    fr["energy"] = fr["energy"][fr["energy"]["group"] != "llm"]            # a group with no rows is not ready
-    assert not tiers.split_flags(fr)["BATTERY_READY_LLM"]["ready"]
-
-
 def test_cli_not_scored(tmp_path, capsys):
     assert cli.main(["battery-ready", "--round", "r7", "--scores", str(tmp_path)]) == 0
     assert capsys.readouterr().out.strip() == "not scored yet (lockbox 6 not measured)"
-
-
-def test_cli_scored_prints_four_flags(tmp_path, capsys):
-    for k, df in frames().items():
-        df.to_csv(tmp_path / tiers.SCORE_FILES[k], index=False)
-    assert cli.main(["battery-ready", "--round", "r7", "--scores", str(tmp_path)]) == 0
-    out = capsys.readouterr().out
-    for g in ("CALIBRATED", "CORE", "VIT", "LLM"):
-        assert f"BATTERY_READY_{g}: true" in out
 
 
 def test_fp16_flag_text():
@@ -138,91 +98,6 @@ def test_llm_ruling_33():
     assert tiers.tier_of(Request("smollm2-135m", llm=True, seq=128, threads=2), LMCTX).tier == "refuse"
 
 
-@pytest.mark.parametrize("col,val", [("ape", float("nan")), ("covered", float("nan")), ("half_width_rel", float("nan"))])
-def test_nan_fails_gate_with_reason(col, val):
-    fr = frames()
-    key = "energy" if col == "ape" else "missions" if col == "half_width_rel" else "peaks"
-    if col == "covered":
-        fr["missions"] = fr["missions"].astype({"covered": float})
-        fr["missions"].loc[0, "covered"] = val                                  # core group's mission row
-        r = tiers.split_flags(fr)["BATTERY_READY_CORE"]
-    else:
-        fr[key] = fr[key].astype({col: float})
-        fr[key].loc[fr[key].index[0] if key != "energy" else 3, col] = val       # core blind row for energy
-        r = tiers.split_flags(fr)["BATTERY_READY_CORE"]
-    assert not r["ready"] and any("NaN" in g["value"] for g in r["gates"] if not g["passed"])
-
-
-def test_nan_peak_covered_and_calibrated_ape():
-    fr = frames()
-    fr["peaks"] = fr["peaks"].astype({"covered": float})
-    fr["peaks"].loc[0, "covered"] = float("nan")
-    assert not tiers.split_flags(fr)["BATTERY_READY_CORE"]["ready"]
-    fr = frames()
-    fr["energy"].loc[0, "ape"] = float("nan")
-    assert not tiers.split_flags(fr)["BATTERY_READY_CALIBRATED"]["ready"]
-
-
-def test_calibrated_uses_tier_column_or_pools():
-    fr = frames()
-    r = tiers.split_flags(fr)["BATTERY_READY_CALIBRATED"]
-    assert r["note"] == "pooled across tiers"
-    fr["missions"]["tier"] = ["blind"] * 20 + ["calibrated"] * 40
-    fr["peaks"]["tier"] = ["blind"] * 20 + ["calibrated"] * 40
-    fr["missions"].loc[:19, "covered"] = False                                  # bad rows are all blind
-    r = tiers.split_flags(fr)["BATTERY_READY_CALIBRATED"]
-    assert r["ready"] and r["note"] == ""
-    fr["missions"].loc[20:, "covered"] = False                                  # now the calibrated rows are bad
-    assert not tiers.split_flags(fr)["BATTERY_READY_CALIBRATED"]["ready"]
-
-
-def test_tier_aliases_in_energy_frame():
-    fr = frames()
-    fr["energy"]["tier"] = fr["energy"]["tier"].replace({"blind": "blind-supported"})
-    assert tiers.split_flags(fr)["BATTERY_READY_CORE"]["ready"]
-    fr["energy"].loc[3, "ape"] = 0.3
-    assert not tiers.split_flags(fr)["BATTERY_READY_CORE"]["ready"]
-
-
-def _band_frames(covered_n, n=10, hw=0.08, hws=None, group="core"):
-    ms = pd.DataFrame({"group": group, "covered": [i < covered_n for i in range(n)],
-                       "half_width_rel": hws if hws is not None else [hw] * n})
-    pk = pd.DataFrame({"group": group, "covered": [i < covered_n for i in range(n)]})
-    en = pd.DataFrame({"group": [group] * 2, "tier": ["calibrated", "blind"], "ape": [0.01, 0.01]})
-    return {"energy": en, "missions": ms, "peaks": pk}
-
-
-def test_boundaries_exact():
-    r = lambda fr, f="BATTERY_READY_CORE": tiers.split_flags(fr)[f]       # noqa: E731
-    assert [g["passed"] for g in r(_band_frames(8))["gates"]][1] is True          # 80 % band coverage
-    assert [g["passed"] for g in r(_band_frames(7, n=10))["gates"]][1] is False
-    assert [g["passed"] for g in r(_band_frames(9))["gates"]][2] is True          # 90 % peak coverage
-    assert [g["passed"] for g in r(_band_frames(89, n=100))["gates"]][2] is False
-    assert [g["passed"] for g in r(_band_frames(10, hw=0.25 / 3))["gates"]][1] is True   # half-width exactly M/3
-    assert [g["passed"] for g in r(_band_frames(10, hw=0.0834))["gates"]][1] is False
-
-
-def test_median_not_mean_half_width():
-    fr = _band_frames(10, hws=[0.01] * 8 + [0.9, 0.9])                  # mean 0.188 > M/3, median 0.01
-    assert tiers.split_flags(fr)["BATTERY_READY_CORE"]["gates"][1]["passed"]
-
-
-def test_group_filtering_differs():
-    fr = _band_frames(10)
-    fr["missions"] = pd.concat([fr["missions"], pd.DataFrame({"group": "vit", "covered": [False] * 5, "half_width_rel": 0.5})])
-    fr["peaks"] = pd.concat([fr["peaks"], pd.DataFrame({"group": "vit", "covered": [False] * 5})])
-    fr["energy"] = pd.concat([fr["energy"], pd.DataFrame({"group": ["vit"], "tier": ["blind"], "ape": [0.01]})])
-    r = tiers.split_flags(fr)
-    assert r["BATTERY_READY_CORE"]["ready"] and not r["BATTERY_READY_VIT"]["ready"]
-
-
-def test_calibrated_band_and_peak_gates():
-    r = tiers.split_flags(_band_frames(10))["BATTERY_READY_CALIBRATED"]
-    assert r["ready"] and [g["gate"] for g in r["gates"]] == ["G-cal", "G-band", "G-peak"]
-    assert not tiers.split_flags(_band_frames(7))["BATTERY_READY_CALIBRATED"]["gates"][1]["passed"]
-    assert not tiers.split_flags(_band_frames(8))["BATTERY_READY_CALIBRATED"]["gates"][2]["passed"]
-
-
 def test_more_tier_rules():
     assert blind(macs=1e7).tier == "wide"                                        # below the training range
     big = 1e9
@@ -235,17 +110,6 @@ def test_more_tier_rules():
 def test_fp16_flag_full_text():
     assert mission.FP16_FLAG == ("fp16 speed on the Pi 5 CPU is model-dependent (resnet18 ran 1.6x faster, vit_b_16 about 200x "
                                  "slower than fp32); fp16 is not quoted until fp16 power data exists (Phase 3)")
-
-
-def test_energy_gates_need_the_tier_column():
-    """M3: an energy frame without `tier` must not pool blind and calibrated rows."""
-    fr = frames()
-    no_tier = {**fr, "energy": fr["energy"].drop(columns=["tier"])}
-    flags = tiers.split_flags(no_tier)
-    g = flags["BATTERY_READY_CALIBRATED"]["gates"][0]
-    assert g["gate"] == "G-cal" and not g["passed"] and "tier" in g["value"]
-    assert not flags["BATTERY_READY_CORE"]["gates"][0]["passed"] and "tier" in flags["BATTERY_READY_CORE"]["gates"][0]["value"]
-    assert tiers.split_flags(fr)["BATTERY_READY_CALIBRATED"]["gates"][0]["passed"]
 
 
 # ---- Task 6: the LM model and LM timings in the quote path (Ruling 33, protocol P4 "On a miss", S8, S9) -------------------------
@@ -602,3 +466,251 @@ def test_with_lm_rates_calibrated_record_drops_the_uncalibrated_flag_and_names_t
     plain = lm.LMTiming("smollm2-135m", 128, "fp32", 2400, 2.0, 40.0, (), "x")
     assert not plain.calibrated and plain.calibration_sha256 is None
     assert tiers.with_lm_rates([gen], _lmctx(plain), {})[1] == [tiers.LM_SCALE_FLAG]
+
+
+# ---- Task 11: split_flags, the P7-6 table exactly ------------------------------------------------------------------------------
+def _en(group, request, tier, ape, n=3, role="gated", holdout="lockbox6", p7="", start=0):
+    return pd.DataFrame({"holdout": holdout, "id": [f"{group}{request[0]}{tier[0]}{i + start}" for i in range(n)], "group": group,
+                         "request": request, "tier": tier, "role": role, "ape": ape, "p7_2_status": p7})
+
+
+def _ms(group, request, tier, n=10, cov=1.0, hw=0.05, role="gated", holdout="mission3", p7=""):
+    return pd.DataFrame({"holdout": holdout, "cell_id": [f"{group}{request}{tier}{i}" for i in range(n)], "group": group, "request": request,
+                         "tier": tier, "role": role, "covered": [i < cov * n for i in range(n)], "half_width_rel": hw, "p7_2_status": p7})
+
+
+def _pk(group, request, tier, n=10, cov=1.0, role="gated", holdout="lockbox6", p7=""):
+    d = _ms(group, request, tier, n, cov, role=role, holdout=holdout, p7=p7)
+    return d.drop(columns=["half_width_rel"])
+
+
+def good(cal=0.12, blind_=0.24, cov=1.0, hw=0.05, peak=1.0, groups=tiers.GROUPS, scored=("lockbox6", "lmhold")):
+    """Frames in which every flag is met: per group blind spec rows, calibrated timed rows, mission and peak cells."""
+    en = pd.concat([_en(g, "spec", "blind-supported", blind_) for g in groups] + [_en(g, "timed", "calibrated", cal) for g in groups])
+    ms = pd.concat([_ms(g, r, t, cov=cov, hw=hw) for g in groups for r, t in (("spec", "blind-supported"), ("timed", "calibrated"))])
+    pk = pd.concat([_pk(g, r, t, cov=peak) for g in groups for r, t in (("spec", "blind-supported"), ("timed", "calibrated"))])
+    return {"energy": en, "missions": ms, "peaks": pk, "scored": set(scored), "llm_calibrated_enabled": True}
+
+
+def flags(fr, **kw):
+    return tiers.split_flags(fr, **kw)
+
+
+def ready(fr, name, **kw):
+    return flags(fr, **kw)[f"BATTERY_READY_{name}"]["ready"]
+
+
+def test_every_flag_met_on_good_frames():
+    r = flags(good())
+    assert [k for k, v in r.items() if v["ready"]] == [f"BATTERY_READY_{g}" for g in ("CALIBRATED", "CORE", "VIT", "LLM")]
+    assert [g["gate"] for g in r["BATTERY_READY_CORE"]["gates"]] == ["G-blind", "G-band", "G-peak"]
+    assert [g["gate"] for g in r["BATTERY_READY_CALIBRATED"]["gates"]] == ["G-cal", "G-band", "G-peak"]
+
+
+def test_gate_arithmetic_in_m_and_bounds():
+    assert ready(good(cal=0.125), "CALIBRATED") and not ready(good(cal=0.1251), "CALIBRATED")      # M / 2 inclusive
+    assert ready(good(blind_=0.25), "CORE") and not ready(good(blind_=0.2501), "CORE")             # M inclusive
+    assert ready(good(blind_=0.35), "CORE", m=0.40, frozen_m=0.40)                                 # M is a parameter
+    assert ready(good(cov=0.8), "CORE") and not ready(good(cov=0.7), "CORE")                       # 80 % band coverage
+    assert ready(good(hw=0.25 / 3), "CORE") and not ready(good(hw=0.0834), "CORE")                 # median half-width M / 3
+    assert ready(good(peak=0.9), "VIT") and not ready(good(peak=0.8), "VIT")                       # 90 % peak coverage
+    assert not ready(good(peak=0.8), "CALIBRATED") and not ready(good(cov=0.7), "CALIBRATED")
+
+
+def test_median_not_mean_half_width():
+    fr = good()
+    ms = _ms("core", "spec", "blind-supported", n=10)
+    ms["half_width_rel"] = [0.01] * 8 + [0.9, 0.9]                        # mean 0.188 > M/3, median 0.01
+    fr["missions"] = pd.concat([ms, fr["missions"][~((fr["missions"]["group"] == "core") & (fr["missions"]["request"] == "spec"))]])
+    assert flags(fr)["BATTERY_READY_CORE"]["gates"][1]["passed"]
+
+
+def test_flags_are_independent_and_filter_by_group():
+    fr = good()
+    fr["energy"].loc[(fr["energy"]["group"] == "vit") & (fr["energy"]["request"] == "spec"), "ape"] = 0.5
+    r = flags(fr)
+    assert [k for k, v in r.items() if not v["ready"]] == ["BATTERY_READY_VIT"]
+    fr = good(groups=("core", "vit"))                                   # a group with no rows is not evaluable, not ready
+    r = flags(fr)["BATTERY_READY_LLM"]
+    assert not r["ready"] and all(g["value"].startswith("not evaluable") for g in r["gates"])
+
+
+def test_the_request_and_tier_filters_of_each_flag():
+    fr = good()
+    bad = _en("core", "timed", "calibrated", 0.9, start=10)             # a bad calibrated row never enters CORE (spec rows only)
+    fr["energy"] = pd.concat([fr["energy"], bad])
+    assert ready(fr, "CORE") and not ready(fr, "CALIBRATED")
+    fr = good()
+    fr["energy"] = pd.concat([fr["energy"], _en("core", "spec", "blind-supported", 0.9, start=10)])   # a bad blind row never enters CALIBRATED
+    assert ready(fr, "CALIBRATED") and not ready(fr, "CORE")
+    fr = good()
+    fr["energy"] = pd.concat([fr["energy"], _en("core", "timed", "blind-supported", 0.9, start=20)])  # a timed blind row enters neither
+    assert all(v["ready"] for v in flags(fr).values())
+
+
+def test_wide_refuse_and_exploratory_rows_never_enter_a_statistic():
+    fr = good()
+    junk = [_en("core", "spec", "wide", 0.9, start=30), _en("core", "spec", "refuse", 0.9, start=40),
+            _en("core", "spec", "blind-supported", 0.9, role="exploratory", start=50),
+            _en("core", "timed", "calibrated", 0.9, role="exploratory", start=60)]
+    fr["energy"] = pd.concat([fr["energy"], *junk])
+    fr["missions"] = pd.concat([fr["missions"], _ms("core", "spec", "wide", cov=0.0), _ms("core", "spec", "blind-supported", cov=0.0, role="exploratory"),
+                                _ms("core", "timed", "calibrated", cov=0.0, role="exploratory")])
+    fr["peaks"] = pd.concat([fr["peaks"], _pk("core", "spec", "refuse", cov=0.0), _pk("core", "timed", "calibrated", cov=0.0, role="exploratory")])
+    assert all(v["ready"] for v in flags(fr).values())
+
+
+def test_role_not_numbers_decides():
+    """A refused row that carries numbers (its unrestricted prediction) stays out; a gated row without a number fails the gate."""
+    fr = good()
+    nan = _en("core", "spec", "blind-supported", float("nan"), n=1, start=70)
+    fr["energy"] = pd.concat([fr["energy"], nan])
+    r = flags(fr)["BATTERY_READY_CORE"]
+    assert not r["ready"] and "NaN" in r["gates"][0]["value"] and r["gates"][0]["gate"] == "G-blind"
+
+
+def test_n_min_and_not_evaluable_values():
+    fr = good()
+    fr["energy"] = fr["energy"][~((fr["energy"]["group"] == "core") & (fr["energy"]["request"] == "spec"))]
+    fr["energy"] = pd.concat([fr["energy"], _en("core", "spec", "blind-supported", 0.01, n=2, start=80)])      # 2 configurations < N_MIN
+    g = flags(fr)["BATTERY_READY_CORE"]["gates"][0]
+    assert not g["passed"] and g["value"].startswith("not evaluable") and "2" in g["value"]
+    fr["energy"] = pd.concat([fr["energy"], _en("core", "spec", "blind-supported", 0.01, n=1, start=90)])      # 3 are enough
+    assert flags(fr)["BATTERY_READY_CORE"]["gates"][0]["passed"]
+    fr = good()
+    fr["missions"] = pd.concat([_ms("core", "spec", "blind-supported", n=2),
+                                fr["missions"][~((fr["missions"]["group"] == "core") & (fr["missions"]["request"] == "spec"))]])
+    g = flags(fr)["BATTERY_READY_CORE"]["gates"][1]
+    assert not g["passed"] and g["value"].startswith("not evaluable")
+    fr = good()
+    fr["peaks"] = fr["peaks"][~((fr["peaks"]["group"] == "core") & (fr["peaks"]["request"] == "spec"))]
+    g = flags(fr)["BATTERY_READY_CORE"]["gates"][2]
+    assert not g["passed"] and g["value"].startswith("not evaluable")
+
+
+def test_an_llm_configuration_counts_once_with_two_phase_rows():
+    fr = good()
+    llm = _en("llm", "spec", "blind-supported", 0.1, n=2)
+    llm2 = llm.assign(phase="decode")
+    fr["energy"] = pd.concat([fr["energy"][~((fr["energy"]["group"] == "llm") & (fr["energy"]["request"] == "spec"))], llm.assign(phase="prefill"), llm2])
+    g = flags(fr)["BATTERY_READY_LLM"]["gates"][0]
+    assert not g["passed"] and g["value"].startswith("not evaluable")                  # 4 rows, 2 configurations
+    fr["energy"] = pd.concat([fr["energy"], _en("llm", "spec", "blind-supported", 0.1, n=1, start=5)])
+    assert flags(fr)["BATTERY_READY_LLM"]["gates"][0]["passed"]
+
+
+def test_frames_without_tier_request_or_role_make_every_gate_not_evaluable():
+    for drop in ("tier", "request", "role"):
+        fr = good()
+        fr = {**fr, **{k: fr[k].drop(columns=[drop]) for k in ("energy", "missions", "peaks")}}
+        r = flags(fr)
+        assert not any(v["ready"] for v in r.values())
+        for v in r.values():
+            assert all(g["value"].startswith("not evaluable") and drop in g["value"] for g in v["gates"])
+    assert not tiers.split_flags({}) ["BATTERY_READY_CORE"]["ready"]
+
+
+def test_nan_in_a_gated_row_fails_with_a_reason():
+    fr = good()
+    fr["missions"] = fr["missions"].astype({"covered": float})
+    fr["missions"].loc[fr["missions"].index[0], "covered"] = float("nan")             # core spec mission row
+    g = flags(fr)["BATTERY_READY_CORE"]["gates"][1]
+    assert not g["passed"] and "NaN" in g["value"]
+    fr = good()
+    fr["peaks"] = fr["peaks"].astype({"covered": float})
+    fr["peaks"].loc[fr["peaks"].index[0], "covered"] = float("nan")
+    assert not ready(fr, "CORE") and "NaN" in flags(fr)["BATTERY_READY_CORE"]["gates"][2]["value"]
+    fr = good()
+    fr["energy"].loc[fr["energy"].index[-1], "ape"] = float("nan")                      # a calibrated row
+    assert not ready(fr, "CALIBRATED")
+
+
+def test_tier_alias_blind():
+    fr = good()
+    fr["energy"]["tier"] = fr["energy"]["tier"].replace({"blind-supported": "blind"})
+    assert ready(fr, "CORE")
+
+
+def test_holdout_not_scored_message():
+    fr = good(scored=("lockbox6",))
+    r = flags(fr)["BATTERY_READY_LLM"]
+    assert not r["ready"] and all(g["value"] == "not evaluable: lmhold not scored" for g in r["gates"])
+    assert ready(fr, "CORE") and ready(fr, "VIT")
+    assert not ready(fr, "CALIBRATED") and "lmhold not scored" in flags(fr)["BATTERY_READY_CALIBRATED"]["gates"][0]["value"]
+    fr["llm_calibrated_enabled"] = False                                                 # P4-c not met: the LLM holdout is not needed
+    assert ready(fr, "CALIBRATED")
+    r = flags(good(scored=("lmhold",)))["BATTERY_READY_CORE"]
+    assert not r["ready"] and "lockbox6 not scored" in r["gates"][0]["value"]
+
+
+def test_margin_other_than_the_frozen_one_is_exploratory():
+    r = flags(good(blind_=0.35), m=0.40, frozen_m=0.25)["BATTERY_READY_CORE"]
+    assert r["ready"] and r["exploratory"] and "exploratory" in r["note"]
+    r = flags(good(), m=0.25, frozen_m=0.25)["BATTERY_READY_CORE"]
+    assert not r["exploratory"] and r["note"] == ""
+
+
+def test_p7_2_status_is_reported_with_the_calibrated_gates():
+    fr = good()
+    fr["energy"].loc[fr["energy"]["request"] == "timed", "p7_2_status"] = "nominal"
+    fr["missions"].loc[fr["missions"]["request"] == "timed", "p7_2_status"] = "not met"
+    r = flags(fr)["BATTERY_READY_CALIBRATED"]
+    assert r["ready"]                                                                   # the value is computed as pre-registered, the label is added
+    cal, band, peak = r["gates"]
+    assert cal["p7_2"] == {"nominal": 9} and "nominal" in cal["value"]
+    assert band["p7_2"] == {"not met": 30} and "not met" in band["value"]
+    assert peak["p7_2"] == {} and flags(fr)["BATTERY_READY_CORE"]["gates"][0]["p7_2"] == {}
+
+
+def test_read_score_frames_concatenates_and_reports_missing_sets(tmp_path):
+    assert tiers.read_score_frames(tmp_path) is None
+    fr = good(scored=())
+    for k in ("energy", "missions", "peaks"):
+        fr[k][fr[k]["group"] != "llm"].to_csv(tmp_path / f"lockbox6_{k}.csv", index=False)
+    got = tiers.read_score_frames(tmp_path)
+    assert got["scored"] == {"lockbox6"} and set(got["energy"]["group"]) == {"core", "vit"}
+    assert ready(got, "CORE") and not ready(got, "LLM") and "lmhold not scored" in flags(got)["BATTERY_READY_LLM"]["gates"][0]["value"]
+    for k in ("energy", "missions", "peaks"):
+        fr[k][fr[k]["group"] == "llm"].assign(holdout="lmhold").to_csv(tmp_path / f"lmhold_{k}.csv", index=False)
+    got = tiers.read_score_frames(tmp_path)
+    assert got["scored"] == {"lockbox6", "lmhold"} and set(got["energy"]["group"]) == {"core", "vit", "llm"}
+    assert all(v["ready"] for v in flags(got).values())
+    (tmp_path / "lmhold_peaks.csv").unlink()                                             # a partial set is reported per gate, not read
+    got = tiers.read_score_frames(tmp_path)
+    assert got["scored"] == {"lockbox6"}
+
+
+def test_read_score_frames_reads_the_frozen_margin_and_p4c(tmp_path):
+    import json
+    for k, df in good(scored=()).items():
+        if k in ("energy", "missions", "peaks"):
+            df.to_csv(tmp_path / f"lockbox6_{k}.csv", index=False)
+    (tmp_path / "frozen").mkdir()
+    (tmp_path / "frozen" / "rules.json").write_text(json.dumps({"margin": 0.3, "llm_calibrated_enabled": False}))
+    got = tiers.read_score_frames(tmp_path)
+    assert got["frozen_m"] == 0.3 and got["llm_calibrated_enabled"] is False
+    assert tiers.read_score_frames(tmp_path.parent / "nowhere") is None
+
+
+def test_cli_scored_prints_four_flags_and_labels(tmp_path, capsys):
+    for k, df in good(scored=()).items():
+        if k in ("energy", "missions", "peaks"):
+            df[df["group"] != "llm"].to_csv(tmp_path / f"lockbox6_{k}.csv", index=False)
+    assert cli.main(["battery-ready", "--round", "r7", "--scores", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "BATTERY_READY_CORE: true" in out and "BATTERY_READY_VIT: true" in out
+    assert "BATTERY_READY_LLM: false" in out and "BATTERY_READY_CALIBRATED: false" in out and "lmhold not scored" in out
+    assert cli.main(["battery-ready", "--round", "r7", "--scores", str(tmp_path), "--margin", "0.4"]) == 0
+    assert "exploratory" in capsys.readouterr().out
+
+
+def test_cli_margin_defaults_to_the_frozen_m(tmp_path, capsys):
+    import json
+    for k, df in good(blind_=0.30, scored=()).items():
+        if k in ("energy", "missions", "peaks"):
+            df.to_csv(tmp_path / f"lockbox6_{k}.csv", index=False)
+    (tmp_path / "frozen").mkdir()
+    (tmp_path / "frozen" / "rules.json").write_text(json.dumps({"margin": 0.4, "llm_calibrated_enabled": False}))
+    assert cli.main(["battery-ready", "--round", "r7", "--scores", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "BATTERY_READY_CORE: true" in out and "exploratory" not in out        # M = 0.4 is the frozen one here

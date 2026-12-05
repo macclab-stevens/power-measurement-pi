@@ -586,3 +586,467 @@ def test_cells_exist_agrees_with_the_real_data_root(real_v7):
     if want:                                    # after Task 19: the freeze must refuse
         with pytest.raises(lb.LockboxError, match="sealed"):
             lockbox6.freeze(1, amendment=dict(AMEND))
+
+
+# ================================================================== Task 11: score, the shared helpers, synthetic holdout cells
+import synth_holdout as sh
+
+CAMERA = {"kind": "camera", "fps": 15, "duration_s": 3, "fps_ok": True}
+RADIO = {"kind": "radio", "mode": "tx", "duration_s": 3, "rate_ok": True, "wlan0_state": "up", "egress_dev": "wlan0", "bound_dev": "wlan0"}
+IDLE = {"kind": "idle", "duration_s": 5}
+INFER = {"kind": "infer", "model": "resnet50", "imgsz": 224, "n_images": 5}
+M3C_SEGS = [("sync:start", 1.0, 5.0), ("mission:0:idle", 5.0, 4.0), ("mission:1:infer", 2.0, 8.0), ("sync:end", 1.0, 5.0)]
+
+
+def _holdout_root(tmp_path, monkeypatch, frozen_at=5 * 10**12):
+    monkeypatch.setenv("ANALYTICS_DATA", str(tmp_path / "root"))
+    root = tmp_path / "root"
+    root.mkdir()
+    return root
+
+
+def _cat(root):
+    return data.catalogue(root)
+
+
+def test_holdout_cells_drops_the_excluded_ids_and_names_them(tmp_path):
+    sh.image_cell(tmp_path, "lockbox6", "a", "resnet50")
+    sh.image_cell(tmp_path, "lockbox6", "b", "resnet50", repeat=2)
+    sh.image_cell(tmp_path, "v7", "c", "resnet50")
+    cells = lockbox6.holdout_cells(_cat(tmp_path), ("lockbox6", "mission3"), {"b": {"reason": "ssh login"}, "zz": {}})
+    assert list(cells["cell_id"]) == ["a"] and cells.attrs["excluded"] == ["b"]
+    assert list(lockbox6.holdout_cells(_cat(tmp_path), ("lockbox6",), ["b"])["cell_id"]) == ["a"]          # an iterable of ids works too
+
+
+def test_exclusions_file(tmp_path):
+    p = tmp_path / "x.json"
+    assert lockbox6.load_exclusions(p) == {}
+    p.write_text(json.dumps({"cells": {"a": {"reason": "r"}}}))
+    assert lockbox6.load_exclusions(p) == {"a": {"reason": "r"}}
+    assert lockbox6.load_exclusions() == {} and lockbox6.EXCLUSIONS.name == "p7_exclusions.json"
+
+
+LM_PHASES = [{"kind": "idle", "duration_s": 5}, {"kind": "generate", "model": "hf-config:smollm2-135m", "prompt_tokens": 16, "new_tokens": 8}]
+LM_MISSION_SEGS = [("sync:start", 1.0, 5.0), ("baseline_A", 1.0, 4.0), ("load_weights", 1.0, 6.0), ("warmup", 1.0, 7.0), ("first:prefill", 1.0, 7.0),
+                   ("mission:0:idle", 2.0, 4.0), ("mission:1:generate", 2.0, 8.0), ("done", 0.5, 4.0), ("sync:end", 1.0, 5.0)]
+
+
+def test_holdout_qc_knows_the_lm_mission_labels_and_the_done_marker(tmp_path):
+    """No Q6 on a synthetic LM-mission cell: `mission:<i>:idle|generate`, `done` and the primary LM's lifecycle labels are all known to
+    `qc.R7_KNOWN`; the same cell under the R6 vocabulary is quarantined (so the test sees a QC-rule problem before real data exists)."""
+    import qc
+    sh.mission_cell(tmp_path, "lmhold", "lmgen_G1_2400_r00", "G1", LM_PHASES, LM_MISSION_SEGS)
+    cells = _cat(tmp_path)
+    der = derive.derive_all(cells)
+    q = lockbox6.holdout_qc(cells, der)
+    r = q.iloc[0]
+    assert r["rules"] == "" and r["primary"] and r["include"] and r["unknown_phases"] == ""
+    bare = qc.run_qc(cells, der, qc.bounds_from_cfg())
+    assert bare.iloc[0]["rules"] == "Q6" and "mission:0:idle" in bare.iloc[0]["unknown_phases"] and "done" in bare.iloc[0]["unknown_phases"]
+
+
+def test_holdout_qc_on_a_synthetic_lm_measured_loop_cell(tmp_path):
+    from test_derive import _row
+    rows = [_row("baseline_A", "", "", 40.0, 10.0, 5.0, "v2", P=4.0)]
+    rows += [_row(m, str(i), m, 90.0, 20.0, 10.0 * i + (5 if m == "decode" else 0), "v2") for m in ("prefill", "decode") for i in (1, 2, 3)]
+    meta = {"modes": ["prefill", "decode"], "model": "hf-config:smollm2-135m", "task": "lm", "seq_len": 16, "gen_tokens": 8, "variant": "smollm2-135m",
+            "achieved_sample_hz": sh.HZ, "throttled_start": 0, "throttled_end": 0, "max_temp_C": 60.0, "t0_real_ns": sh.T0}
+    from conftest import make_cell
+    cell = make_cell(tmp_path, "lmhold", "lmhold_x_fp32_s16_2400_r01", meta, phase_rows=rows,
+                     alignment={"pass": True, "slips": [], "slip_rate_hz": sh.HZ, "max_residual_ms": 0.1})
+    sh.write_trace(cell, [("baseline_A", 1.0, 4.0), ("load_weights", 1.0, 6.0), ("warmup", 1.0, 7.0), ("first:prefill", 0.5, 7.0), ("prefill", 1.0, 8.0),
+                          ("decode", 1.0, 6.0), ("done", 0.5, 4.0)])
+    cells = _cat(tmp_path)
+    q = lockbox6.holdout_qc(cells, derive.derive_all(cells))
+    assert q.iloc[0]["rules"] == "" and q.iloc[0]["primary"]
+
+
+def _qc(cells):
+    return lockbox6.holdout_qc(cells, derive.derive_all(cells))
+
+
+def test_scorable_needs_qc_primary_and_alignment(tmp_path):
+    sh.image_cell(tmp_path, "lockbox6", "ok", "resnet50")
+    sh.image_cell(tmp_path, "lockbox6", "throttled", "resnet50", repeat=2, throttled=True)
+    sh.image_cell(tmp_path, "lockbox6", "misaligned", "resnet50", repeat=3, passes=False)
+    cells = _cat(tmp_path)
+    s = lockbox6.scorable(cells, _qc(cells))
+    assert list(s["cell_id"]) == ["ok"]
+    assert dict(s.attrs["dropped"]) == {"throttled": "not QC-primary", "misaligned": "alignment.json does not pass"}
+    part = lockbox6.scorable(cells, _qc(cells)[lambda q: q["cell_id"] == "ok"])
+    assert dict(part.attrs["dropped"])["throttled"] == "not in the QC run"
+
+
+def _m3a(tmp_path, cid, **ph):
+    phases = [IDLE, {**CAMERA, **ph.get("camera", {})}, {**RADIO, **ph.get("radio", {})}]
+    segs = [("sync:start", 1.0, 5.0), ("mission:0:idle", 2.0, 4.0), ("mission:1:camera", 2.0, 5.0), ("mission:2:radio", 2.0, 6.0), ("sync:end", 1.0, 5.0)]
+    return sh.mission_cell(tmp_path, "mission3", cid, "M3A", phases, segs, meta=ph.get("meta"))
+
+
+def test_scorable_applies_the_p5_filters_with_the_holdout_qc_flag(tmp_path, monkeypatch):
+    """Ruling 79 N2: `peripheral.phase_passes` is given the holdout QC flag explicitly; its default (the v7 QC file) must not be read."""
+    import r7
+    monkeypatch.setattr(r7, "qc_primary_v7", lambda: (_ for _ in ()).throw(AssertionError("the v7 QC must not be read for a mission3 cell")))
+    _m3a(tmp_path, "m_ok")
+    _m3a(tmp_path, "m_fps", camera={"fps_ok": False})
+    _m3a(tmp_path, "m_rate", radio={"rate_ok": False})
+    _m3a(tmp_path, "m_dev", radio={"egress_dev": "eth0"})
+    _m3a(tmp_path, "m_fault", meta={"radio_link_fault": True})
+    cells = _cat(tmp_path)
+    q = _qc(cells)
+    assert q["primary"].all()
+    assert list(lockbox6.scorable(cells, q)["cell_id"].sort_values()) == sorted(cells["cell_id"])            # without the filters every cell is scorable
+    s = lockbox6.scorable(cells, q, peripheral_filters=True)
+    assert list(s["cell_id"]) == ["m_ok"]
+    why = dict(s.attrs["dropped"])
+    assert "phase 1 camera: fps_ok" in why["m_fps"] and "phase 2 radio: rate_ok" in why["m_rate"] and "egress_dev" in why["m_dev"]
+    assert "radio_link_fault" in why["m_fault"]
+
+
+def test_image_truth_is_keyed_by_model_size_and_quant(tmp_path):
+    sh.image_cell(tmp_path, "lockbox6", "a1", "resnet50", e_mJ=100.0, repeat=1)
+    sh.image_cell(tmp_path, "lockbox6", "a2", "resnet50", e_mJ=120.0, repeat=2)
+    sh.image_cell(tmp_path, "lockbox6", "i1", "resnet50", quant="int8-dynamic", e_mJ=60.0)
+    sh.image_cell(tmp_path, "lockbox6", "s1", "resnet50", imgsz=288, e_mJ=200.0)
+    cells = _cat(tmp_path)
+    t = lockbox6.image_truth(cells, derive.derive_all(cells), _qc(cells)).set_index(["base_model", "imgsz", "quant"])
+    assert len(t) == 3
+    assert t.loc[("resnet50", 224, "fp32"), "energy_mJ"] == pytest.approx(110.0) and t.loc[("resnet50", 224, "fp32"), "n_cells"] == 2
+    assert t.loc[("resnet50", 224, "int8-dynamic"), "energy_mJ"] == pytest.approx(60.0) and t.loc[("resnet50", 288, "fp32"), "energy_mJ"] == pytest.approx(200.0)
+    assert t.loc[("resnet50", 224, "fp32"), "cell_ids"] == "a1;a2"
+
+
+def _pred_rows():
+    base = dict(config_key="k", imgsz=224, cpu_mhz=2400, precision="fp32", seen_family=True, quote_tier="", flagged=False, novelty=0.0, change="",
+                latency_ms=10.0, p7_2_status="", lo=float("nan"), hi=float("nan"), pred=float("nan"))
+    def row(i, model, quant, group, request, tier, role, pred, lo, hi, un, **kw):
+        return {**base, "id": i, "model": model, "quant": quant, "group": group, "request": request, "tier": tier, "quote_tier": tier, "role": role,
+                "family": "f", "reason": kw.pop("reason", ""), "pred": pred, "lo": lo, "hi": hi, "pred_unrestricted": un, "lo_unrestricted": 0.8 * un,
+                "hi_unrestricted": 1.2 * un, **kw}
+    return pd.DataFrame([
+        row("L01", "resnet50", "fp32", "core", "spec", "blind-supported", "gated", 100.0, 80.0, 120.0, 100.0),
+        row("L01", "resnet50", "fp32", "core", "timed", "calibrated", "gated", 130.0, 100.0, 160.0, 130.0, p7_2_status="nominal"),
+        row("L02", "resnet50", "int8-dynamic", "core", "spec", "refuse", "exploratory", float("nan"), float("nan"), float("nan"), 75.0,
+            reason="int8 refused"),
+        row("L02", "resnet50", "int8-dynamic", "core", "timed", "refuse", "exploratory", float("nan"), float("nan"), float("nan"), 75.0, reason="int8 refused"),
+        row("L03", "vgg16", "fp32", "core", "spec", "wide", "exploratory", 500.0, 400.0, 600.0, 500.0),
+        row("L03", "vgg16", "fp32", "core", "timed", "calibrated", "gated", 500.0, 400.0, 600.0, 500.0, p7_2_status="nominal")])
+
+
+def test_energy_frame_keys_on_tier_and_role_not_on_numbers(tmp_path):
+    sh.image_cell(tmp_path, "lockbox6", "a1", "resnet50", e_mJ=100.0, repeat=1)
+    sh.image_cell(tmp_path, "lockbox6", "a2", "resnet50", e_mJ=120.0, repeat=2)
+    sh.image_cell(tmp_path, "lockbox6", "i1", "resnet50", quant="int8-dynamic", e_mJ=60.0)
+    cells = _cat(tmp_path)
+    truth = lockbox6.image_truth(cells, derive.derive_all(cells), _qc(cells))
+    e = lockbox6.energy_frame(_pred_rows(), truth).set_index(["id", "request"])
+    assert list(lockbox6.energy_frame(_pred_rows(), truth).columns) == lockbox6.ENERGY_COLS
+    a = e.loc[("L01", "spec")]
+    assert a["truth"] == pytest.approx(110.0) and a["ape"] == pytest.approx(10 / 110) and bool(a["covered"])
+    assert a["role"] == "gated" and a["n_cells"] == 2 and e.loc[("L01", "timed"), "p7_2_status"] == "nominal"
+    r = e.loc[("L02", "spec")]                                               # refused: the frozen number is absent, the unrestricted one is exploratory
+    assert r["tier"] == "refuse" and r["role"] == "exploratory" and np.isnan(r["ape"]) and r["ape_unrestricted"] == pytest.approx(75 / 60 - 1)
+    assert bool(r["covered_unrestricted"])                                                           # 60 is the lower end of 0.8 * 75 .. 1.2 * 75
+    w = e.loc[("L03", "spec")]                                               # no scorable cell for vgg16: NaN truth, n_cells 0
+    assert w["n_cells"] == 0 and np.isnan(w["truth"]) and np.isnan(w["ape"]) and w["role"] == "exploratory"
+    assert np.isnan(e.loc[("L03", "timed"), "ape"]) and e.loc[("L03", "timed"), "role"] == "gated"   # gated and not scored -> the gate says NaN
+
+
+def _mpred(profile="M3C", group="core", spec=("blind-supported", "gated", 36.0, 30.0, 42.0), timed=("calibrated", "gated", 36.0, 33.0, 39.0)):
+    rows = []
+    for request, (tier, role, e, lo, hi) in (("spec", spec), ("timed", timed)):
+        common = {"request": request, "tier": tier, "quote_tier": tier, "group": group, "role": role, "complete": True,
+                  "p7_2_status": "nominal" if tier == "calibrated" else ""}
+        rows += [{"profile": profile, "i": 0, "label": "mission:0:idle", "kind": "idle", "model": None, "imgsz": None, "E_J": 20.0, "lo_J": 19.0, "hi_J": 21.0,
+                  "duration_s": 5.0, "Wh": np.nan, "board_J": np.nan, "flags": "", **common},
+                 {"profile": profile, "i": 1, "label": "mission:1:infer", "kind": "infer", "model": "resnet50", "imgsz": 224, "E_J": e - 20, "lo_J": lo - 20,
+                  "hi_J": hi - 20, "duration_s": 2.0, "Wh": np.nan, "board_J": np.nan, "flags": "", **common},
+                 {"profile": profile, "i": np.nan, "label": "TOTAL", "kind": "TOTAL", "model": None, "imgsz": None, "E_J": e, "lo_J": lo, "hi_J": hi,
+                  "duration_s": 7.0, "Wh": e / 3600, "board_J": e, "flags": "soak", **common}]
+    return pd.DataFrame(rows)
+
+
+def _m3c(tmp_path, cid, infer_W=8.0, repeat=1, **kw):
+    segs = [("sync:start", 1.0, 5.0), ("mission:0:idle", 5.0, 4.0), ("mission:1:infer", 2.0, infer_W), ("sync:end", 1.0, 5.0)]
+    return sh.mission_cell(tmp_path, "mission3", cid, "M3C", [IDLE, INFER], segs, repeat=repeat, **kw)
+
+
+def test_mission_frame_truth_coverage_half_width_and_a_nan_row_for_a_profile_without_cells(tmp_path):
+    _m3c(tmp_path, "m1", infer_W=8.0)                                        # 20 + 16 = 36 J
+    _m3c(tmp_path, "m2", infer_W=11.0, repeat=2)                             # 20 + 22 = 42 J (inside 30..42), ape 36/42 - 1
+    cells = _cat(tmp_path)
+    mp = pd.concat([_mpred(), _mpred("M3A", "core")])
+    f = lockbox6.mission_frame(cells, mp, "mission3")
+    assert list(f.columns) == lockbox6.MISSION_FRAME_COLS
+    g = f.set_index(["mission", "cell_id", "request"])
+    a = g.loc[("M3C", "m1", "spec")]
+    assert a["truth_J"] == pytest.approx(36.0, abs=0.05) and a["ape"] == pytest.approx(0.0, abs=2e-3) and a["covered"] and a["half_width_rel"] == pytest.approx(6 / 36)
+    b = g.loc[("M3C", "m2", "timed")]
+    assert b["truth_J"] == pytest.approx(42.0, abs=0.05) and not b["covered"] and b["ape"] == pytest.approx(abs(36 / 42 - 1), abs=2e-3) and b["p7_2_status"] == "nominal"
+    assert b["role"] == "gated" and b["tier"] == "calibrated" and b["group"] == "core"
+    n = f[(f["mission"] == "M3A")]                                           # no scorable cell: one NaN row per request
+    assert len(n) == 2 and (n["cell_id"] == "").all() and n["truth_J"].isna().all() and n["covered"].isna().all() and (n["role"] == "gated").all()
+    with pytest.raises(lb.LockboxError, match="no frozen prediction"):
+        lockbox6.mission_frame(cells, _mpred("OTHER"), "mission3")
+
+
+def test_mission_frame_idle_only_profile_has_tier_none_and_is_exploratory(tmp_path):
+    sh.mission_cell(tmp_path, "mission3", "idle1", "IDLE", [IDLE], [("sync:start", 1.0, 5.0), ("mission:0:idle", 5.0, 4.0), ("sync:end", 1.0, 5.0)])
+    mp = _mpred("IDLE", spec=("none", "exploratory", 20.0, 19.0, 21.0), timed=("none", "exploratory", 20.0, 19.0, 21.0))
+    f = lockbox6.mission_frame(_cat(tmp_path), mp, "mission3")
+    assert set(f["tier"]) == {"none"} and set(f["role"]) == {"exploratory"} and f["truth_J"].iloc[0] == pytest.approx(20.0, abs=0.05)
+    assert lockbox6.refusal_frame(pd.DataFrame(columns=lockbox6.ENERGY_COLS), f).empty                   # tier none is not a refusal
+
+
+def test_phase_frame_and_kind_table(tmp_path):
+    _m3c(tmp_path, "m1")
+    ph = lockbox6.phase_frame(_cat(tmp_path), _mpred(), "mission3")
+    assert list(ph.columns) == lockbox6.PHASE_COLS and len(ph) == 4
+    r = ph[(ph["request"] == "spec") & (ph["label"] == "mission:1:infer")].iloc[0]
+    assert r["truth_J"] == pytest.approx(16.0, abs=0.05) and r["pred_J"] == pytest.approx(16.0) and r["err_pct"] == pytest.approx(0.0, abs=0.5)
+    assert set(lockbox4.kind_table(ph[ph["request"] == "spec"])["kind"]) == {"idle", "infer"}
+
+
+def test_peak_frame_labels_ids_and_nan_rows(tmp_path):
+    _m3c(tmp_path, "m1")
+    sh.image_cell(tmp_path, "lockbox6", "a1", "resnet50", spike=12.0)
+    cells = _cat(tmp_path)
+    img = cells[cells["source"] == "lockbox6"].assign(pred_id="L01", group="core")
+    mis = cells[cells["source"] == "mission3"].assign(pred_id="M3C", group="core")
+    pp = pd.DataFrame([{"holdout": "lockbox6", "id": i, "request": r, "tier": t, "role": "gated", "pred_peak_W": w}
+                       for i, r, t, w in (("L01", "spec", "blind-supported", 13.0), ("L01", "timed", "calibrated", 11.0), ("L09", "spec", "wide", 9.0))])
+    f = lockbox6.peak_frame(img, pp, ("forward",), "lockbox6").set_index(["id", "request"])
+    assert list(lockbox6.peak_frame(img, pp, ("forward",)).columns) == lockbox6.PEAK_FRAME_COLS
+    assert f.loc[("L01", "spec"), "meas_peak_W"] == pytest.approx(12.0) and f.loc[("L01", "spec"), "covered"]
+    assert not f.loc[("L01", "timed"), "covered"]                                             # measured 12 > predicted 11
+    assert f.loc[("L09", "spec"), "cell_id"] == "" and np.isnan(f.loc[("L09", "spec"), "covered"])
+    pm = pd.DataFrame([{"holdout": "mission3", "id": "M3C", "request": "spec", "tier": "blind-supported", "role": "gated", "pred_peak_W": 14.0}])
+    m = lockbox6.peak_frame(mis, pm, ("mission:*",))
+    assert m.iloc[0]["meas_peak_W"] == pytest.approx(15.0) and not m.iloc[0]["covered"] and m.iloc[0]["holdout"] == "mission3"
+    assert np.isnan(lockbox6.measured_peak_W(img.iloc[0]["path"], ("nope",)))
+
+
+def test_check_started_after(tmp_path):
+    sh.image_cell(tmp_path, "lockbox6", "a", "resnet50", t0=1_000)
+    sh.image_cell(tmp_path, "lockbox6", "b", "resnet50", repeat=2, t0=9_000)
+    cells = _cat(tmp_path)
+    assert lockbox6.check_started_after(cells, 500) == []
+    with pytest.raises(lb.LockboxError, match="started before the freeze"):
+        lockbox6.check_started_after(cells, 5_000)
+    assert lockbox6.check_started_after(cells, 5_000, sealed="ab" * 32) == ["a"]                    # Ruling 82: a sealed freeze follows the measurement
+
+
+def test_refusal_check():
+    p = _pred_rows()
+    ok = {(r.id, r.request): r.tier for r in p.itertuples()}
+    lockbox6.refusal_check(p, ok)
+    lockbox6.refusal_check(p, lambda r: r["tier"])
+    with pytest.raises(lb.LockboxError, match=r"refusal correctness.*L02/spec: frozen 'refuse', recomputed 'wide'"):
+        lockbox6.refusal_check(p, {**ok, ("L02", "spec"): "wide"})
+    with pytest.raises(lb.LockboxError, match="recomputed None"):
+        lockbox6.refusal_check(p, {k: v for k, v in ok.items() if k != ("L01", "spec")})
+    mp = _mpred().rename(columns={"profile": "id"})                                                    # several rows per (profile, request) collapse
+    lockbox6.refusal_check(mp, {("M3C", "spec"): "blind-supported", ("M3C", "timed"): "calibrated"})
+
+
+def test_write_frames_writes_once(tmp_path):
+    out = tmp_path / "o"
+    paths = lockbox6.write_frames({"energy": pd.DataFrame({"a": [1]}), "peaks": pd.DataFrame({"b": [2]})}, "lockbox6", out)
+    assert paths["energy"] == out / "lockbox6_energy.csv" and pd.read_csv(paths["peaks"])["b"].tolist() == [2]
+    with pytest.raises(lb.LockboxError, match="exists"):
+        lockbox6.write_frames({"energy": pd.DataFrame({"a": [1]})}, "lockbox6", out)
+
+
+def test_refusal_and_exploratory_frames_carry_the_exploratory_ape(tmp_path):
+    sh.image_cell(tmp_path, "lockbox6", "i1", "resnet50", quant="int8-dynamic", e_mJ=60.0)
+    cells = _cat(tmp_path)
+    e = lockbox6.energy_frame(_pred_rows(), lockbox6.image_truth(cells, derive.derive_all(cells), _qc(cells)))
+    r = lockbox6.refusal_frame(e, pd.DataFrame(columns=lockbox6.MISSION_FRAME_COLS))
+    assert set(r["id"]) == {"L02"} and set(r["tier"]) == {"refuse"} and (r["reason"] == "int8 refused").all()
+    assert r["ape_unrestricted"].iloc[0] == pytest.approx(75 / 60 - 1)
+    x = lockbox6.exploratory_frame(e)
+    assert set(x["tier"]) == {"refuse", "wide"} and set(x["id"]) == {"L02", "L03"}
+
+
+# ------------------------------------------------------------------ the scorer end to end on a synthetic freeze
+
+def _freeze_dir(tmp_path, monkeypatch, frozen_at=5 * 10**12, sealed="ab" * 32, tiers_ok=True):
+    """A synthetic frozen folder (the freeze's file names and manifest keys), synthetic cells under a tmp data root, and the seams
+    (`_bundle`, `recompute_tiers`, the code pin) replaced: the scorer's own logic runs on real catalogue / derive / QC / trace code."""
+    root = tmp_path / "root"
+    root.mkdir(parents=True)
+    monkeypatch.setenv("ANALYTICS_DATA", str(root))
+    sh.image_cell(root, "lockbox6", "l6_a1", "resnet50", e_mJ=100.0, repeat=1)
+    sh.image_cell(root, "lockbox6", "l6_a2", "resnet50", e_mJ=120.0, repeat=2)
+    sh.image_cell(root, "lockbox6", "l6_i1", "resnet50", quant="int8-dynamic", e_mJ=60.0)
+    _m3c(root, "m3_c1", infer_W=8.0)
+    _m3c(root, "m3_c2", infer_W=9.0, repeat=2)
+    _m3a(root, "m3_a1", camera={"fps_ok": False})                                                   # fails the P5 filters: M3A has no scorable cell
+    fz = tmp_path / "frozen"
+    fz.mkdir(parents=True)
+    pred, mp = _pred_rows(), pd.concat([_mpred(), _mpred("M3A", "core")])
+    pred.to_csv(fz / lockbox6.FILES["pred"], index=False)
+    mp.to_csv(fz / lockbox6.FILES["mission"], index=False)
+    pp = pd.DataFrame([{"holdout": "lockbox6", "id": i, "request": r, "tier": t, "role": ro, "pred_peak_W": w}
+                       for i, r, t, ro, w in (("L01", "spec", "blind-supported", "gated", 13.0), ("L01", "timed", "calibrated", "gated", 11.0))]
+                      + [{"holdout": "mission3", "id": i, "request": r, "tier": t, "role": "gated", "pred_peak_W": w}
+                         for i, r, t, w in (("M3C", "spec", "blind-supported", 16.0), ("M3C", "timed", "calibrated", 14.0))])
+    pp.to_csv(fz / lockbox6.FILES["peaks"], index=False)
+    pd.DataFrame({"id": ["L01"]}).to_csv(fz / lockbox6.FILES["expected"], index=False)
+    rules = {"margin": 0.25, "llm_calibrated_enabled": False, "int8_enabled": True}
+    (fz / lockbox6.FILES["rules"]).write_text(json.dumps(rules))
+    sha = lockbox6._sha
+    man = {"frozen_at_ns": frozen_at, "margin": 0.25, "sealed_sha": sealed, "rules": rules, "code": {"files": {}, "dependency_files": {}},
+           "rules_json": {"sha256": sha(fz / lockbox6.FILES["rules"])}, "missions": {},
+           "predictions": {k: {"sha256": sha(fz / lockbox6.FILES[k])} for k in ("pred", "mission", "peaks", "expected")}}
+    (fz / lockbox6.FILES["manifest"]).write_text(json.dumps(man))
+    monkeypatch.setattr(lockbox6, "_bundle", lambda m: {"rules": rules})
+    cfg = {(r.id, r.request): r.tier for r in pred.itertuples()}
+    mis = {("M3C", "spec"): "blind-supported", ("M3C", "timed"): "calibrated", ("M3A", "spec"): "blind-supported", ("M3A", "timed"): "calibrated"}
+    if not tiers_ok:
+        cfg[("L03", "spec")] = "blind-supported"
+    monkeypatch.setattr(lockbox6, "recompute_tiers", lambda *a, **k: (cfg, mis))
+    monkeypatch.setattr(checks, "check_code", lambda pin, allow: {"changed_files": [], "relation": "same", "config_changed": False, "commit": "x"})
+    monkeypatch.setattr(runlog, "append", lambda rec, *a, **k: None)
+    return fz, tmp_path / "out"
+
+
+import lockbox_checks as checks                                                                         # noqa: E402
+
+
+def test_score_writes_the_frames_and_the_report(tmp_path, monkeypatch):
+    fz, out = _freeze_dir(tmp_path, monkeypatch)
+    res = lockbox6.score(7, frozen=fz, out=out)
+    for n in ("energy", "missions", "peaks", "refusals", "exploratory"):
+        assert (out / f"lockbox6_{n}.csv").is_file()
+    assert (out / "mission3_phase_scores.csv").is_file() and (out / "lockbox6.md").is_file()
+    e = pd.read_csv(out / "lockbox6_energy.csv").set_index(["id", "request"])
+    assert e.loc[("L01", "spec"), "truth"] == pytest.approx(110.0) and e.loc[("L01", "spec"), "role"] == "gated"
+    assert e.loc[("L01", "timed"), "p7_2_status"] == "nominal" and e.loc[("L03", "spec"), "role"] == "exploratory"
+    m = pd.read_csv(out / "lockbox6_missions.csv")
+    c = m[(m["mission"] == "M3C") & (m["request"] == "spec")].set_index("cell_id")
+    assert c.loc["m3_c1", "truth_J"] == pytest.approx(36.0, abs=0.05) and c.loc["m3_c2", "truth_J"] == pytest.approx(38.0, abs=0.05) and c["covered"].all()
+    a = m[m["mission"] == "M3A"]
+    assert len(a) == 2 and a["truth_J"].isna().all()                                                 # the P5 filter left M3A without a cell
+    pk = pd.read_csv(out / "lockbox6_peaks.csv")
+    assert set(pk["holdout"]) == {"lockbox6", "mission3"} and not pk[(pk["id"] == "L01") & (pk["request"] == "timed")]["covered"].iloc[0]
+    assert pk[(pk["id"] == "M3C") & (pk["request"] == "timed")]["p7_2_status"].iloc[0] == "nominal"
+    txt = (out / "lockbox6.md").read_text()
+    assert txt.startswith("prereg_commit ") and "confirmatory" in txt and "measured sealed before the freeze" in txt
+    assert "l6_i1" not in res["dropped"] and any("m3_a1" in c for c, _ in res["dropped"]) and "fps_ok" in txt and "P5-b" in txt and "not met" in txt
+    assert "int8 refused" in txt and "Phase-kind errors" in txt
+    # the written files are what battery-ready reads: lockbox 6 is scored, the LLM holdout is not
+    fr = tiers.read_score_frames(out)
+    assert fr["scored"] == {"lockbox6"}
+
+
+def test_score_is_refused_twice_and_on_a_changed_frozen_file(tmp_path, monkeypatch):
+    fz, out = _freeze_dir(tmp_path, monkeypatch)
+    with open(fz / lockbox6.FILES["pred"], "a") as fh:
+        fh.write("\n")
+    with pytest.raises(lb.LockboxError, match="changed since the freeze"):
+        lockbox6.score(7, frozen=fz, out=out)
+    fz, out = _freeze_dir(tmp_path / "b", monkeypatch)
+    lockbox6.score(7, frozen=fz, out=out)
+    with pytest.raises(lb.LockboxError, match="lockbox 6 is scored once"):
+        lockbox6.score(7, frozen=fz, out=out)
+
+
+def test_score_refuses_a_changed_code_pin_unless_allowed(tmp_path, monkeypatch):
+    fz, out = _freeze_dir(tmp_path, monkeypatch)
+    def pinned(pin, allow):
+        if not allow:
+            raise lb.LockboxError("the scoring code is not the code of `lockbox-predict`")
+        return {"changed_files": ["analytics/lockbox6.py"], "relation": "same", "config_changed": False, "commit": "x"}
+    monkeypatch.setattr(checks, "check_code", pinned)
+    with pytest.raises(lb.LockboxError, match="scoring code"):
+        lockbox6.score(7, frozen=fz, out=out)
+    res = lockbox6.score(7, allow_code_change=True, frozen=fz, out=out)
+    assert res["label"].startswith("EXPLORATORY") and "exploratory" in (out / "lockbox6.md").read_text().splitlines()[0]
+
+
+def test_score_aborts_on_a_refusal_correctness_difference_and_writes_nothing(tmp_path, monkeypatch):
+    fz, out = _freeze_dir(tmp_path, monkeypatch, tiers_ok=False)
+    with pytest.raises(lb.LockboxError, match="refusal correctness"):
+        lockbox6.score(7, frozen=fz, out=out)
+    assert not out.exists()
+
+
+def test_score_started_before_the_freeze_needs_a_sealed_record(tmp_path, monkeypatch):
+    fz, out = _freeze_dir(tmp_path, monkeypatch, sealed="")
+    with pytest.raises(lb.LockboxError, match="started before the freeze"):
+        lockbox6.score(7, frozen=fz, out=out)
+    assert not out.exists()
+    fz, out = _freeze_dir(tmp_path / "late", monkeypatch, frozen_at=10**9, sealed="")           # a freeze that precedes every cell is fine unsealed
+    assert lockbox6.score(7, frozen=fz, out=out)["label"].startswith("confirmatory")
+
+
+def test_score_refuses_without_a_freeze_or_without_cells(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANALYTICS_DATA", str(tmp_path / "root"))
+    with pytest.raises(lb.LockboxError, match="freeze lockbox 6 first"):
+        lockbox6.score(7, frozen=tmp_path / "nope", out=tmp_path / "out")
+    fz, out = _freeze_dir(tmp_path / "c", monkeypatch)
+    import shutil
+    shutil.rmtree(tmp_path / "c" / "root" / "mission3")
+    with pytest.raises(lb.LockboxError, match="no mission3 cells"):
+        lockbox6.score(7, frozen=fz, out=out)
+
+
+def test_score_honours_p7_exclusions(tmp_path, monkeypatch):
+    fz, out = _freeze_dir(tmp_path, monkeypatch)
+    ex = tmp_path / "ex.json"
+    ex.write_text(json.dumps({"cells": {"l6_a2": {"reason": "ssh login"}}}))
+    monkeypatch.setattr(lockbox6, "EXCLUSIONS", ex)
+    lockbox6.score(7, frozen=fz, out=out)
+    e = pd.read_csv(out / "lockbox6_energy.csv").set_index(["id", "request"])
+    assert e.loc[("L01", "spec"), "truth"] == pytest.approx(100.0) and e.loc[("L01", "spec"), "n_cells"] == 1
+    assert "l6_a2" in (out / "lockbox6.md").read_text()
+
+
+def test_score_cli(tmp_path, monkeypatch, capsys):
+    fz, out = _freeze_dir(tmp_path, monkeypatch)
+    monkeypatch.setattr(lockbox6, "OUT", fz)
+    monkeypatch.setattr(lockbox6, "SCORE_OUT", out)
+    assert lockbox6.main(["score"]) == 0 and "confirmatory" in capsys.readouterr().out
+    assert lockbox6.main(["score"]) == 1 and "scored once" in capsys.readouterr().err
+
+
+def test_the_helpers_lmhold_will_import_are_public():
+    for n in ("holdout_cells", "holdout_qc", "scorable", "image_truth", "mission_frame", "peak_frame", "check_started_after", "refusal_check",
+              "write_frames"):
+        assert callable(getattr(lockbox6, n)), n
+
+
+# ------------------------------------------------------------------ real data (skipped until Task 19 copies the sealed holdout)
+
+def test_real_holdout_qc_runs_and_every_configuration_has_a_primary_cell(real_p7):
+    cat = data.catalogue()
+    cells = lockbox6.holdout_cells(cat, ("lockbox6", "mission3"), lockbox6.load_exclusions())
+    q = lockbox6.holdout_qc(cells, derive.derive_all(cells))
+    assert len(q) == len(cells) and q["unknown_phases"].eq("").all()
+    s = lockbox6.scorable(cells, q, peripheral_filters=True)
+    li = s[s["source"] == "lockbox6"]
+    pred = pd.read_csv(lockbox6.OUT / lockbox6.FILES["pred"])
+    have = {(c.base_model, int(c.imgsz), c.quant) for c in li.itertuples()}
+    miss = sorted({f"{r.id} {r.model}@{r.imgsz} {r.quant}" for r in pred.itertuples() if (r.model, int(r.imgsz), r.quant) not in have})
+    assert not miss, f"configurations with no scorable cell (re-run before Task 20): {miss}"
+    prof = {_n for _n in s[s["source"] == "mission3"]["path"].map(lockbox6._mission_name)}
+    assert prof >= set(lockbox6.MISSIONS), f"mission profiles with no scorable cell: {sorted(set(lockbox6.MISSIONS) - prof)}"
+
+
+def test_recompute_tiers_uses_the_frozen_context_and_rules(tmp_path):
+    """`recompute_tiers` on the synthetic R7 bundle of test_r7freeze: spec rows are tiered by `r7freeze.predict_per_image`; refusing int8 (P3-a not
+    met) flips an int8 row to refuse, which `refusal_check` then reports against a frozen blind-supported row."""
+    from test_r7freeze import synth_bundle
+    for d in ("img", "mis"):
+        (tmp_path / d).mkdir()
+    man = {"timing": {"images": {"dir": str(tmp_path / "img"), "files": {}}, "missions": {"dir": str(tmp_path / "mis"), "files": {}}}}
+    pred = _pred_rows().iloc[:1].assign(id="L01", model="shufv2x05", imgsz=224, quant="fp32", request="spec", tier="blind-supported")
+    cfg, mis = lockbox6.recompute_tiers(synth_bundle(), man, pred, _mpred().iloc[:0])
+    assert cfg == {("L01", "spec"): "blind-supported"} and mis == {}
+    lockbox6.refusal_check(pred, cfg)
+    i8 = pred.assign(quant="int8", id="L02")
+    cfg8, _ = lockbox6.recompute_tiers(synth_bundle(P3_a="not met"), man, i8, _mpred().iloc[:0])
+    assert cfg8 == {("L02", "spec"): "refuse"}
+    with pytest.raises(lb.LockboxError, match="refusal correctness"):
+        lockbox6.refusal_check(i8, cfg8)                                     # the frozen row says blind-supported

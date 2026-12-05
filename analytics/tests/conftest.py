@@ -92,6 +92,15 @@ def real_v7():
     return root
 
 
+@pytest.fixture
+def real_p7():
+    """The unsealed lockbox6 / mission3 cells (Task 19's copy of the sealed holdout, Ruling 82); skipped until they are on this machine."""
+    root = settings.data_root()
+    if not (root / "lockbox6" / "cells").is_dir():
+        pytest.skip("real lockbox6 dataset not present (sealed on the EliteBook)")
+    return root
+
+
 @pytest.fixture(scope="session")
 def lockbox_env(tmp_path_factory):
     """Synthetic frozen Mode A / Mode L models, S-LOMO runs and static CSVs (built once per session; the

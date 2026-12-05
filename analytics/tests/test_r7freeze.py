@@ -1211,3 +1211,27 @@ def test_load_bundle_raises_for_a_tampered_pinned_file(tmp_path, monkeypatch):
     r7freeze.MANIFEST.write_text(json.dumps(bad))
     with pytest.raises(lb.LockboxError, match="image calibration"):
         r7freeze.load_bundle()
+
+
+# ---- Ruling 98: fan auto / off is refused by the R7 bundle, not an error
+
+FAN_REASON = "fan auto/off not supported in the R7 bundle: fan offsets exist only in pre-fix data excluded by the user's decision, Ruling 80"
+
+
+@pytest.mark.parametrize("fan", ["auto", "off"])
+def test_predict_mission_refuses_a_fan_other_than_full_with_a_clear_reason(fan):
+    ph = [{"kind": "idle", "duration_s": 10}, {"kind": "swap", "model": "shufv2x05", "imgsz": 224},
+          {"kind": "infer", "model": "shufv2x05", "imgsz": 224, "n_images": 5}]
+    r = r7freeze.predict_mission({**_p(*ph), "fan_mode": fan}, synth_bundle())
+    assert not r["complete"] and r["mission_tier"] == tiers.REFUSE and r["E_J"] == 0.0
+    assert [r["tiers"][i]["tier"] for i in (1, 2)] == [tiers.REFUSE] * 2 and all(r["tiers"][i]["reason"] == FAN_REASON for i in (1, 2))
+    assert FAN_REASON in " ".join(r["flags"]) and r["phases"][1]["reason"] == FAN_REASON
+    ok = r7freeze.predict_mission(_p(*ph), synth_bundle())                         # fan full is unchanged
+    assert ok["complete"] and ok["mission_tier"] == tiers.BLIND
+    idle = r7freeze.predict_mission({**_p({"kind": "idle", "duration_s": 10}), "fan_mode": fan}, synth_bundle())      # idle-only: no tier, not priced
+    assert idle["mission_tier"] is None and not idle["complete"] and idle["phases"][0]["reason"] == FAN_REASON
+
+
+def test_the_r6_offsets_check_still_raises_for_a_fan_without_offsets():
+    with pytest.raises(lb.LockboxError, match="no measured fan offsets"):
+        lockbox4.check_offsets({"fan_mode": "auto"}, None)
