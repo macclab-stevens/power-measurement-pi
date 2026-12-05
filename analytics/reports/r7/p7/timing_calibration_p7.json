@@ -1,0 +1,36 @@
+{
+  "method": "affine-lomo",
+  "scale": 1.0124677126948953,
+  "offset_ms": 0.9324740178089572,
+  "rel": 0.043493459952942,
+  "transfer_rel": 0.059908284919777934,
+  "n": 88,
+  "timing_dirs": [
+    "/home/macc-2026/pi-power-data/r7/timing/r6retime_d1",
+    "/home/macc-2026/pi-power-data/r7/timing/repro_ondemand_d1"
+  ],
+  "table": {
+    "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r6/mode_a_configs_r6.csv",
+    "sha256": "798358cdd32ac529ef0d33151577d9ba336f5b1f9bdf7f4a97b7594194e53514"
+  },
+  "computed_utc": "2026-12-05T12:42:14+00:00",
+  "exploratory": false,
+  "cross_day": [
+    {
+      "dirs": [
+        "/home/macc-2026/pi-power-data/r7/timing/r6retime_d1",
+        "/home/macc-2026/pi-power-data/r7/timing/p7_d2/repro_pinned_d2"
+      ],
+      "n": 10,
+      "p90": 0.007509397725106925
+    },
+    {
+      "dirs": [
+        "/home/macc-2026/pi-power-data/r7/timing/repro_ondemand_d1",
+        "/home/macc-2026/pi-power-data/r7/timing/p7_d2/repro_ondemand_d2"
+      ],
+      "n": 8,
+      "p90": 0.043493459952942
+    }
+  ]
+}
