@@ -260,11 +260,11 @@ def frozen_qc_primary(cat: pd.DataFrame, der: pd.DataFrame) -> set:
 
 def check_frozen_table(t: pd.DataFrame, cat: pd.DataFrame) -> None:
     """ValueError when the table holds a cell of a pre-fix source (`PREFIX_SOURCES`, Ruling 80) or of a holdout source
-    (`FROZEN_HOLDOUTS`), judged on its `cell_ids` column through the catalogue; a cell id the catalogue does not know also raises."""
+    (`FROZEN_HOLDOUTS`) or of mission 2 (a mission source: it trains only the swap / idle models), judged on its `cell_ids` column through the catalogue; a cell id the catalogue does not know also raises."""
     src = dict(zip(cat["cell_id"], cat["source"]))
     ids = [i for i in ";".join(t["cell_ids"].astype(str)).split(";") if i]
     unknown = sorted(i for i in ids if i not in src)
-    bad = sorted(i for i in ids if src.get(i) in set(PREFIX_SOURCES) | set(FROZEN_HOLDOUTS))
+    bad = sorted(i for i in ids if src.get(i) in set(PREFIX_SOURCES) | set(FROZEN_HOLDOUTS) | {lockbox5.MISSION_SOURCE})
     if unknown or bad:
         raise ValueError(f"the frozen table holds cells it must not: pre-fix or holdout {bad[:3]}, unknown {unknown[:3]}")
 
@@ -645,7 +645,11 @@ def save_bundle(bundle: dict) -> dict:
              "trained_classes": frozenset(ctx.trained_classes), "op_graph_dirs": [str(d) for d in ctx.op_graph_dirs],
              "idle": bundle["idle"], "offsets": bundle["offsets"], "harness_share": bundle["share"], "r6_idle": bundle.get("r6_idle")}
     out["bundle"] = _pickle(parts, "bundle")
-    out["calibration"] = {"image": dict(ctx.calibration), "lm": (bundle.get("calibration") or {}).get("lm")}
+    cal = bundle.get("calibration") or {}
+    out["calibration"] = {"image": dict(ctx.calibration), "image_file": cal.get("image_file"), "lm": cal.get("lm")}
+    for k, src in (("peak_model", "peak_model_file"), ("peripheral", "peripheral_file"), ("inputs", "inputs")):
+        if bundle.get(src) is not None:
+            out[k] = bundle[src]
     return out
 
 
@@ -653,8 +657,25 @@ def _bundle_records(man: dict) -> list:
     """Every file record (path, sha256) of a manifest, in the order they are loaded."""
     recs = [r for g in ("seen_model", "mode_a") for r in man.get(g, {}).values()]
     recs += [man[k] for k in ("power", "load_model", "swap_model", "idle_model", "bundle") if k in man]
-    recs += [r for r in (man.get("peak_model"), man.get("peripheral"), (man.get("calibration") or {}).get("lm")) if r]
+    cal = man.get("calibration") or {}
+    recs += [r for r in (man.get("peak_model"), man.get("peripheral"), cal.get("image_file"), cal.get("lm")) if r]
+    recs += list((man.get("inputs") or {}).values())
     return recs
+
+
+def _require_records(man: dict, mp) -> None:
+    """LockboxError when a manifest lacks a record the quote path reads (Ruling 96): the peripheral table, the peak model, the image
+    timing calibration file and the LM timing calibration, or the `inputs` records (LM model files, HF configs, static and op-graph
+    files); the image calibration's sha256 must be the recorded file's. Nothing falls back to a live file."""
+    cal = man.get("calibration") or {}
+    need = {"peripheral": man.get("peripheral"), "peak_model": man.get("peak_model"), "calibration.image": cal.get("image"),
+            "calibration.image_file": cal.get("image_file"), "calibration.lm": cal.get("lm"),
+            "inputs": man.get("inputs") if isinstance(man.get("inputs"), dict) else None}
+    miss = [k for k, v in need.items() if not v]
+    if miss:
+        raise lb.LockboxError(f"{mp} lacks the record(s) {', '.join(miss)}: not a complete R7 freeze (the quote path would read live files)")
+    if cal["image"].get("sha256") != cal["image_file"].get("sha256"):
+        raise lb.LockboxError(f"{mp}: the image calibration's sha256 differs from its recorded file")
 
 
 def load_bundle(manifest=None) -> dict:
@@ -669,6 +690,7 @@ def load_bundle(manifest=None) -> dict:
     man = json.loads(mp.read_text())
     if "rules" not in man or "bundle" not in man:
         raise lb.LockboxError(f"{mp} has no rules or no bundle record: not a complete R7 freeze")
+    _require_records(man, mp)
     for rec in _bundle_records(man):
         lockbox4._check_sha(rec)
     b = lockbox4._load_pickle(man["bundle"])
@@ -678,11 +700,9 @@ def load_bundle(manifest=None) -> dict:
     ctx = R7Ctx(pick("seen_model"), pick("mode_a"), b["train_models"], b["desc_train"], man["threshold"], tuple(man["macs_range"]),
                 dict(cal["image"]), (lockbox4._load_pickle(man["power"]), man["power"]["qcf"]), static_table=b["static_table"],
                 trained_classes=frozenset(b["trained_classes"]), op_graph_dirs=tuple(b["op_graph_dirs"]), rig=man.get("rig", RIG))
-    peak = None
-    if man.get("peak_model"):
-        import peaks
-        peak = peaks.load_peak_model(man["peak_model"]["path"], explicit=True)
-    peri = pd.read_csv(man["peripheral"]["path"]) if man.get("peripheral") else None
+    import peaks
+    peak = peaks.load_peak_model(man["peak_model"]["path"], explicit=True)
+    peri = pd.read_csv(man["peripheral"]["path"])
     return {"ctx": ctx, "load_model": lockbox4._load_pickle(man["load_model"]), "swap_model": lockbox4._load_pickle(man["swap_model"]),
             "idle_model": lockbox4._load_pickle(man["idle_model"]), "idle": b["idle"], "offsets": b["offsets"], "share": b["harness_share"],
             "rules": man["rules"], "calibration": {"image": ctx.calibration, "lm": cal.get("lm")}, "peak_model": peak, "peripheral": peri,
@@ -743,6 +763,13 @@ def predict_mission(profile: dict, bundle: dict, timings: dict | None = None, re
     lockbox4.check_offsets(prof, offsets)
     phases, mhz = prof["phases"], prof["cpu_mhz"]
     recs, lmt = (dict(timings or {}), dict(lm_timings or {})) if request == "timed" else ({}, {})
+    lm_rec = (bundle.get("calibration") or {}).get("lm")
+    if lm_rec:           # Ruling 96: the frozen quote uses the frozen LM calibration; raw `lm.load_lm_timing` output is refused
+        bad = sorted({str(getattr(r, "calibration_sha256", None))[:12] for r in lmt.values()
+                      if getattr(r, "calibration_sha256", None) != lm_rec["sha256"]})
+        if bad:
+            raise lb.LockboxError(f"lm_timings carry calibration sha256 {bad}, not the frozen {lm_rec['sha256'][:12]}: build them with "
+                                  "r7freeze.load_lm_timings")
     tctx = dataclasses.replace(tier_context(ctx, rl, recs), **tiers.lm_context(lm, lmt, mhz), **(lm_support_fields() if llm_blind_candidate else {}))
     refuse = tiers.refused_phases(phases, set(rl["train_precisions"]))                  # the precision rule; generate phases are tiered below
     mph = [i for i, p in enumerate(phases) if p["kind"] in mission.MODEL_KINDS and i not in refuse]

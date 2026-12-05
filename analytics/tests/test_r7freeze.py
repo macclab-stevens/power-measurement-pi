@@ -1,6 +1,8 @@
 """R7 Phase 7 Task 5: the pre-registration guard, the mechanical freeze rules (P7-4), the mission tier / group and the wide band
 (P7-5), the lockbox-6 registry and FAMILY labels (P7-1). Nothing here fits or reads a holdout."""
 import dataclasses
+import hashlib
+import json
 import math
 import subprocess
 from pathlib import Path
@@ -284,9 +286,9 @@ def test_lockbox5_models_are_pinned_and_the_frozen_constants_follow_r7():
 
 def test_check_frozen_table_refuses_prefix_and_holdout_cells():
     """Ruling 80, on cell ids through the table's cell_ids column."""
-    cat = pd.DataFrame({"cell_id": ["a", "b", "c", "d", "e"], "source": ["v4", "v2", "lockbox", "lockbox6", "v1"]})
+    cat = pd.DataFrame({"cell_id": ["a", "b", "c", "d", "e", "f"], "source": ["v4", "v2", "lockbox", "lockbox6", "v1", "mission2"]})
     r7freeze.check_frozen_table(pd.DataFrame({"cell_ids": ["a;a"]}), cat)
-    for bad in ("b", "c", "d", "e", "zz"):
+    for bad in ("b", "c", "d", "e", "f", "zz"):
         with pytest.raises(ValueError, match="must not"):
             r7freeze.check_frozen_table(pd.DataFrame({"cell_ids": [f"a;{bad}"]}), cat)
 
@@ -570,7 +572,7 @@ def test_b1_r6_calibrated_path_is_unchanged_and_never_reads_the_r7_context():
 # ------------------------------------------------------------------ Task 8b: one MARGIN, the capped reason, the timing-warning text
 
 def test_one_margin_and_the_context_builder_sets_the_capped_reason():
-    assert r7freeze.MARGIN == tiers.MARGIN                              # Ruling 85: one number, not two that must agree
+    assert r7freeze.MARGIN is tiers.MARGIN                              # Ruling 85: one number, not two that must agree
     ctx = synth_ctx()
     capped = r7freeze.tier_context(ctx, rules(P3_b="not met"))
     assert capped.capped_families and capped.capped_reason == r7freeze.VIT_CAP_REASON
@@ -736,9 +738,21 @@ def _freeze_to(tmp_path, monkeypatch, bundle=None, **extra) -> dict:
     """save_bundle into tmp_path, write the manifest the freeze would, point MANIFEST at it."""
     monkeypatch.setenv("ANALYTICS_DATA", str(tmp_path))
     b = bundle or synth_bundle()
+    d = tmp_path / "frozen"
+    d.mkdir(exist_ok=True)
+    def rec(name, text):
+        (d / name).write_text(text)
+        return {"path": str(d / name), "sha256": hashlib.sha256((d / name).read_bytes()).hexdigest()}
+    cal = dict(b["ctx"].calibration)
+    cf = rec("timing_calibration_p7.json", json.dumps({"scale": 1.0, "rel": 0.03}))
+    cal["sha256"] = cf["sha256"]
+    b = {**b, "ctx": dataclasses.replace(b["ctx"], calibration=cal),
+         "peak_model_file": rec("peak_model_r7.csv", "family,kind,r_p99_10ms,r_max_1ms,n_cells\n"),
+         "peripheral_file": rec("peripheral_power.csv", "kind,fps,mode,mbps,cpu_mhz,P_W\nradio,,idle,0,2400,5.4\n"),
+         "inputs": {"lm_table": rec("lm_table.csv", "x\n")},
+         "calibration": {"image_file": cf, "lm": (b.get("calibration") or {}).get("lm") or rec("lm_cal.json", "{}")}}
     man = {**r7freeze.save_bundle(b), **extra}
-    p = tmp_path / "frozen" / "lockbox6_frozen.json"
-    p.parent.mkdir(exist_ok=True)
+    p = d / "lockbox6_frozen.json"
     p.write_text(json.dumps(man))
     monkeypatch.setattr(r7freeze, "MANIFEST", p)
     return man
@@ -768,7 +782,7 @@ def test_save_and_load_bundle_round_trip(tmp_path, monkeypatch):
     assert got["per_image"] == ref["per_image"] and got["tiers"] == ref["tiers"]
     c0, c1 = b["ctx"], out["ctx"]
     assert c1.threshold == c0.threshold and c1.macs_range == c0.macs_range and c1.train_models == c0.train_models
-    assert c1.seen["energy_mJ"]["qcf_physics"] == 0.30 and c1.calibration == c0.calibration and c1.rig == c0.rig
+    assert c1.seen["energy_mJ"]["qcf_physics"] == 0.30 and {**c1.calibration, "sha256": 0} == {**c0.calibration, "sha256": 0} and c1.rig == c0.rig
     assert out["idle"].equals(b["idle"]) and out["share"] == b["share"]
 
 
@@ -975,7 +989,9 @@ def test_timed_generate_uses_the_calibration_of_the_bundle(lm_env, tmp_path, mon
     rec_ = {"path": str(calp), "sha256": lm.load_lm_timing_calibration(calp)["sha256"]}
     b = {**synth_bundle(), "calibration": {"image": dict(CAL), "lm": rec_}}
     prof = _p({"kind": "idle", "duration_s": 5}, _gen())
-    raw = r7freeze.predict_mission(prof, b, lm=lm_env, lm_timings=lm.load_lm_timing(d), request="timed")
+    with pytest.raises(lb.LockboxError, match="not the frozen"):          # Ruling 96: raw timings are refused when the bundle froze a calibration
+        r7freeze.predict_mission(prof, b, lm=lm_env, lm_timings=lm.load_lm_timing(d), request="timed")
+    raw = r7freeze.predict_mission(prof, {**b, "calibration": {"image": dict(CAL), "lm": None}}, lm=lm_env, lm_timings=lm.load_lm_timing(d), request="timed")
     assert raw["complete"] and any(f.startswith("LM timing scale uncalibrated") for f in raw["flags"])
     notes: list = []
     lmt = r7freeze.load_lm_timings(d, notes, b)
@@ -1163,3 +1179,35 @@ def test_docs_battery_ready_r7_section():
         assert s in sec, s
     assert "tier_of` is not wired into `mission-predict` yet" not in t and "In the R6 default" not in t
     assert "the R7 quote path added by Task 8b" in sec
+
+
+# ------------------------------------------------------------------ Ruling 96: strict load_bundle, inputs pinned, calibrated LM timings only
+
+@pytest.mark.parametrize("drop", ["peripheral", "peak_model", "inputs", ("calibration", "image_file"), ("calibration", "lm")])
+def test_load_bundle_raises_when_a_record_is_missing(tmp_path, monkeypatch, drop):
+    man = _freeze_to(tmp_path, monkeypatch)
+    r7freeze.load_bundle()                                              # complete: loads
+    if isinstance(drop, tuple):
+        man = {**man, drop[0]: {**man[drop[0]], drop[1]: None}}
+    else:
+        man = {k: v for k, v in man.items() if k != drop}
+    r7freeze.MANIFEST.write_text(json.dumps(man))
+    with pytest.raises(lb.LockboxError, match="not a complete R7 freeze"):
+        r7freeze.load_bundle()
+
+
+def test_load_bundle_raises_for_a_tampered_pinned_file(tmp_path, monkeypatch):
+    man = _freeze_to(tmp_path, monkeypatch)
+    recs = [man["peripheral"], man["peak_model"], man["calibration"]["image_file"], man["calibration"]["lm"], man["inputs"]["lm_table"]]
+    for r in recs:
+        p = Path(r["path"])
+        orig = p.read_bytes()
+        p.write_bytes(orig + b"#")
+        with pytest.raises(lb.LockboxError, match="changed since the freeze"):
+            r7freeze.load_bundle()
+        p.write_bytes(orig)
+    r7freeze.load_bundle()
+    bad = {**man, "calibration": {**man["calibration"], "image": {**man["calibration"]["image"], "sha256": "0" * 64}}}
+    r7freeze.MANIFEST.write_text(json.dumps(bad))
+    with pytest.raises(lb.LockboxError, match="image calibration"):
+        r7freeze.load_bundle()
