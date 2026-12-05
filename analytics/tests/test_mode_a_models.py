@@ -524,11 +524,12 @@ def test_family_of_and_table():
     assert mm.family_of("yolo11s") == "yolo" and mm.family_of("effb0") == "mobile" and mm.family_of("mbv3") == "mobile"
     assert mm.family_of("maxvitt") == "maxvit" and mm.family_of("swins") == "swin"
     assert mm.family_of("never_seen") == "never_seen"
-    assert sum(f == "yolo" for f in mm.FAMILY.values()) == 10 and sum(f == "mobile" for f in mm.FAMILY.values()) == 12
+    assert sum(f == "yolo" for f in mm.FAMILY.values()) == 10 and sum(f == "mobile" for f in mm.FAMILY.values()) == 14
     assert mm.family_of("regnety800") == "regnet" and mm.family_of("vitl32") == "vit"
     assert mm.family_of("densenet121") == "densenet121"     # lockbox 4 unseen family: its own
     assert mm.family_of("squeezenet10") == mm.family_of("squeezenet11") == "squeezenet"
-    assert set(mm.FAMILY.values()) == {"yolo", "mobile", "resnet", "convnext", "vit", "swin", "maxvit", "regnet", "squeezenet"}
+    assert set(mm.FAMILY.values()) == {"yolo", "mobile", "resnet", "convnext", "vit", "swin", "maxvit", "regnet", "squeezenet",
+                                    "vgg", "inception", "alexnet"}      # the last three: lockbox 6 unseen families (Phase 7 P7-1)
 
 
 def test_family_offsets_are_shrunken_sums_of_per_model_means():

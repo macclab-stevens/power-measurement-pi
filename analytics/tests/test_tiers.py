@@ -519,3 +519,72 @@ def test_lm_context_raises_on_missing_meta_instead_of_defaulting(meta):
         tiers.lm_context(types.SimpleNamespace(r7_meta_=meta), {}, 2400)
     with pytest.raises(ValueError, match="r7_meta_"):
         tiers.lm_context(object(), {}, 2400)
+
+
+# ------------------------------------------------------------------ Phase 7 Task 5: ViT cap, LLM support rule
+
+VIT_CAP = dataclasses.replace(CTX, capped_families=frozenset({"vit", "swin", "maxvit"}),
+                              capped_reason="ViT-family power unconfirmed (P3-b not met)",
+                              timings={**CTX.timings, ("swint", 224, "fp32"): _rec()}, train_models=CTX.train_models | {"swint", "vitb16"})
+
+
+def test_vit_cap_is_wide_for_spec_and_timed_requests():
+    for model in ("swint", "vitb16", "maxvitt", "swinv2s"):
+        t = tiers.tier_of(Request(model, macs=4e9), VIT_CAP)
+        assert t.tier == "wide" and t.reason == "ViT-family power unconfirmed (P3-b not met)", model
+    timed = tiers.tier_of(Request("swint", macs=4e9), VIT_CAP)              # a valid timing record does not lift the cap
+    assert timed.tier == "wide" and "P3-b" in timed.reason
+
+
+def test_vit_cap_precedence_and_unaffected_requests():
+    assert tiers.tier_of(Request("swint", threads=2), VIT_CAP).tier == "refuse"            # refuse rules come first
+    assert tiers.tier_of(Request("swint", quant="int8-dynamic"), VIT_CAP).tier == "refuse"  # the precision refusal too
+    assert tiers.tier_of(Request("resnet18"), VIT_CAP).tier == "calibrated"                # a CNN is unaffected
+    assert tiers.tier_of(Request("resnet50", macs=4e9), VIT_CAP).tier == tiers.tier_of(Request("resnet50", macs=4e9), CTX).tier
+
+
+def test_default_context_has_no_cap_and_the_default_lm_fields_are_open():
+    c = Context()
+    assert c.capped_families == frozenset() and c.capped_reason == "" and c.lm_model_types == frozenset()
+    assert c.lm_linear_range == (0.0, float("inf")) and c.lm_seq_range == (0, float("inf"))
+    assert tiers.tier_of(Request("swint", macs=4e9), dataclasses.replace(CTX, train_models=CTX.train_models | {"swint"})).tier == "blind-supported"
+
+
+def _lm_ctx(**kw):
+    import r7freeze
+    return Context(lm_has_data=True, **r7freeze.lm_support_fields(), **kw)
+
+
+@pytest.mark.parametrize("stem,verdict", [("danube3-500m", "blind-supported"), ("llama-160m", "blind-supported"), ("gemma-3-1b", "blind-supported"),
+                                          ("qwen3-0.6b", "wide")])
+def test_llm_blind_support_on_the_holdout_configs(stem, verdict):
+    t = tiers.llm_blind_support(stem, "fp32", 256, 2400, _lm_ctx())
+    assert t.tier == verdict
+    if verdict == "wide":
+        assert "model_type" in t.reason and "qwen3" in t.reason
+
+
+def test_llm_blind_support_rules():
+    ctx = _lm_ctx()
+    ok = lambda **kw: tiers.llm_blind_support(**{"model": "llama-160m", "quant": "fp32", "seq": 128, "cpu_mhz": 2000, "ctx": ctx, **kw})
+    assert ok().tier == "blind-supported" and ok(quant="int8-dynamic", cpu_mhz=1500, seq=512).tier == "blind-supported"
+    assert ok(seq=1024).tier == "wide" and ok(seq=16).tier == "wide" and ok(seq=32).tier == "blind-supported"
+    assert ok(quant="int8-static").tier == "refuse" and ok(quant="bf16").tier == "refuse"
+    assert ok(threads=2).tier == "refuse" and ok(batch=2).tier == "refuse"
+    assert ok(cpu_mhz="ondemand").tier == "wide" and ok(cpu_mhz=1800).tier == "wide"
+    assert ok(cpu_mhz="2400").tier == "blind-supported"
+    big = ok(model="tinyllama-1.1b")
+    assert big.tier == "blind-supported"                                            # a training stem lies inside its own range
+    assert tiers.llm_blind_support("llama-160m", "bf16", 128, 2000, dataclasses.replace(ctx, lm_quants=frozenset({"fp32", "bf16"}))).tier \
+        == "blind-supported"                                                        # bf16 is allowed when the model gates it
+    assert ok(model="hf-config:llama-160m").tier == "blind-supported"
+    assert tiers.llm_blind_support("llama-160m", "fp32", 128, 2000, Context()).tier == "wide"       # no trained model type: wide
+    # the range edges: a model just outside [min, max] of the training stems is wide
+    lo, hi = ctx.lm_linear_range
+    assert tiers.llm_blind_support("llama-160m", "fp32", 128, 2000, dataclasses.replace(ctx, lm_linear_range=(lo, 1.0e8))).tier == "wide"
+
+
+def test_llm_quote_path_still_refuses_a_blind_llm():
+    ctx = dataclasses.replace(_lm_ctx(), lm_quants=frozenset({"fp32", "int8-dynamic"}))
+    t = tiers.tier_of(Request("llama-160m", llm=True, seq=128, quant="fp32"), ctx)
+    assert t.tier == "refuse" and t.reason == tiers.LLM_BLIND_REFUSE

@@ -9,12 +9,12 @@ import pyarrow.parquet as pq
 
 import settings
 
-SOURCES = ("v1", "v2", "v3", "v4", "lockbox", "lockbox2", "lockbox3", "v5", "lockbox4", "mission", "v6", "lockbox5", "mission2", "v7")
+SOURCES = ("v1", "v2", "v3", "v4", "lockbox", "lockbox2", "lockbox3", "v5", "lockbox4", "mission", "v6", "lockbox5", "mission2", "v7", "lockbox6", "mission3", "lmhold")
 # never training data in R1-R3: every fit and table excludes them. R4 (r4.py) trains on the hooks-off cells of lockbox 2,
 # which was scored once with the frozen R3 models; lockbox 3 is R4's own holdout. R5 (r5.py) trains on lockbox 2 and 3;
 # lockbox4 and mission are R5's holdouts. R6 (r6.py) trains on lockbox 4 too; lockbox5 and mission2 are R6's holdouts (v6 is
 # the R6 training missions: mission cells, never Mode A rows).
-HOLDOUT_SOURCES = ("lockbox", "lockbox2", "lockbox3", "lockbox4", "mission", "lockbox5", "mission2")
+HOLDOUT_SOURCES = ("lockbox", "lockbox2", "lockbox3", "lockbox4", "mission", "lockbox5", "mission2", "lockbox6", "mission3", "lmhold")
 # R7 (r7.py): v7 cells are selected by r7.py's own rules (protocol P0). v7 is not a holdout source, so training_cells keeps
 # its rows. _row marks them neither Mode A nor Mode L eligible: `mode_a_eligible` gates the Mode A tables and static_table, but
 # `mode_l_eligible` is read nowhere in analytics, and windows.build_windows iterates training_cells, so the windows cache

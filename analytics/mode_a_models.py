@@ -435,6 +435,14 @@ FAMILY: dict[str, str] = {
     **{m: "swin" for m in ("swint", "swins", "swinv2t")},
     **{m: "squeezenet" for m in ("squeezenet11", "squeezenet10")},
     "maxvitt": "maxvit",
+    # R7 Phase 7 lockbox 6 (P7-1): the seen-family labels and the three unseen families (vgg, inception, alexnet)
+    **{m: "resnet" for m in ("resnet101", "wresnet50", "resnext101", "resnext101x64")},
+    "regnety16": "regnet",
+    **{m: "mobile" for m in ("effb3", "shufv2x20")},
+    **{m: "swin" for m in ("swinv2s", "swinb")},
+    **{m: "vgg" for m in ("vgg16", "vgg11")},
+    "inceptionv3": "inception",
+    "alexnet": "alexnet",
 }
 
 

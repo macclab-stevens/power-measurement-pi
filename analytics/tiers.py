@@ -39,6 +39,7 @@ MACS_TRAIN_FLOPS_FRACTION = 0.99
 MARGIN = 0.25
 COVERAGE_BAND, COVERAGE_PEAK = 0.80, 0.90
 GROUPS = ("core", "vit", "llm")
+LM_CLOCKS = frozenset({1500.0, 2000.0, 2400.0})     # the pinned clocks the LM model was trained at (P7-5)
 LLM_BLIND_REFUSE = "blind LLM not confirmed (LLM holdout pending)"
 POOLED = "pooled across tiers"
 NOT_SCORED = "not scored yet (lockbox 6 not measured)"
@@ -76,6 +77,12 @@ class Context:
     lm_pinned: bool = True                  # the mission clock is pinned (False for ondemand: the LM model has no clock transfer)
     lm_calibrated_ok: bool = True           # P4-c met (lm_model.json calibrated_ok): calibrated generate phases may be quoted
     novelty_threshold: float | None = None  # the bundle's novelty threshold: tells a novelty flag from the MACs-extrapolation flag (M3)
+    # Phase 7 (P7-4 / P7-5); the defaults keep every R6 / ingest caller as it was
+    capped_families: frozenset = frozenset()  # families capped at wide in every request, timed or not (P3-b not met: the ViT families)
+    capped_reason: str = ""                 # the reason a capped request carries
+    lm_model_types: frozenset = frozenset()  # HF model_type of the LM training stems (`llm_blind_support`)
+    lm_linear_range: tuple = (0.0, float("inf"))    # [min, max] linear_params of the LM training stems
+    lm_seq_range: tuple = (0, float("inf"))         # [min, max] prompt length the blind LLM rule accepts
 
 
 @dataclasses.dataclass(frozen=True)
@@ -288,6 +295,8 @@ def tier_of(req: Request, ctx: Context) -> Tier:
         return Tier(REFUSE, f"refuse rule batch: batch {req.batch} (trained at 1 only)")
     if (why := precision_refusal(req.quant, ctx.train_precisions, timed=(req.model, int(req.imgsz), req.quant) in ctx.timings)):
         return Tier(REFUSE, why)          # Ruling 34: before the timing check, a timed untrained precision is refused too
+    if family_of(req.model) in ctx.capped_families:     # P7-5 precedence: after the refuse rules, before calibrated (a timing file does not lift it)
+        return Tier(WIDE, ctx.capped_reason)
     if (req.model, int(req.imgsz), req.quant) in ctx.timings:
         return Tier(CALIBRATED, "valid timing record")
     fam = family_of(req.model)
@@ -307,6 +316,36 @@ def tier_of(req: Request, ctx: Context) -> Tier:
     if frac < MACS_TRAIN_FLOPS_FRACTION:
         return Tier(WIDE, f"only {100 * frac:.1f} % of static flops in trained op classes (< 99 %)")
     return Tier(BLIND, f"blind-supported ({100 * frac:.1f} % of flops in trained op classes)")
+
+
+def llm_blind_support(model, quant, seq, cpu_mhz, ctx: Context, threads: int = 4, batch: int = 1) -> Tier:
+    """P7-5 LLM support rule for a blind (no timing record) LLM request. Refuse for threads != 4, batch != 1 and a quant that is not a
+    gated LM quant (`ctx.lm_quants`, or `lm.GATED_QUANTS` when that is empty). Blind-supported when also the clock is pinned in
+    {1500, 2000, 2400}, the config's `model_type` is one of `ctx.lm_model_types`, its `linear_params` lie inside `ctx.lm_linear_range`
+    and `seq` inside `ctx.lm_seq_range`; otherwise wide, with the failed condition as the reason. The quote path's `tier_of` LLM
+    branch does not call this: a blind LLM stays refused there until a ruling enables it (P7-4)."""
+    import lm                                        # lazy, as request_of does
+    if threads != 4:
+        return Tier(REFUSE, f"refuse rule threads: {threads} threads (trained at 4 only)")
+    if batch != 1:
+        return Tier(REFUSE, f"refuse rule batch: batch {batch} (trained at 1 only)")
+    gated = ctx.lm_quants or frozenset(lm.GATED_QUANTS)
+    if quant not in gated:
+        return Tier(REFUSE, f"LM precision {quant} is not a gated LM quant ({', '.join(sorted(gated))})")
+    cfg = lm.load_config(model)
+    lin = float(lm.param_counts(cfg)["linear_params"])
+    mhz = None if str(cpu_mhz) == "ondemand" else float(cpu_mhz)
+    lo, hi = ctx.lm_linear_range
+    slo, shi = ctx.lm_seq_range
+    if mhz not in LM_CLOCKS:
+        return Tier(WIDE, f"clock {cpu_mhz} is not a pinned LM training clock {sorted(LM_CLOCKS)}")
+    if cfg.get("model_type") not in ctx.lm_model_types:
+        return Tier(WIDE, f"model_type {cfg.get('model_type')} is not a training model type ({', '.join(sorted(ctx.lm_model_types)) or 'none'})")
+    if not lo <= lin <= hi:
+        return Tier(WIDE, f"linear_params {lin:.4g} outside the training range [{lo:.4g}, {hi:.4g}]")
+    if not slo <= int(seq) <= shi:
+        return Tier(WIDE, f"seq {seq} outside the training range [{slo}, {shi}]")
+    return Tier(BLIND, "blind-supported LLM (model_type, linear_params, seq and clock inside the training set)")
 
 
 # ------------------------------------------------------------------ gates

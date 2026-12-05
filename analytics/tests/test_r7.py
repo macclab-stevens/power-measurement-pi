@@ -30,7 +30,7 @@ def git_show(rev: str) -> str:
 # ------------------------------------------------------------------ data.py and qc.py
 
 def test_sources_end_with_v7_and_v7_rows_are_never_eligible(tmp_path):
-    assert data.SOURCES[-4:] == ("v6", "lockbox5", "mission2", "v7") and data.R7_SOURCES == ("v7",)
+    assert data.SOURCES[-7:-3] == ("v6", "lockbox5", "mission2", "v7") and data.R7_SOURCES == ("v7",)
     assert "v7" not in data.HOLDOUT_SOURCES
     assert "yolo11n" in data.VISION_MODELS
     make_cell(tmp_path, "v7", "r7q_yolo11n_640_2400_r00", meta={"variant": "yolo11n", "layer_hooks": "off"},
