@@ -565,3 +565,56 @@ def test_b1_r6_calibrated_path_is_unchanged_and_never_reads_the_r7_context():
     src = inspect.getsource(calibrated.predict_per_image_calibrated)
     assert "quants" not in src and "r7freeze" not in src and calibrated.load_timing.__defaults__[-1] == ("fp32",)
     assert calibrated.load_timing_by_clock.__defaults__[-1] == ("fp32",)
+
+
+# ------------------------------------------------------------------ PROTOCOL final amendment (Task 9)
+
+MAN = {"date": "2026-12-05", "prereg_commit": "2852555457d39d77853e3e071fb1389ca639de7b", "table_file": "frozen/table.parquet",
+       "table_sha": "ab" * 32, "n_configs": 321, "n_models": 17, "exit_sha": "cd" * 32, "changes": "none"}
+
+
+def amend(rules=None, **man):
+    return r7freeze.protocol_amendment(rules or r7freeze.freeze_rules(exits(), PERIPHERAL, 0.25), {**MAN, **man})
+
+
+def test_amendment_fields_filled_and_no_braces():
+    t = amend()
+    assert "{" not in t and "}" not in t
+    for v in ("2026-12-05", MAN["prereg_commit"], "frozen/table.parquet", "ab" * 32, "cd" * 32, "321 configurations", "17 base models"):
+        assert v in t
+    assert "M = 25 % (Ruling 58)" in t and "`--bundle r7` selects R7" in t and t.startswith("- **2026-12-05, R7 final form")
+    assert "Changes before the freeze: none." in t
+
+
+def test_amendment_margin_follows_rules():
+    assert "M = 30 % (Ruling 58)" in amend(r7freeze.freeze_rules(exits(), PERIPHERAL, 0.30))
+
+
+def test_amendment_all_met_wording():
+    t = amend()
+    assert "int8 enabled (P3-a met)" in t and "follow the general rules (P3-b met)" in t
+    assert "gated candidates" in t and "calibrated LLM enabled (P4-c met)" in t
+
+
+def test_amendment_all_not_met_wording():
+    r = r7freeze.freeze_rules(exits(**{c: "not met" for c in ("P3_a", "P3_b", "P4_a", "P4_b", "P4_c")}), PERIPHERAL, 0.25)
+    t = amend(r)
+    assert "int8 refused (P3-a not met)" in t and "capped at wide (P3-b not met)" in t
+    assert "exploratory (P4-a not met, P4-b not met)" in t and "calibrated LLM refused (P4-c not met)" in t
+    assert "enabled (P3-a" not in t
+
+
+def test_amendment_peripheral_units_listed():
+    r = r7freeze.freeze_rules(exits(), PERIPHERAL, 0.25)
+    r["peripheral_reproducible"] = {"camera:a": False, "radio:b": True}
+    assert "not reproducible:\n    camera:a." in amend(r)
+    r["peripheral_reproducible"] = {"radio:b": True}
+    assert "not reproducible:\n    none." in amend(r)
+
+
+def test_amendment_fixed_facts_and_sealed_placeholder():
+    t = amend()
+    for s in ("torch.ao", "qnnpack", "v3 onward", "v1, v2 and lockbox 1", "measured before the freeze", "Ruling 82",
+              "Dec 4 instead of Dec 6", "Ruling 81", "every P7-2 condition held", "the freeze fills this field"):
+        assert s in t.replace("\n    ", " ")
+    assert "ef" * 32 in amend(sealed_sha="ef" * 32) and "the freeze fills this field" not in amend(sealed_sha="ef" * 32)
