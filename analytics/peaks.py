@@ -103,10 +103,14 @@ def peaks_table(cat: pd.DataFrame, drop_ctx_read: bool = True) -> pd.DataFrame:
 
 # ------------------------------------------------------------------ peak model (R7 Phase 6)
 
-PEAK_KINDS = ("infer", "load", "idle")
+# `generate` is a kind of the label map only: no model row exists for it, a generate phase is priced from its prefill and decode rows
+PEAK_KINDS = ("infer", "load", "idle", "prefill", "decode", "camera", "radio", "generate")
+R7_KINDS = ("prefill", "decode", "camera", "radio")   # the kinds the R7 rows add (a `generate` phase is priced from prefill / decode)
+PERIPHERAL_FAMILY, LLM_FAMILY = "peripheral", "llm"
 _KIND = {"forward": "infer", "warmup": "infer", "first:forward": "infer", "load_weights": "load",
          "idle": "idle", "baseline_A": "idle", "baseline_B": "idle"}
-_MISSION_LABEL = re.compile(r"^mission:\d+:(infer|load|idle)$")
+_KIND.update({"prefill": "prefill", "decode": "decode"})     # the LM cells' own phase labels (`first:*` fills the cache: not a kind)
+_MISSION_LABEL = re.compile(r"^mission:\d+:(infer|load|idle|camera|radio|generate)$")
 # `serve` is left out: its 200 ms gaps dilute the mean, so its max / mean is inflated (resnet18@224 t4: forward 1.42, serve 2.31).
 MIN_FAMILY_CELLS = 5                # a family with fewer cells for a kind uses max(its ratio, the pooled one)
 PEAK_Q = 0.90                       # quantile over cells of the peak / mean ratios
@@ -117,9 +121,21 @@ PEAK_MODEL_COLS = ["family", "kind", "r_p99_10ms", "r_max_1ms", "n_cells"]
 
 
 def kind_of(label) -> str | None:
-    """Peak kind (`infer`, `load`, `idle`) of a trace phase label, None for every other label (sync markers, swaps, ...)."""
+    """Peak kind (`infer`, `load`, `idle`, R7: `prefill`, `decode`, `camera`, `radio`, `generate`) of a trace phase label, None for every other label (sync markers, swaps, ...)."""
     m = _MISSION_LABEL.match(str(label))
     return m.group(1) if m else _KIND.get(str(label))
+
+
+def peak_family(base_model, kind: str | None = None) -> str:
+    """Ratio family of a (base model, kind): `peripheral` for camera / radio rows (no model), `llm` for LM base models
+    (`lm_<stem>`, `hf-config:<stem>`) and for prefill / decode / generate, else `mode_a_models.family_of`; the pooled `*`
+    for a model-less phase of another kind (idle)."""
+    if kind in ("camera", "radio"):
+        return PERIPHERAL_FAMILY
+    m = "" if base_model is None else str(base_model)
+    if kind in ("prefill", "decode", "generate") or m.startswith(("lm_", "hf-config:")):
+        return LLM_FAMILY
+    return mode_a_models.family_of(m) if base_model is not None else POOLED
 
 
 def peak_model(df: pd.DataFrame) -> pd.DataFrame:
@@ -132,7 +148,7 @@ def peak_model(df: pd.DataFrame) -> pd.DataFrame:
     d = d.assign(r_p99_10ms=d["P_W_p99_10ms"] / d["mean_P_W"], r_max_1ms=d["P_W_max_1ms"] / d["mean_P_W"])
     # a phase's ratio is its own peak over its own mean; a cell's value for a kind is the largest of its phases' ratios
     c = d.groupby(["cell_id", "base_model", "kind"], sort=True)[["r_p99_10ms", "r_max_1ms"]].max().reset_index()
-    c["family"] = [mode_a_models.family_of(str(m)) for m in c["base_model"]]
+    c["family"] = [peak_family(m, k) for m, k in zip(c["base_model"], c["kind"])]
     rows = []
     for fam, sub in [*c.groupby("family"), (POOLED, c)]:
         for kind, k in sub.groupby("kind"):
@@ -146,7 +162,7 @@ def peak_ratios(model: pd.DataFrame, base_model, kind: str) -> dict | None:
     """The (family of `base_model`, `kind`) row of a peak model as a dict; the pooled `*` row when the family has none, and
     for a family with fewer than MIN_FAMILY_CELLS cells the larger of its and the pooled ratio (conservative for sizing).
     None when there is no row at all."""
-    fam = mode_a_models.family_of(str(base_model)) if base_model is not None else POOLED
+    fam = peak_family(base_model, kind)
     pooled = model[(model["family"] == POOLED) & (model["kind"] == kind)]
     own = model[(model["family"] == fam) & (model["kind"] == kind)] if fam != POOLED else pooled
     if own.empty:
@@ -182,6 +198,50 @@ def train_cell_ids(configs_csv, threads: int | None = None, batch: int | None = 
     if batch is not None:
         t = t[t["batch"] == batch]
     return sorted({c for s in t["cell_ids"].dropna().astype(str) for c in s.split(";") if c})
+
+
+# ------------------------------------------------------------------ the R7 peak model (Phase 7, Task 7)
+
+PREFIX_SOURCES = ("v1", "v2", "lockbox")      # pre-fix / pre-R4 data: never in a peak fit (Ruling 80: v3 onward only)
+
+
+def r7_train_cells(cat: pd.DataFrame, frozen_configs_csv) -> list:
+    """Cell ids behind the R7 peak model: the frozen table's cells (threads 4, batch 1: `train_cell_ids`), the record v7 LM cells
+    and the record r7p camera / radio cells, sorted and unique. The v7 selection is protocol P0 through r7's own helpers
+    (`record_status` over `v7_cells`, role p4 for LM (Ruling 89: bf16 is exploratory and enters no fit), p5 for r7p) and the committed qc_v7.csv primary flags: exploratory and
+    excluded cells and the r7p duty cells never enter. A cell from a PREFIX_SOURCES source is a ValueError (Ruling 80)."""
+    import lockbox4
+    import r7
+    ids = set(train_cell_ids(frozen_configs_csv, threads=lockbox4.FIXED["threads"], batch=lockbox4.FIXED["batch"]))
+    v = r7.v7_cells(cat)
+    v = v[v["group"].isin(["r7lm", "r7lmh", "r7lmhn", "r7p"])].reset_index(drop=True)
+    led = r7.record_status(v, r7.load_exclusions())
+    ok = (led["status"] == "record") & led["role"].isin(["p4", "p5"])
+    ok &= ~((led["role"] == "p5") & ~led["kind"].isin(["camera", "radio"]))
+    prim = r7.qc_primary_v7()
+    ids |= {c for c in led.loc[ok, "cell_id"] if c in prim}
+    src = cat.drop_duplicates("cell_id").set_index("cell_id")["source"]
+    bad = sorted(c for c in ids if src.get(c) in PREFIX_SOURCES)
+    if bad:
+        raise ValueError(f"the peak model is fitted on post-fix data only (v3 onward, Ruling 80); pre-fix cells: {bad[:3]}")
+    return sorted(ids)
+
+
+def build_r7_peak_model(cat: pd.DataFrame, frozen_configs_csv, out=None) -> pd.DataFrame:
+    """The R7 peak model: `peak_model(peaks_table(cells))` over `r7_train_cells`, written to `out` when given. The one builder
+    (`cli.py peak-model --round r7` and the freeze call it). The v7 LM and r7p cells contribute only their R7_KINDS phases (their
+    load_weights / warmup / baseline phases are not image rows and would move the image and pooled rows)."""
+    ids = r7_train_cells(cat, frozen_configs_csv)
+    sub = cat[cat["cell_id"].isin(ids)]
+    tab = peaks_table(sub)
+    if len(tab):
+        new = tab["base_model"].astype(str).str.startswith(("lm_", "r7p_"))
+        tab = tab[~new | tab["phase"].map(kind_of).isin(R7_KINDS)]
+    df = peak_model(tab)
+    if out is not None:
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        df.to_csv(out, index=False)
+    return df
 
 
 def main(argv=None) -> int:

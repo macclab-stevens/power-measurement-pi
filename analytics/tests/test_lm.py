@@ -645,3 +645,9 @@ def test_load_lm_timing_calibration_validates(tmp_path):
         lm.load_lm_timing_calibration(p)
     with pytest.raises(lockbox.LockboxError):
         lm.load_lm_timing_calibration(tmp_path / "missing.json")
+
+
+def test_generate_phase_record_carries_its_busy_powers_for_the_peak():
+    r = mission.compose(_prof(_gen()), {}, {}, IDLE, lm=FakeLM())
+    ph = r["phases"][0]
+    assert ph["prefill_P_W"] == pytest.approx(6.0) and ph["decode_P_W"] == pytest.approx(5.0)

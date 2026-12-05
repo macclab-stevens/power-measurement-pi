@@ -145,3 +145,147 @@ def test_train_cell_ids_keeps_only_the_fixed_configuration(tmp_path):
     pd.DataFrame({"threads": [4, 2, 4, 4], "batch": [1, 1, 8, 1], "cell_ids": ["a;b", "c", "d", "e"]}).to_csv(c, index=False)
     assert peaks.train_cell_ids(c, threads=4, batch=1) == ["a", "b", "e"]
     assert peaks.train_cell_ids(c) == ["a", "b", "c", "d", "e"]
+
+
+# ------------------------------------------------------------------ R7 Phase 7 Task 7: LM, camera and radio peaks
+
+R7_NEW_KINDS = ("prefill", "decode", "camera", "radio", "generate")
+
+
+def test_r7_kind_and_family_mapping():
+    for lab, k in [("prefill", "prefill"), ("decode", "decode"), ("mission:3:camera", "camera"),
+                   ("mission:0:radio", "radio"), ("mission:2:generate", "generate")]:
+        assert peaks.kind_of(lab) == k
+    # not peak kinds: the first (cache-filling) prefill / decode, serve gaps, an unknown mission kind
+    assert all(peaks.kind_of(x) is None for x in ["first:prefill", "first:decode", "serve", "mission:1:duty"])
+    assert set(R7_NEW_KINDS) <= set(peaks.PEAK_KINDS) and {"infer", "load", "idle"} <= set(peaks.PEAK_KINDS)
+    assert peaks.peak_family("lm_gemma-3-270m", "prefill") == "llm"
+    assert peaks.peak_family("hf-config:qwen3-0.6b", "decode") == "llm"
+    assert peaks.peak_family("gemma-3-270m", "generate") == "llm"          # a generate phase names the bare stem
+    assert peaks.peak_family("r7p_camera_fps15", "camera") == "peripheral"
+    assert peaks.peak_family(None, "radio") == "peripheral"
+    assert peaks.peak_family("yolo11n", "infer") == peaks.mode_a_models.family_of("yolo11n")
+
+
+def _r7table():
+    rows = [_row("a", "yolo11n", "forward", 10.0, 11.0, 12.0), _row("a", "yolo11n", "baseline_A", 4.0, 4.0, 5.0)]
+    for i in range(3):
+        rows += [_row(f"l{i}", "lm_x", "prefill", 10.0, 12.0, 14.0 + i), _row(f"l{i}", "lm_x", "decode", 8.0, 9.0, 10.0),
+                 _row(f"c{i}", "r7p_camera_fps15", "mission:0:camera", 4.0, 4.4, 5.0 + i),
+                 _row(f"r{i}", "r7p_radio_idle", "mission:0:radio", 5.0, 5.5, 9.0)]
+    return pd.DataFrame(rows)
+
+
+def test_peak_model_gets_llm_and_peripheral_rows_and_leaves_image_rows_alone():
+    base = peaks.peak_model(_r7table().iloc[:2]).set_index(["family", "kind"])
+    m = peaks.peak_model(_r7table()).set_index(["family", "kind"])
+    assert m.loc[("llm", "prefill"), "n_cells"] == 3 and m.loc[("llm", "decode"), "r_max_1ms"] == pytest.approx(1.25)
+    assert m.loc[("peripheral", "camera"), "r_max_1ms"] == pytest.approx(np.quantile([1.25, 1.5, 1.75], 0.9))
+    assert m.loc[("peripheral", "radio"), "r_max_1ms"] == pytest.approx(1.8)
+    assert m.loc[("*", "radio"), "n_cells"] == 3
+    for idx in base.index:                                  # the image rows (own family and pooled) are untouched
+        assert m.loc[idx].to_dict() == base.loc[idx].to_dict()
+
+
+def test_peak_ratios_resolve_llm_and_peripheral_families():
+    m = peaks.peak_model(_r7table())
+    big = m.assign(n_cells=50)
+    assert peaks.peak_ratios(big, "gemma-3-270m", "decode")["family"] == "llm"
+    assert peaks.peak_ratios(big, None, "camera")["family"] == "peripheral"
+    assert peaks.peak_ratios(big, None, "radio")["family"] == "peripheral"
+    assert peaks.peak_ratios(big, None, "prefill") ["family"] == "llm"
+
+
+def test_r7_train_cells_sources_and_counts(real_v7):
+    import data
+    import r7
+    cat = data.catalogue()
+    cfg = r7.OUT / "mode_a_configs_r7.csv"
+    ids = peaks.r7_train_cells(cat, cfg)
+    assert ids == sorted(set(ids))
+    src = cat.set_index("cell_id")["source"]
+    got = src.reindex(ids)
+    assert got.notna().all()
+    # Ruling 80: post-fix data only (v3 onward): never v1, v2 or lockbox 1 (source `lockbox`)
+    assert not set(got) & {"v1", "v2", "lockbox"}
+    assert not set(got) & {"lockbox6", "mission3", "lmhold"}
+    v = cat[cat["cell_id"].isin(ids) & (cat["source"] == "v7")]
+    led = pd.read_csv(r7.OUT / "v7_ledger.csv").set_index("cell_id")
+    non_img = v[~v["cell_id"].str.startswith("r7q_")]
+    assert not any("bf16" in c for c in ids)                    # Ruling 89: bf16 is exploratory under P4
+    grp = non_img["cell_id"].map(r7.group_of)
+    n_lm, n_cam, n_rad = grp.str.startswith("r7lm").sum(), non_img["cell_id"].str.startswith("r7p_camera").sum(), non_img["cell_id"].str.startswith("r7p_radio").sum()
+    assert (n_lm, n_cam, n_rad) == (100, 12, 8)
+    assert len(non_img) and (led.loc[non_img["cell_id"], "status"] == "record").all()      # exploratory and excluded never enter
+    assert set(led.loc[non_img["cell_id"], "group"]) <= {"r7lm", "r7lmh", "r7lmhn", "r7p"}
+    assert not any(c.startswith(("r7p_duty", "r7lmprobe")) for c in non_img["cell_id"])
+    qc = pd.read_csv(r7.OUT / "qc_v7.csv").set_index("cell_id")["primary"].astype(bool)
+    assert qc.reindex(non_img["cell_id"]).all()
+
+
+def test_r7_train_cells_rejects_a_prefix_cell(tmp_path, real_v7):
+    import data
+    cat = data.catalogue()
+    v1 = cat[cat["source"] == "v1"]["cell_id"].iloc[0]
+    cfg = tmp_path / "c.csv"
+    pd.DataFrame({"threads": [4], "batch": [1], "cell_ids": [v1]}).to_csv(cfg, index=False)
+    with pytest.raises(ValueError, match="post-fix"):
+        peaks.r7_train_cells(cat, cfg)
+
+
+def test_build_r7_peak_model_is_peak_model_of_peaks_table_and_writes(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(peaks, "r7_train_cells", lambda cat, cfg: ["a", "l0", "c0"])
+    cat = pd.DataFrame({"cell_id": ["a", "l0", "c0", "zz"], "path": ["p"] * 4})
+
+    def fake(c, drop_ctx_read=True):
+        seen["ids"] = list(c["cell_id"])
+        return _r7table()
+    monkeypatch.setattr(peaks, "peaks_table", fake)
+    out = tmp_path / "sub" / "pm.csv"
+    df = peaks.build_r7_peak_model(cat, "cfg.csv", out)
+    assert seen["ids"] == ["a", "l0", "c0"] and out.is_file()
+    pd.testing.assert_frame_equal(pd.read_csv(out), df.reset_index(drop=True), check_dtype=False)
+    assert {"llm", "peripheral"} <= set(df["family"])
+
+
+def test_build_r7_peak_model_keeps_only_the_new_kinds_of_the_v7_cells(monkeypatch):
+    """An LM or r7p cell also has load_weights / warmup / baseline phases: they must not feed the image kinds' rows."""
+    t = _r7table()
+    extra = pd.DataFrame([_row("l0", "lm_x", "warmup", 10.0, 30.0, 90.0), _row("c0", "r7p_camera_fps15", "baseline_A", 4.0, 40.0, 90.0)])
+    monkeypatch.setattr(peaks, "r7_train_cells", lambda cat, cfg: ["a", "l0", "c0"])
+    monkeypatch.setattr(peaks, "peaks_table", lambda c, drop_ctx_read=True: pd.concat([t, extra], ignore_index=True))
+    cat = pd.DataFrame({"cell_id": ["a", "l0", "c0"], "path": ["p"] * 3})
+    m = peaks.build_r7_peak_model(cat, "cfg").set_index(["family", "kind"])
+    assert ("llm", "infer") not in m.index and ("peripheral", "idle") not in m.index
+    assert m.loc[("*", "infer"), "r_max_1ms"] == pytest.approx(1.2)
+
+
+def test_real_cell_peaks_of_an_lm_and_a_camera_cell_have_the_new_kinds(real_v7):
+    import data
+    cat = data.catalogue()
+    for pre, kinds in [("r7lmh_", {"prefill", "decode"}), ("r7p_camera", {"camera"})]:
+        c = cat[cat["cell_id"].str.startswith(pre)].iloc[0]
+        d = peaks.cell_peaks(c["path"])
+        d = d.assign(kind=d["phase"].map(peaks.kind_of))
+        for k in kinds:
+            r = d[d["kind"] == k]
+            assert len(r) == 1 and np.isfinite(r[["mean_P_W", "P_W_p99_10ms", "P_W_max_1ms"]].to_numpy()).all()
+
+
+def test_cli_peak_model_round_r7_calls_the_one_builder(tmp_path, monkeypatch, capsys):
+    import cli
+    import data
+    calls = {}
+    monkeypatch.setattr(data, "catalogue", lambda: pd.DataFrame({"cell_id": ["a"]}))
+
+    def build(cat, cfg, out=None):
+        calls.update(cfg=str(cfg), out=str(out))
+        return peaks.peak_model(_r7table())
+    monkeypatch.setattr(peaks, "build_r7_peak_model", build)
+    out = tmp_path / "pm.csv"
+    assert cli.main(["peak-model", "--round", "r7", "--configs", "frozen.csv", "--out", str(out)]) == 0
+    assert calls == {"cfg": "frozen.csv", "out": str(out)}
+    # the R7 round never writes the committed default (reports/r7/peak_model.csv is pinned)
+    assert cli.main(["peak-model", "--round", "r7", "--configs", "frozen.csv"]) == 1
+    assert "--out" in capsys.readouterr().err
