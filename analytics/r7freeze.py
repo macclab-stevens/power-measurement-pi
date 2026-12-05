@@ -19,7 +19,9 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import re
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -539,58 +541,115 @@ def predict_per_image(ctx: R7Ctx, keys, cpu_mhz, rules: dict, timings: dict | No
 # ------------------------------------------------------------------ the PROTOCOL final amendment (Task 9)
 
 SEALED_PLACEHOLDER = "<sealed-data manifest sha256: the freeze fills this field>"
+_HEX64 = re.compile(r"[0-9a-f]{64}")
 
 
-def _on(flag: bool, crit: str, status: str, on: str, off: str) -> str:
-    return f"{on} ({crit} met)" if flag else f"{off} ({crit} {status})"
+def p7_2_status(timing_end: str, monsoon_start: str, monsoon_end: str) -> str:
+    """P7-2 'timing on a different day from every Monsoon holdout session' for one holdout, from ISO timestamps:
+    `not met` when the timing ended on a calendar day the Monsoon session covers, `nominal` when it ended on an earlier day but less
+    than 24 h before the session began, else `met`."""
+    t, a, b = (datetime.fromisoformat(x) for x in (timing_end, monsoon_start, monsoon_end))
+    if a.date() <= t.date() <= b.date():
+        return "not met"
+    return "nominal" if a - t < timedelta(hours=24) else "met"
+
+
+def _sha(man: dict, key: str, required: bool = True) -> str:
+    v = man.get(key)
+    if not v:
+        if required:
+            raise ValueError(f"protocol_amendment: man[{key!r}] is empty")
+        return SEALED_PLACEHOLDER
+    if not _HEX64.fullmatch(str(v)):
+        raise ValueError(f"protocol_amendment: man[{key!r}] is not a sha256 hex digest")
+    return str(v)
+
+
+def _p7_2_text(man: dict) -> str:
+    td, cd = man["timing_day"], man["cross_day"]
+    rows, bad = [], []
+    for r in man["p7_2"]:
+        st = p7_2_status(r["timing_end"], r["monsoon_start"], r["monsoon_end"])
+        why = {"met": "a different day, more than 24 h before the Monsoon session",
+               "nominal": "a different calendar day, but under 24 h before the Monsoon session",
+               "not met": "the same calendar day as Monsoon cells"}[st]
+        rows.append(f"{r['holdout']}: {st} (timing ended {r['timing_end']}, Monsoon cells {r['monsoon_start']} to {r['monsoon_end']}; {why})")
+        if st != "met":
+            bad.append(r["holdout"])
+    out = (f"P7-2 (timing on a different day from every Monsoon holdout session), per holdout: timing day {td['start']} to {td['end']}; "
+           + "; ".join(rows) + f". The cross-day reproducibility sets (d1 {cd['d1']}, d2 {cd['d2']}) still measure the day-to-day latency spread "
+           "that feeds the calibrated band.")
+    if bad:
+        out += (f" Consequence: the calibrated-tier results for {', '.join(bad)} use timing that is not fully separated from the Monsoon "
+                "session, so they are optimistic relative to the pre-registered design and are flagged as such.")
+    return out
 
 
 def protocol_amendment(rules: dict, man: dict) -> str:
     """The PROTOCOL.md R7 final-form entry, rendered mechanically from `freeze_rules` (`rules`) and the freeze manifest `man`
-    (date, prereg_commit, table_file, table_sha, n_configs, n_models, exit_sha, changes, sealed_sha). The freeze appends it as the
-    last top-level bullet of PROTOCOL.md, in the same commit as the frozen predictions. The sealed-measurement and timing-day
-    sub-bullets state the user's Ruling 81 / 82 decisions plainly: the holdouts were measured before this freeze, sealed.
-    `sealed_sha` is an input of the freeze; without it a visible placeholder is rendered, never an invented value."""
+    (date, prereg_commit, table_file, table_sha, n_configs, n_models, exit_sha, changes, sealed_sha, and for P7-2 `timing_day`
+    {start, end}, `cross_day` {d1, d2} and `p7_2` [{holdout, timing_end, monsoon_start, monsoon_end}], ISO timestamps). The freeze
+    appends it as the last top-level bullet of PROTOCOL.md, in the same commit as the frozen predictions. It states the sealed
+    measurement (Ruling 82) and the actual P7-2 outcome (Ruling 91) plainly. `sealed_sha` is an input of the freeze; without it a
+    visible placeholder is rendered, never an invented value. Malformed shas raise ValueError."""
     st = rules["statuses"]
     m = float(rules["margin"])
-    margin_pct = f"{m * 100:g}"
+    margin = f"M = {m * 100:g} %" + (" (the default; Ruling 58)" if m == 0.25 else "")
     periph = sorted(k for k, ok in rules.get("peripheral_reproducible", {}).items() if not ok)
     changes = man.get("changes") or "none"
     if not isinstance(changes, str):
         changes = "; ".join(str(c) for c in changes) or "none"
-    int8 = _on(rules["int8_enabled"], "P3-a", st["P3-a"], "enabled", "refused")
-    vit = ("follow the general rules (P3-b met)" if rules["vit_supported"]
-           else f"capped at wide (P3-b {st['P3-b']})")
+    int8 = f"enabled (P3-a met)" if rules["int8_enabled"] else f"refused (P3-a {st['P3-a']})"
+    vit = "follow the general rules (P3-b met)" if rules["vit_supported"] else f"capped at wide (P3-b {st['P3-b']})"
     llm_blind = ("gated candidates, quote path still refuses (Ruling 33)" if rules["llm_blind_candidate"]
                  else f"exploratory (P4-a {st['P4-a']}, P4-b {st['P4-b']})")
-    llm_cal = _on(rules["llm_calibrated_enabled"], "P4-c", st["P4-c"], "enabled", "refused")
-    sealed = man.get("sealed_sha") or SEALED_PLACEHOLDER
+    llm_cal = f"enabled (P4-c met)" if rules["llm_calibrated_enabled"] else f"refused (P4-c {st['P4-c']})"
+    blind_tier = ("the LLM holdout scores blind candidates under the LLM support rule" if rules["llm_blind_candidate"]
+                  else "no LLM blind candidate exists (P4-a / P4-b), so blind LLM rows are exploratory")
+    cons = []
+    if not rules["int8_enabled"]:
+        cons.append("int8 rows (blind and calibrated, lockbox 6 included) are scored for refusal correctness and are exploratory")
+    if not rules["vit_supported"]:
+        cons.append("ViT rows (vit, swin, maxvit) are capped at wide and exploratory, so BATTERY_READY_VIT is not evaluable (counts as not met)")
+    if not rules["llm_blind_candidate"]:
+        cons.append("blind LLM rows are exploratory, so BATTERY_READY_LLM is not evaluable (counts as not met)")
+    if not rules["llm_calibrated_enabled"]:
+        cons.append("timed LLM requests are refused (calibrated LLM check not met (Phase 4)) and exploratory")
+    cons.append("P5-a applies per peripheral unit: a mission-3 row with a camera or radio phase is gated only if every peripheral unit it "
+                "uses is reproducible, otherwise it is quoted with the widened band and flag and is exploratory")
+    cons.append("fp16 stays refused because no Phase 3 criterion exists for it (Ruling 34)")
+    sealed = _sha(man, "sealed_sha", required=False)
     return f"""- **{man['date']}, R7 final form (Phase 7; plan `docs/superpowers/plans/2026-12-04-r7-phase7.md`, pre-registered at
   `{man['prereg_commit']}`; frozen at tag `r7-frozen`, the LLM part at tag `r7-llm-frozen`)**. This entry completes the R7 draft.
-  It is committed with the frozen predictions. The lockbox-6, mission-3 and LLM-holdout cells were measured BEFORE this commit,
-  with their data sealed (see Sealed measurement); no prediction was fitted or chosen after any of them was read.
-  - **Margin.** M = {margin_pct} % (Ruling 58). Gates: calibrated worst energy error ≤ M/2; blind-supported worst ≤ M;
+  It is committed with the frozen predictions. All Phase 7 holdout cells (lockbox 6, mission 3 including the M3A radio block, the
+  LLM holdout and the generate missions G1-G3) were measured BEFORE this commit, with their data sealed (see Sealed measurement).
+  The quotes and the frozen fit hold for this Pi 5 unit.
+  - **Margin.** {margin}. Gates: calibrated worst energy error ≤ M/2; blind-supported worst ≤ M;
     mission band coverage ≥ 80 % with median half-width ≤ M/3; peak-envelope coverage ≥ 90 %; at least 3 rows per gate,
     else not evaluable; not evaluable counts as not met.
   - **Training set.** The R7 table plus lockbox 5 (spent at R6, scored once); swap and idle models also on mission 2.
-    Table `{man['table_file']}` sha256 `{man['table_sha']}`, {man['n_configs']} configurations, {man['n_models']} base models.
+    Table `{man['table_file']}` sha256 `{_sha(man, 'table_sha')}`, {man['n_configs']} configurations, {man['n_models']} base models.
     Only post-fix data (v3 onward) trains the models, by the user's decision: v1, v2 and lockbox 1 are excluded and their files
     are kept.
   - **Quote model.** The R7 bundle refitted once at the freeze with GRIDS_R7: AUTO_R6 for energy and latency, M4Physics
     for the calibrated tier's power. `mission-predict` keeps the R6 bundle by default; `--bundle r7` selects R7.
-  - **Decisions from the ingest exits** (`reports/r7/exit_checks.csv` sha256 `{man['exit_sha']}`): int8 {int8}; ViT families
+  - **Decisions from the ingest exits** (`reports/r7/exit_checks.csv` sha256 `{_sha(man, 'exit_sha')}`): int8 {int8}; ViT families
     {vit}; blind LLM {llm_blind}; calibrated LLM {llm_cal}; fp16 refused; peripheral units not reproducible:
     {', '.join(periph) if periph else 'none'}. The int8 flow is PyTorch eager torch.ao with the qnnpack backend (confirmed by the user).
+  - **Consequences.** {'; '.join(cons)}.
   - **Tiers.** refuse → ViT cap → calibrated → blind-supported (family, novelty, MACs range, ≥ 99 % of fp32 op-graph flops
     in trained op classes) → wide. Wide quotes carry a band of at least ±M and are never gated. LLMs: blind quotes stay
-    refused (Ruling 33); the LLM holdout scores blind candidates under the LLM support rule.
+    refused (Ruling 33); {blind_tier}.
   - **Holdouts.** Lockbox 6 (20 configurations × 2, unseen families alexnet, vgg, inception), mission 3 (M3A camera +
     radio, M3B > 30 min, M3C; 3 repeats), LLM holdout (danube3-500m, llama-160m, qwen3-0.6b, gemma-3-1b; 12
     configurations × 2) and generate missions G1–G3. Changes before the freeze: {changes}.
   - **Sealed measurement (Ruling 82, the user's decision).** The Phase 7 holdouts were measured before the freeze, not after
-    it; this replaces freeze-before-measure for this round only. Sealing: the data was not read before the tags, and the sha256
-    manifest of the sealed data is `{sealed}`, committed with this freeze. Timing day: it ran on Dec 4 instead of Dec 6
-    (Ruling 81); every P7-2 condition held.
+    it; this replaces freeze-before-measure for this round only. Sealing procedure: the data stays on the EliteBook in runs/p7;
+    nothing is packaged, copied, derived, QC'd or aligned by the controller or any agent until both tags exist; the controller
+    reads only orchestrator pass/fail/stage lines, as needed to re-run failures; a sha256 manifest of runs/p7 is taken before
+    unsealing, `{sealed}`, and recorded in the freeze commit message and in PROTOCOL.md; any choice change after cells started
+    requires a ruling made without reading cell data.
+  - **Timing day (Ruling 91).** {_p7_2_text(man)}
   - **Scoring.** Once per holdout, by `lockbox6.py score` and `lmhold.py score`; the split flags BATTERY_READY_CALIBRATED,
     _CORE, _VIT, _LLM by `cli.py battery-ready --round r7`, as the plan's P7-6 defines them. Spent holdouts stay
     exploratory.
