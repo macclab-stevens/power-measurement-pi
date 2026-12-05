@@ -80,7 +80,7 @@ def _lm_rows(mode, frames, E_each, dur_each):
 
 
 def _cell(root, cid, model="hf-config:smollm2-135m", quant="fp32", seq=64, gen=16, mhz=2400, threads=4,
-          pre=(4000.0, 800.0), dec=(300.0, 50.0), lat=True, repeat=0):
+          pre=(4000.0, 800.0), dec=(300.0, 50.0), lat=True, repeat=0, source="v3"):
     """A synthetic LM cell: prefill frames (E mJ, dur ms) and decode frames; run_meta latency from the same durations."""
     rows = _lm_rows("prefill", [1, 2, 3], *pre) + _lm_rows("decode", [1, 2, 3], *dec)
     meta = {"task": "lm", "model": model, "modes": ["prefill", "decode"], "seq_len": seq, "gen_tokens": gen,
@@ -89,7 +89,7 @@ def _cell(root, cid, model="hf-config:smollm2-135m", quant="fp32", seq=64, gen=1
     if lat:
         meta["latency_ms_per_mode"] = {"prefill": {"mean": pre[1], "median": pre[1], "p95": pre[1], "n": 3},
                                        "decode": {"mean": dec[1], "median": dec[1], "p95": dec[1], "n": 3}}
-    return make_cell(root, "v3", cid, meta=meta, phase_rows=rows,
+    return make_cell(root, source, cid, meta=meta, phase_rows=rows,
                      index={"model_key": model.split(":")[-1], "repeat": repeat})
 
 
@@ -651,3 +651,33 @@ def test_generate_phase_record_carries_its_busy_powers_for_the_peak():
     r = mission.compose(_prof(_gen()), {}, {}, IDLE, lm=FakeLM())
     ph = r["phases"][0]
     assert ph["prefill_P_W"] == pytest.approx(6.0) and ph["decode_P_W"] == pytest.approx(5.0)
+
+
+# ------------------------------------------------------------------ Phase 7 Task 12 (B4): lm_cell_table(sources=)
+
+def test_lm_cell_table_sources_selects_the_holdout_only_when_asked(tmp_path):
+    _cell(tmp_path, "train0")                                                   # a training LM cell (v3)
+    _cell(tmp_path, "hold0", model="hf-config:llama-160m", seq=128, source="lmhold", pre=(900.0, 300.0), dec=(60.0, 20.0))
+    cat, der = _catalogue(tmp_path)
+    dflt = lm.lm_cell_table(cat, der)
+    assert list(dflt["cell_id"]) == ["train0"]                                  # today's selection: the holdout never appears
+    pd.testing.assert_frame_equal(dflt, lm.lm_cell_table(cat, der, sources=None))
+    hold = lm.lm_cell_table(cat, der, sources=("lmhold",))
+    assert list(hold["cell_id"]) == ["hold0"] and hold.iloc[0]["model"] == "llama-160m" and hold.iloc[0]["seq"] == 128
+    assert hold.iloc[0]["prefill_ms_per_token"] == pytest.approx(300.0 / 128) and hold.iloc[0]["decode_ms_per_token"] == pytest.approx(20.0)
+    both = lm.lm_cell_table(cat, der, sources=("v3", "lmhold"))
+    assert sorted(both["cell_id"]) == ["hold0", "train0"]
+    assert lm.lm_cell_table(cat, der, sources=("v5",)).empty                    # a source with no LM cell: the empty frame
+    assert list(lm.lm_cell_table(cat, der, sources=("lmhold",)).columns) == lm.CELL_COLUMNS
+    for bad in ((), "lmhold"):                                                  # a bare string would be read as characters
+        with pytest.raises(ValueError, match="sources"):
+            lm.lm_cell_table(cat, der, sources=bad)
+
+
+def test_lm_cell_table_sources_keeps_the_per_mode_rules(tmp_path):
+    _cell(tmp_path, "hold_ok", model="hf-config:llama-160m", source="lmhold")
+    _cell(tmp_path, "hold_old", model="hf-config:llama-160m", source="lmhold", lat=False)    # no per-mode latency: left out, with a warning
+    cat, der = _catalogue(tmp_path)
+    with pytest.warns(UserWarning, match="left out"):
+        t = lm.lm_cell_table(cat, der, sources=("lmhold",))
+    assert list(t["cell_id"]) == ["hold_ok"]

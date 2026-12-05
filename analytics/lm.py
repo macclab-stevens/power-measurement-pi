@@ -182,14 +182,21 @@ MEASURES = ["prefill_ms_per_token", "prefill_mJ_per_token", "prefill_P_W", "deco
 CELL_COLUMNS = ["cell_id", "repeat"] + DESCRIPTOR_COLUMNS + MEASURES
 
 
-def lm_cell_table(cat: pd.DataFrame, derived: pd.DataFrame) -> pd.DataFrame:
+def lm_cell_table(cat: pd.DataFrame, derived: pd.DataFrame, sources=None) -> pd.DataFrame:
     """One row per LM cell of `cat` (holdout sources excluded by `data.training_cells`): the rows `lm_table` averages, before
-    averaging. Columns CELL_COLUMNS: cell_id, repeat, the descriptors and the six per-token measurements (run_meta
+    averaging. `sources` (a tuple of catalogue sources, R7 Phase 7 B4): None keeps that selection; given, the cells of exactly those
+    sources are read instead (holdout sources included: `lmhold.score` passes `("lmhold",)`), with the same LM-task filter and the same
+    per-mode rules, so a holdout read is explicit and never reaches a training caller. Columns CELL_COLUMNS: cell_id, repeat, the descriptors and the six per-token measurements (run_meta
     latency_ms_per_mode mean, prefill / seq; derived energy_mJ_per_image, prefill / seq; mean power per phase). Cells without
     `latency_ms_per_mode` (the old-rig minigpt cells), with a model that has no config in data/hf_configs, or without both modes
     in `derived` are left out, counted in a UserWarning. R7 callers pass the P0 record, QC-primary cells only (Ruling 53:
     this function filters on source and task alone, so it sees every v7 LM cell it is given)."""
-    cells = data.training_cells(cat)
+    if sources is None:
+        cells = data.training_cells(cat)
+    else:
+        if isinstance(sources, str) or not len(tuple(sources)):
+            raise ValueError(f"lm_cell_table: sources must be a non-empty tuple of catalogue sources, got {sources!r}")
+        cells = cat[cat["source"].isin(tuple(sources))].reset_index(drop=True)
     cells = cells[cells["task"] == "lm"]
     der = derived.set_index(["cell_id", "mode"]) if len(derived) else derived
     rows, skipped = [], {"no latency_ms_per_mode": 0, "no HF config": 0, "mode missing or empty": 0}
