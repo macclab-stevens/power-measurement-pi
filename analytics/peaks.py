@@ -103,6 +103,7 @@ def peaks_table(cat: pd.DataFrame, drop_ctx_read: bool = True) -> pd.DataFrame:
 
 # ------------------------------------------------------------------ peak model (R7 Phase 6)
 
+# `generate` is a kind of the label map only: no model row exists for it, a generate phase is priced from its prefill and decode rows
 PEAK_KINDS = ("infer", "load", "idle", "prefill", "decode", "camera", "radio", "generate")
 R7_KINDS = ("prefill", "decode", "camera", "radio")   # the kinds the R7 rows add (a `generate` phase is priced from prefill / decode)
 PERIPHERAL_FAMILY, LLM_FAMILY = "peripheral", "llm"
@@ -207,7 +208,7 @@ PREFIX_SOURCES = ("v1", "v2", "lockbox")      # pre-fix / pre-R4 data: never in 
 def r7_train_cells(cat: pd.DataFrame, frozen_configs_csv) -> list:
     """Cell ids behind the R7 peak model: the frozen table's cells (threads 4, batch 1: `train_cell_ids`), the record v7 LM cells
     and the record r7p camera / radio cells, sorted and unique. The v7 selection is protocol P0 through r7's own helpers
-    (`record_status` over `v7_cells`, role p4 / p4-bf16 for LM, p5 for r7p) and the committed qc_v7.csv primary flags: exploratory and
+    (`record_status` over `v7_cells`, role p4 for LM (Ruling 89: bf16 is exploratory and enters no fit), p5 for r7p) and the committed qc_v7.csv primary flags: exploratory and
     excluded cells and the r7p duty cells never enter. A cell from a PREFIX_SOURCES source is a ValueError (Ruling 80)."""
     import lockbox4
     import r7
@@ -215,7 +216,7 @@ def r7_train_cells(cat: pd.DataFrame, frozen_configs_csv) -> list:
     v = r7.v7_cells(cat)
     v = v[v["group"].isin(["r7lm", "r7lmh", "r7lmhn", "r7p"])].reset_index(drop=True)
     led = r7.record_status(v, r7.load_exclusions())
-    ok = (led["status"] == "record") & led["role"].isin(["p4", "p4-bf16", "p5"])
+    ok = (led["status"] == "record") & led["role"].isin(["p4", "p5"])
     ok &= ~((led["role"] == "p5") & ~led["kind"].isin(["camera", "radio"]))
     prim = r7.qc_primary_v7()
     ids |= {c for c in led.loc[ok, "cell_id"] if c in prim}

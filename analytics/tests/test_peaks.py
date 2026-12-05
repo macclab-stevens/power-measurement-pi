@@ -212,6 +212,10 @@ def test_r7_train_cells_sources_and_counts(real_v7):
     v = cat[cat["cell_id"].isin(ids) & (cat["source"] == "v7")]
     led = pd.read_csv(r7.OUT / "v7_ledger.csv").set_index("cell_id")
     non_img = v[~v["cell_id"].str.startswith("r7q_")]
+    assert not any("bf16" in c for c in ids)                    # Ruling 89: bf16 is exploratory under P4
+    grp = non_img["cell_id"].map(r7.group_of)
+    n_lm, n_cam, n_rad = grp.str.startswith("r7lm").sum(), non_img["cell_id"].str.startswith("r7p_camera").sum(), non_img["cell_id"].str.startswith("r7p_radio").sum()
+    assert (n_lm, n_cam, n_rad) == (100, 12, 8)
     assert len(non_img) and (led.loc[non_img["cell_id"], "status"] == "record").all()      # exploratory and excluded never enter
     assert set(led.loc[non_img["cell_id"], "group"]) <= {"r7lm", "r7lmh", "r7lmhn", "r7p"}
     assert not any(c.startswith(("r7p_duty", "r7lmprobe")) for c in non_img["cell_id"])
@@ -230,7 +234,6 @@ def test_r7_train_cells_rejects_a_prefix_cell(tmp_path, real_v7):
 
 
 def test_build_r7_peak_model_is_peak_model_of_peaks_table_and_writes(tmp_path, monkeypatch):
-    import data
     seen = {}
     monkeypatch.setattr(peaks, "r7_train_cells", lambda cat, cfg: ["a", "l0", "c0"])
     cat = pd.DataFrame({"cell_id": ["a", "l0", "c0", "zz"], "path": ["p"] * 4})
