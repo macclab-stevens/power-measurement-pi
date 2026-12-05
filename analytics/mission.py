@@ -248,8 +248,8 @@ def _infer(profile, ph, pi: PerImage, tab, offsets, soak) -> tuple[dict, float, 
 SOAK_NOT_MODELLED = f"longer than {deploy.SOAK_RAMP_S / 60:.0f} min: soak (thermal drift) not modelled"
 
 
-def _generate(profile: dict, ph: dict, lm_model) -> tuple[float, float, float, float, str, float, list]:
-    """(busy E_J, lower delta J, upper delta J, busy duration_s, tier, gap_s in total, flags) of a `generate` phase (R7): R requests
+def _generate(profile: dict, ph: dict, lm_model) -> tuple[float, float, float, float, str, float, list, tuple]:
+    """(busy E_J, lower delta J, upper delta J, busy duration_s, tier, gap_s in total, flags, (prefill_P_W, decode_P_W)) of a `generate` phase (R7): R requests
     of a prefill over `prompt_tokens` and `new_tokens` decode steps, each followed by a gap of gap_s; `compose` charges the
     gaps at idle power and adds their band to the idle group, as for an infer phase.
 
@@ -289,7 +289,7 @@ def _generate(profile: dict, ph: dict, lm_model) -> tuple[float, float, float, f
     if tier == "calibrated":
         flags.append(LM_CALIBRATED_BAND)
     band = float(band)
-    return e_busy, band * e_busy, band * e_busy, busy_s, tier, R * float(ph.get("gap_s", 0.0) or 0.0), flags
+    return e_busy, band * e_busy, band * e_busy, busy_s, tier, R * float(ph.get("gap_s", 0.0) or 0.0), flags, (float(pre["prefill_P_W"]), float(dec["decode_P_W"]))
 
 
 def load_peripheral(path=None) -> pd.DataFrame | None:
@@ -397,11 +397,12 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
             if pi.flagged and f"novelty-flagged model {ph['model']}" not in flags:
                 flags.append(f"novelty-flagged model {ph['model']}")
         elif k == "generate" and lm is not None:
-            eb, dlo, dhi, busy_s, tier, gap_s, gflags = _generate(profile, ph, lm)
+            eb, dlo, dhi, busy_s, tier, gap_s, gflags, pw = _generate(profile, ph, lm)
             flags += [f for f in gflags if f not in flags]
             q = ph.get("quant") or "fp32"
             add(("lm", ph["model"], q), dlo, dhi)
             e, d = eb + idle.P_W * gap_s, busy_s + gap_s
+            row.update(prefill_P_W=pw[0], decode_P_W=pw[1])      # the phase's busy powers: mission_peaks sizes the peak from them
             if gap_s > 0:
                 add(("idle",), gap_s * max(0.0, idle.P_W - idle.lo_W), gap_s * max(0.0, idle.hi_W - idle.P_W))
             row["tier"] = tier
@@ -410,6 +411,7 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
             su_s, su_J = (float(prow.get(c) if pd.notna(prow.get(c)) else 0.0) for c in ("startup_s", "startup_J"))
             steady = max(0.0, d - su_s)      # camera warm-up (startup_s, startup_J) is charged as measured; P_W x the rest
             e = su_J + float(prow["P_W"]) * steady
+            row["P_W"] = float(prow["P_W"])                      # mission_peaks: the peak of the phase is this power x r(kind)
             dlo = max(0.0, float(prow["P_W"] - prow["lo_W"])) * steady
             dhi = max(0.0, float(prow["hi_W"] - prow["P_W"])) * steady
             add(("peripheral",) + tuple(str(prow.get(c)) for c in ("kind", "fps", "mode", "mbps")), dlo, dhi)
@@ -574,6 +576,7 @@ def battery(E_board_J: float, battery_Wh: float | None = None, mAh: float | None
 
 
 PEAK_KIND = {"idle": "idle", "infer": "infer", "load": "infer", "cold_start": "infer", "swap": "infer"}
+PEAK_KIND_R7 = {"camera": "camera", "radio": "radio", "generate": "generate"}   # priced from the phase's own power (R7 Phase 7)
 
 
 def mission_peaks(res: dict, model: pd.DataFrame | None) -> dict | None:
@@ -584,8 +587,10 @@ def mission_peaks(res: dict, model: pd.DataFrame | None) -> dict | None:
     r_max_1ms), peak_A_5V1 = peak_W / 5.1 V, the ratio family and `via`. A load phase ends with the first forward, its
     highest-power part, and its composed mean includes that forward while a load ratio is relative to the load_weights
     mean, so it reports the same model's infer peak (`via` = infer, Ruling 16); the `load` rows of the model are not used.
-    A phase without a usable per-image entry (missing, t_ms <= 0) or ratio row, a kind outside PEAK_KIND (camera, radio, generate) or an
-    unpriced phase is skipped and listed in `excluded` ({i, kind, reason}; `explain` prints "peak excludes phases ..."). Monsoon-side values: they
+    R7: a `generate` phase takes max(prefill_P_W x r(prefill), decode_P_W x r(decode)) with the `llm` family (the powers are in the
+    phase record `compose` writes; `via` is the winning part) and a camera / radio phase its peripheral row's `P_W` x r(kind)
+    (family `peripheral`). A phase without a usable per-image entry (missing, t_ms <= 0) or ratio row or power, a kind outside
+    PEAK_KIND / PEAK_KIND_R7 or an unpriced phase is skipped and listed in `excluded` ({i, kind, reason}; `explain` prints "peak excludes phases ..."). Monsoon-side values: they
     include the harness, which is conservative for sizing."""
     if model is None:
         return None
@@ -595,13 +600,30 @@ def mission_peaks(res: dict, model: pd.DataFrame | None) -> dict | None:
 
     def skip(p, why):
         excluded.append({"i": p["i"], "kind": p["kind"], "reason": why})
+    def num(v):
+        return float(v) if v is not None and np.isfinite(float(v)) and float(v) > 0 else None
     for p in res["phases"]:
         kind = PEAK_KIND.get(p["kind"])
-        if kind is None:
+        if kind is None and p["kind"] not in PEAK_KIND_R7:
             skip(p, f"no peak model for kind {p['kind']}")
             continue
         if p.get("E_J") is None:
-            skip(p, "not priced")
+            skip(p, "not priced" if kind is not None else f"no peak model for kind {p['kind']}")    # R6 wording for the R7 kinds
+            continue
+        if kind is None:               # R7 camera / radio / generate: the peak of the phase's own power
+            if p["kind"] == "generate":
+                cand = [(k, num(p.get(f"{k}_P_W"))) for k in ("prefill", "decode")]
+                why = "no LM power"
+            else:
+                cand, why = [(p["kind"], num(p.get("P_W")))], "no peripheral power"
+            ok = [(k, w, r) for k, w in cand if w is not None and (r := peaks.peak_ratios(model, p.get("model"), k)) is not None]
+            if not ok:
+                skip(p, why if all(w is None for _, w in cand) else f"no peak model for kind {p['kind']}")
+                continue
+            k, w, r = max(ok, key=lambda x: x[1] * x[2]["r_max_1ms"])
+            p99 = max(w2 * r2["r_p99_10ms"] for _, w2, r2 in ok)       # a generate phase's p99 is the larger of its two parts
+            out.append({"i": p["i"], "kind": p["kind"], "model": p.get("model"), "mean_W": w, "p99_W": p99,
+                        "peak_W": w * r["r_max_1ms"], "peak_A_5V1": w * r["r_max_1ms"] / SUPPLY_V, "family": r["family"], "via": k})
             continue
         if kind == "infer":
             pi = res["per_image"].get(phase_key(prof[p["i"]]))

@@ -598,3 +598,9 @@ def test_committed_r7_lm_predictions_are_pinned_and_come_from_the_stored_coeffic
         for k, v in want.items():
             assert got[k] == pytest.approx(v, rel=1e-9), (cfg, k)
     assert m.decode_coef_.tolist() == meta["coefficients"]["decode_coef"]
+
+
+def test_generate_phase_record_carries_its_busy_powers_for_the_peak():
+    r = mission.compose(_prof(_gen()), {}, {}, IDLE, lm=FakeLM())
+    ph = r["phases"][0]
+    assert ph["prefill_P_W"] == pytest.approx(6.0) and ph["decode_P_W"] == pytest.approx(5.0)

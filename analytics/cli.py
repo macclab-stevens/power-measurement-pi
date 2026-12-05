@@ -376,6 +376,17 @@ def cmd_peak_model(args) -> int:
     import data
     import lockbox4
     import peaks
+    if args.round == "r7":              # R7: the frozen table's cells + the record v7 LM / camera / radio cells (peaks.build_r7_peak_model)
+        if args.out == str(peaks.PEAK_MODEL_CSV):
+            print(f"error: --round r7 needs an explicit --out (the committed {peaks.PEAK_MODEL_CSV} stays the pinned R6 model)", file=sys.stderr)
+            return 1
+        try:
+            df = peaks.build_r7_peak_model(data.catalogue(), args.configs, args.out)
+        except (ValueError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(f"R7 peak model -> {args.out}\n{df.to_string(index=False)}")
+        return 0
     ids = peaks.train_cell_ids(args.configs, threads=lockbox4.FIXED["threads"], batch=lockbox4.FIXED["batch"])
     cat = data.catalogue()
     cat = cat[cat["cell_id"].isin(ids)]
@@ -572,6 +583,8 @@ def add_mission_predict_args(p) -> None:
 
 def add_peak_model_args(p) -> None:
     import peaks
+    p.add_argument("--round", choices=["r6", "r7"], default="r6",
+                   help="r6: the R6 training cells of --configs (default); r7: plus the record v7 LM / camera / radio cells (needs --out)")
     p.add_argument("--configs", default=str(REPORTS / "r6" / "mode_a_configs_r6.csv"),
                    help="Mode A config table whose cell_ids are the training cells (default the R6 table)")
     p.add_argument("--out", default=str(peaks.PEAK_MODEL_CSV), help="CSV to write (default reports/r7/peak_model.csv)")

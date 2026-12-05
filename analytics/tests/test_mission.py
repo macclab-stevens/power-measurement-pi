@@ -538,3 +538,65 @@ def test_wifi_delta_uses_the_given_fan_full_idle_not_the_fan_offset_idle():
     full = mission.compose(_prof({"kind": "idle", "duration_s": 10}, {"kind": "radio", "duration_s": 4, "mode": "idle"}), {}, {},
                            FLAT_IDLE, peripheral=_periph())
     assert any("add about 0.50 W x 10 s" in f for f in full["flags"])       # fan full, not given: idle.P_W, as before
+
+
+# ------------------------------------------------------------------ R7 Phase 7 Task 7: peaks of generate / camera / radio phases
+
+def _pm7():
+    rows = [{"family": "*", "kind": k, "r_p99_10ms": 1.1, "r_max_1ms": 1.5, "n_cells": 100} for k in ("infer", "idle")]
+    rows += [{"family": "llm", "kind": "prefill", "r_p99_10ms": 1.2, "r_max_1ms": 1.4, "n_cells": 80},
+             {"family": "llm", "kind": "decode", "r_p99_10ms": 1.3, "r_max_1ms": 1.9, "n_cells": 80},
+             {"family": "peripheral", "kind": "camera", "r_p99_10ms": 1.1, "r_max_1ms": 1.6, "n_cells": 12},
+             {"family": "peripheral", "kind": "radio", "r_p99_10ms": 1.2, "r_max_1ms": 2.0, "n_cells": 8}]
+    return pd.DataFrame(rows)
+
+
+def _res7(gen=None, cam=None, radio=None):
+    g = {"i": 0, "kind": "generate", "model": "gemma-3-270m", "E_J": 50.0, "duration_s": 10.0, "prefill_P_W": 10.0, "decode_P_W": 8.0}
+    c = {"i": 1, "kind": "camera", "model": None, "E_J": 8.0, "duration_s": 2.0, "P_W": 4.0}
+    r = {"i": 2, "kind": "radio", "model": None, "E_J": 12.0, "duration_s": 2.0, "P_W": 6.0}
+    ph = [{**g, **(gen or {})}, {**c, **(cam or {})}, {**r, **(radio or {})}]
+    return {"profile": {"phases": [{"kind": p["kind"]} for p in ph]}, "per_image": {}, "phases": ph}
+
+
+def test_mission_peaks_generate_camera_radio_phases():
+    pk = mission.mission_peaks(_res7(), _pm7())
+    ph = {p["i"]: p for p in pk["phases"]}
+    assert pk["excluded"] == []
+    # generate: max(prefill 10 W x 1.4 = 14, decode 8 W x 1.9 = 15.2) = decode
+    assert ph[0]["peak_W"] == pytest.approx(15.2) and ph[0]["via"] == "decode" and ph[0]["family"] == "llm"
+    assert ph[0]["mean_W"] == pytest.approx(8.0) and ph[0]["p99_W"] == pytest.approx(max(10 * 1.2, 8 * 1.3))
+    assert ph[0]["peak_A_5V1"] == pytest.approx(15.2 / 5.1)
+    assert ph[1]["peak_W"] == pytest.approx(6.4) and ph[1]["family"] == "peripheral" and ph[1]["via"] == "camera"
+    assert ph[2]["peak_W"] == pytest.approx(12.0) and ph[2]["mean_W"] == pytest.approx(6.0)
+    assert pk["peak_W"] == pytest.approx(15.2) and pk["peak_phase"] == 0
+    hi = mission.mission_peaks(_res7(gen={"prefill_P_W": 12.0}), _pm7())
+    assert hi["phases"][0]["via"] == "prefill" and hi["phases"][0]["peak_W"] == pytest.approx(16.8)
+
+
+def test_mission_peaks_r7_phases_stay_excluded_without_rows_or_power():
+    assert mission.mission_peaks(_res7(), _pm()) is None            # the R6-style model has no llm / peripheral rows: nothing to size
+    pk = mission.mission_peaks(_res7(gen={"prefill_P_W": None, "decode_P_W": None}, cam={"P_W": None}, radio={"E_J": None}),
+                               _pm7() )
+    assert pk is None
+    pk = mission.mission_peaks(_res7(gen={"prefill_P_W": None}, cam={"P_W": None}), _pm7())      # decode alone still prices the generate
+    assert [p["i"] for p in pk["phases"]] == [0, 2] and pk["phases"][0]["via"] == "decode"
+    assert pk["excluded"] == [{"i": 1, "kind": "camera", "reason": "no peripheral power"}]
+    pk = mission.mission_peaks(_res7(gen={"prefill_P_W": None, "decode_P_W": None}), _pm7())
+    assert pk["excluded"] == [{"i": 0, "kind": "generate", "reason": "no LM power"}]
+
+
+def test_compose_end_to_end_peaks_of_camera_and_radio_phases():
+    p = _prof({"kind": "camera", "duration_s": 10, "fps": 5}, {"kind": "radio", "duration_s": 4, "mode": "idle"})
+    r = mission.compose(p, {}, {}, FLAT_IDLE, peripheral=_periph())
+    assert [x["P_W"] for x in r["phases"]] == pytest.approx([5.0, 4.5])
+    pk = mission.mission_peaks({**r, "profile": p, "per_image": {}}, _pm7())
+    assert [x["peak_W"] for x in pk["phases"]] == pytest.approx([5.0 * 1.6, 4.5 * 2.0]) and pk["excluded"] == []
+
+
+def test_mission_peaks_r7_kind_reasons_keep_the_r6_wording():
+    pk = mission.mission_peaks(_res7(radio={"E_J": None}), _pm7())
+    assert {"i": 2, "kind": "radio", "reason": "no peak model for kind radio"} in pk["excluded"]
+    pm = _pm7()
+    pk = mission.mission_peaks(_res7(), pm[pm["family"] != "peripheral"])
+    assert [(e["i"], e["reason"]) for e in pk["excluded"]] == [(1, "no peak model for kind camera"), (2, "no peak model for kind radio")]
