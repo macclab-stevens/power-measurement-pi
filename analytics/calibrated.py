@@ -107,10 +107,12 @@ def _record(p: Path) -> TimingRecord:
                         str(p), hashlib.sha256(raw).hexdigest(), str(d["started_utc"]), int(d["threads"]), int(d["batch"]))
 
 
-def load_timing_by_clock(paths, warnings: list | None = None) -> dict:
+def load_timing_by_clock(paths, warnings: list | None = None, quants=("fp32",)) -> dict:
     """{((base_model, imgsz, quant), clock_mhz): TimingRecord}: every clock kept, the latest `started_utc` winning per key and clock.
     A refused, unreadable or foreign file is skipped with a line appended to `warnings`; so is a file of threads != 4 or batch != 1
-    (the frozen power model covers only `lockbox4.FIXED`, so such a timing must not feed the calibrated tier)."""
+    (the frozen power model covers only `lockbox4.FIXED`, so such a timing must not feed the calibrated tier). A record whose `quant`
+    is not in `quants` is dropped with a warning too: the default ("fp32",) keeps R6's behaviour (Ruling 34); the R7 path passes the
+    precisions of its bundle (`r7freeze.TIMING_QUANTS`). Keys keep the timing file's quant string."""
     warnings = [] if warnings is None else warnings
     best: dict = {}
     for p in _files(paths):
@@ -123,7 +125,7 @@ def load_timing_by_clock(paths, warnings: list | None = None) -> dict:
             warnings.append(f"skipped timing file {p}: threads {r.threads} batch {r.batch} (the frozen power model covers "
                             "threads 4, batch 1 only)")
             continue
-        if r.quant != "fp32":       # Ruling 34: the tier label (tiers.tier_of) and the quote path agree: an untrained precision is refused
+        if r.quant not in quants:   # Ruling 34: the tier label (tiers.tier_of) and the quote path agree: an untrained precision is refused
             warnings.append(f"{p}: quant {r.quant} timings are not used yet (fp32 only); {r.model} stays blind")
             continue
         k = ((r.model, r.imgsz, r.quant), r.clock_mhz)
@@ -132,11 +134,11 @@ def load_timing_by_clock(paths, warnings: list | None = None) -> dict:
     return best
 
 
-def load_timing(paths, warnings: list | None = None, prefer_mhz: int | None = None) -> dict:
+def load_timing(paths, warnings: list | None = None, prefer_mhz: int | None = None, quants=("fp32",)) -> dict:
     """{(base_model, imgsz, quant): TimingRecord} from `r7-timing-1` files (a path, or a directory of *.json, or a list of them),
     collapsed from `load_timing_by_clock`: across clocks the one nearest `prefer_mhz` (ondemand reads 2400; a tie goes to the
-    higher clock), then the latest."""
-    best = load_timing_by_clock(paths, warnings)
+    higher clock), then the latest. `quants` as in `load_timing_by_clock`."""
+    best = load_timing_by_clock(paths, warnings, quants)
     want = None if prefer_mhz is None else _mhz(prefer_mhz)
     # nearest clock to the wanted one (a tie goes to the higher clock), then the latest start
     rank = lambda x: (0 if want is None else (-abs(x.clock_mhz - want), x.clock_mhz), _when(x))   # noqa: E731

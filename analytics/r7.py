@@ -322,13 +322,16 @@ def static_features(cat: pd.DataFrame) -> pd.DataFrame:
                               params_basis="total")
 
 
-def deploy_cells(cat: pd.DataFrame) -> pd.DataFrame:
-    """The catalogue rows of the R7 table: r6.deploy_cells' five-clause filter (image task, base model in MODELS, no serve
-    rate / soak / concurrency, pinned clock, fan full, hooks off) over TRAIN_SOURCES, where a v7 row is also kept only when
-    it is a P0 record cell of role p3 (an r7q cell, not excluded). Reimplemented, not called: r6.deploy_cells reads
-    r6.TRAIN_SOURCES. Sets `mode_a_eligible` for the kept rows, as r6's does."""
-    c = cat[cat["source"].isin(TRAIN_SOURCES)].copy()
-    ok = ((c["task"] == "image") & c["base_model"].isin(MODELS) & c["serve_fps"].isna() & c["soak_minutes"].isna()
+def deploy_cells(cat: pd.DataFrame, sources=None, models=None) -> pd.DataFrame:
+    """The catalogue rows of the R7 table: r6.deploy_cells' five-clause filter (image task, base model in `models`, no serve
+    rate / soak / concurrency, pinned clock, fan full, hooks off) over `sources`, where a v7 row is also kept only when
+    it is a P0 record cell of role p3 (an r7q cell, not excluded). `sources` / `models` default to TRAIN_SOURCES / MODELS (the
+    ingest table); the Phase 7 frozen table passes its own (`r7freeze.build_frozen_table`), so the filter has one copy.
+    Reimplemented, not called: r6.deploy_cells reads r6.TRAIN_SOURCES. Sets `mode_a_eligible` for the kept rows, as r6's does."""
+    sources = TRAIN_SOURCES if sources is None else tuple(sources)
+    models = MODELS if models is None else tuple(models)
+    c = cat[cat["source"].isin(sources)].copy()
+    ok = ((c["task"] == "image") & c["base_model"].isin(models) & c["serve_fps"].isna() & c["soak_minutes"].isna()
           & c["concurrent_mode"].isna() & (c["governor"] == "pinned") & (c["fan_mode"] == "full")
           & (c["layer_hooks"].astype(str) == "off"))
     v7 = c[ok & (c["source"] == SOURCE)]            # image task only: P0 needs an LM unit's stem and seq, an image cell has none

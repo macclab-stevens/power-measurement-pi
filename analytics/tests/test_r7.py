@@ -364,6 +364,18 @@ def test_deploy_cells_keeps_r6_sources_and_v7_record_r7q_only():
     assert out["mode_a_eligible"].all()
 
 
+def test_deploy_cells_sources_and_models_keywords_widen_the_filter_and_defaults_are_unchanged():
+    cat = _dcat([{"cell_id": "r7q_resnet18_224_fp32_2400_r00", "source": "v7"},
+                 {"cell_id": "lb5_yolov8l_2000_r00", "source": "lockbox5", "base_model": "yolov8l"},
+                 {"cell_id": "lb5_resnet18_2400_r00", "source": "lockbox5"},
+                 {"cell_id": "v4_resnet18_2400_r00", "source": "v4"}])
+    assert list(r7.deploy_cells(cat)["cell_id"]) == ["r7q_resnet18_224_fp32_2400_r00", "v4_resnet18_2400_r00"]
+    assert list(r7.deploy_cells(cat, sources=r7.TRAIN_SOURCES, models=r7.MODELS)["cell_id"]) == list(r7.deploy_cells(cat)["cell_id"])
+    out = r7.deploy_cells(cat, sources=r7.TRAIN_SOURCES + ("lockbox5",), models=list(r7.MODELS) + ["yolov8l"])
+    assert sorted(out["cell_id"]) == ["lb5_resnet18_2400_r00", "lb5_yolov8l_2000_r00", "r7q_resnet18_224_fp32_2400_r00",
+                                      "v4_resnet18_2400_r00"]
+
+
 def test_deploy_cells_drops_an_exploratory_or_excluded_r7q_cell(monkeypatch):
     cat = _dcat([{"cell_id": "r7q_a_r00", "source": "v7"}, {"cell_id": "r7q_b_r00", "source": "v7"}])
     monkeypatch.setattr(r7, "load_exclusions", lambda: {"r7q_b_r00": {"reason": "x", "replacement": None}})

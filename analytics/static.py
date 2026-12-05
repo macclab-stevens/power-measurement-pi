@@ -143,7 +143,7 @@ def static_layer_tables(static_dir=None) -> dict:
 
 
 def static_table(cat: pd.DataFrame, extra: dict | None = None, flops_extra=(), params_basis: str = "layer",
-                 params_path=None) -> pd.DataFrame:
+                 params_path=None, params_extra=()) -> pd.DataFrame:
     """Static features per (base_model, imgsz) from FP32 batch-1 Mode A cells that have a
     layer_table.csv. The first cell by cell_id supplies the row; every candidate must agree on
     `macs` within 0.1 % (else ValueError). No QC input: selection is by configuration only.
@@ -151,7 +151,8 @@ def static_table(cat: pd.DataFrame, extra: dict | None = None, flops_extra=(), p
     a cell's own layer table always wins. `flops_extra` (R7: static_flops_r7.csv) are further whole-model MAC files read
     by `add_flops` beside static_flops.csv; the default () reads static_flops.csv alone, so R1-R6 tables are unchanged.
     `params_basis` "layer" (default, R1-R6) keeps the layer table's leaf-module parameter count; "total" (R7, Ruling 55)
-    takes the whole-model count of static_params_r7.csv (`add_params_total`)."""
+    takes the whole-model count of static_params_r7.csv (`add_params_total`); `params_extra` (Phase 7: static_params_l5.csv) are
+    further count files read beside it, as `flops_extra` is for the MACs."""
     sel = data.training_cells(cat)
     sel = sel[sel["mode_a_eligible"].astype(bool) & (sel["precision"] == "fp32")
               & (sel["batch"] == 1)].sort_values("cell_id")
@@ -177,7 +178,7 @@ def static_table(cat: pd.DataFrame, extra: dict | None = None, flops_extra=(), p
     st = add_flops(st.sort_index(), extra_paths=flops_extra)
     if params_basis not in ("layer", "total"):
         raise ValueError(f"params_basis must be 'layer' or 'total', got {params_basis!r}")
-    return add_params_total(st, params_path) if params_basis == "total" else st
+    return add_params_total(st, params_path, extra_paths=params_extra) if params_basis == "total" else st
 
 
 FLOPS_CSV = Path(__file__).parent / "static_flops.csv"       # sha256 pinned in reports/r6/lockbox5_frozen.json: never edit
@@ -185,18 +186,26 @@ FLOPS_R7_CSV = Path(__file__).parent / "static_flops_r7.csv"  # R7 rows (ViT-B/1
 
 
 PARAMS_R7_CSV = Path(__file__).parent / "static_params_r7.csv"   # whole-model parameter counts (tools/param_count.py), R7 only
+PARAMS_L5_CSV = Path(__file__).parent / "static_params_l5.csv"   # the same for the six lockbox-5 models (the frozen table, Phase 7)
 
 
-def add_params_total(st: pd.DataFrame, path=None) -> pd.DataFrame:
+def add_params_total(st: pd.DataFrame, path=None, extra_paths=()) -> pd.DataFrame:
     """R7 (Ruling 55): `st` with `params` and `weight_bytes` (4 x params) replaced by the whole-model parameter count of
     static_params_r7.csv (columns base_model, imgsz, params_total), the layer table's count kept as `params_layer` and the new
     one also as `params_total`. The layer table sums leaf modules only and misses parameters held elsewhere
     (nn.MultiheadAttention's in_proj / out_proj: ViT-B/16 58 M against 86.6 M, class tokens, position embeddings). A
-    (base_model, imgsz) with no count raises ValueError. Never called on an R1-R6 path."""
+    (base_model, imgsz) with no count raises ValueError. `extra_paths` (Phase 7: static_params_l5.csv) are read beside `path`;
+    a (base_model, imgsz) in two files raises ValueError, as in `add_flops`. Never called on an R1-R6 path."""
     p = Path(path) if path else PARAMS_R7_CSV
     if not p.is_file():
         raise ValueError(f"{p} is missing: run tools/param_count.py")
     pt = pd.read_csv(p).set_index(["base_model", "imgsz"])["params_total"]
+    for e in extra_paths:
+        more = pd.read_csv(e).set_index(["base_model", "imgsz"])["params_total"]
+        dup = [k for k in more.index if k in pt.index]
+        if dup:
+            raise ValueError(f"whole-model parameter counts of {dup[:3]} are in both {p.name} and {Path(e).name}")
+        pt = pd.concat([pt, more])
     missing = [k for k in st.index if k not in pt.index]
     if missing:
         raise ValueError(f"no whole-model parameter count in {p.name} for {missing[:3]}; run tools/param_count.py")

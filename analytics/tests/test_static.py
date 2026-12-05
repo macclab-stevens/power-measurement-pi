@@ -277,6 +277,32 @@ def test_add_params_total_replaces_params_and_weight_bytes_and_raises_when_missi
         static.add_params_total(st, p)
 
 
+def test_add_params_total_reads_extra_paths_and_rejects_a_key_in_two_files(tmp_path):
+    st = pd.DataFrame({"params": [10.0, 20.0], "weight_bytes": [40.0, 80.0]},
+                      index=pd.MultiIndex.from_tuples([("a", 224), ("b", 288)], names=["base_model", "imgsz"]))
+    p1, p2, p3 = tmp_path / "p1.csv", tmp_path / "p2.csv", tmp_path / "p3.csv"
+    p1.write_text("base_model,imgsz,params_total\na,224,15\n")
+    p2.write_text("base_model,imgsz,params_total\nb,288,30\n")
+    p3.write_text("base_model,imgsz,params_total\na,224,16\n")
+    out = static.add_params_total(st, p1, extra_paths=(p2,))
+    assert out["params"].tolist() == [15, 30] and out["weight_bytes"].tolist() == [60, 120]
+    with pytest.raises(ValueError, match="in both"):
+        static.add_params_total(st, p1, extra_paths=(p2, p3))
+    with pytest.raises(ValueError, match="no whole-model parameter count"):
+        static.add_params_total(st, p1)                                  # the default (no extras) is unchanged
+
+
+def test_static_table_params_extra_is_passed_to_add_params_total(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(static, "add_params_total", lambda st, path=None, extra_paths=(): seen.update(extra=tuple(extra_paths)) or st)
+    cat = pd.DataFrame(columns=["cell_id", "mode_a_eligible", "precision", "batch", "source"])
+    monkeypatch.setattr(data, "training_cells", lambda c: c)
+    monkeypatch.setattr(static, "add_flops", lambda s, **k: s)
+    lt = pd.DataFrame({"path": ["m"], "class": ["Linear"], "leaf": [True], "count": [1], "macs": [4], "params": [4], "bytes_moved": [32]})
+    static.static_table(cat, {("a", 224): lt}, params_basis="total", params_extra=("x.csv",))
+    assert seen["extra"] == ("x.csv",)
+
+
 def test_real_r6_static_features_have_layer_params(real_data):
     import r6
     st = r6.static_features(data.catalogue())

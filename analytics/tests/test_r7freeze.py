@@ -247,3 +247,321 @@ def test_seen_family_prereg_agrees_with_the_training_table():
         assert short not in train or cid in ("L05", "L06", "L17", "L18", "L19", "L20"), cid     # "seen model" rows are new sizes
         if short in ("alexnet", "vgg16", "vgg11", "inceptionv3"):
             assert short not in train
+
+
+# ================================================================== Task 6: the frozen table, R7 feature rows, R7 per-image quotes
+
+import calibrated  # noqa: E402
+import lockbox as lb  # noqa: E402
+import lockbox4  # noqa: E402
+import settings  # noqa: E402
+import static  # noqa: E402
+
+ROW_NON_FEATURES = {"config_key", "variant", "n_quantized_modules", "cell_id"}
+
+
+@pytest.fixture(scope="module")
+def frozen_world():
+    """(frozen table, descriptor, catalogue) on the real data; skipped without the v7 cells."""
+    root = settings.data_root()
+    if not (root / "v7" / "cells").is_dir() or not (root / "lockbox5" / "cells").is_dir():
+        pytest.skip("real v7 / lockbox5 datasets not present")
+    cat = data.catalogue()
+    t, desc = r7freeze.build_frozen_table((cat, __import__("derive").derive_all(cat, cache=True)))
+    return t, desc, cat
+
+
+def test_lockbox5_models_are_pinned_and_the_frozen_constants_follow_r7():
+    assert r7freeze.lockbox5_models() == ["yolov8l", "mnasnet05", "squeezenet10", "resnext50", "effv2s", "swinv2t"]
+    assert r7freeze.LOCKBOX5_MODELS == r7freeze.lockbox5_models()
+    assert r7freeze.FROZEN_SOURCES == r7.TRAIN_SOURCES + ("lockbox5",)
+    assert r7freeze.FROZEN_MODELS == r7.MODELS + r7freeze.LOCKBOX5_MODELS
+    assert r7freeze.FROZEN_STATIC_DIRS == r7.STATIC_DIRS + ("lockbox5_static",)
+    assert r7freeze.FROZEN_HOLDOUTS == ("lockbox", "lockbox6", "mission3", "lmhold")
+    assert not {"lockbox6", "mission3", "lmhold", "lockbox", "mission2", "v1", "v2"} & set(r7freeze.FROZEN_SOURCES)
+    assert "lockbox6_static" not in r7freeze.FROZEN_STATIC_DIRS and r7freeze.FROZEN_PARAMS_EXTRA == (static.PARAMS_L5_CSV,)
+
+
+def test_check_frozen_table_refuses_prefix_and_holdout_cells():
+    """Ruling 80, on cell ids through the table's cell_ids column."""
+    cat = pd.DataFrame({"cell_id": ["a", "b", "c", "d", "e"], "source": ["v4", "v2", "lockbox", "lockbox6", "v1"]})
+    r7freeze.check_frozen_table(pd.DataFrame({"cell_ids": ["a;a"]}), cat)
+    for bad in ("b", "c", "d", "e", "zz"):
+        with pytest.raises(ValueError, match="must not"):
+            r7freeze.check_frozen_table(pd.DataFrame({"cell_ids": [f"a;{bad}"]}), cat)
+
+
+def test_real_frozen_table_composition(frozen_world):
+    t, desc, cat = frozen_world
+    ingest = pd.read_csv(r7.TABLE)
+    assert len(ingest) == 153 and len(t) == 159 and t["config_key"].is_unique
+    l5 = t[t["base_model"].isin(r7freeze.LOCKBOX5_MODELS)]
+    assert len(l5) == 6 and int(l5["n_cells"].sum()) == 18 and set(l5["base_model"]) == set(r7freeze.LOCKBOX5_MODELS)
+    assert t["base_model"].nunique() == 41 and len(desc) == 41 and set(desc.index) == set(t["base_model"])
+    assert t["precision"].value_counts().to_dict() == {"fp32": 119, "int8": 36, "fp16": 4}
+    rest = t[~t["base_model"].isin(r7freeze.LOCKBOX5_MODELS)].set_index("config_key")
+    assert set(rest.index) == set(ingest["config_key"])
+    ing = ingest.set_index("config_key").loc[rest.index]
+    for c in ingest.columns:
+        if c == "config_key":
+            continue
+        if not pd.api.types.is_numeric_dtype(ingest[c]):
+            assert (rest[c].astype(str) == ing[c].astype(str)).all(), c
+        else:
+            np.testing.assert_allclose(rest[c].astype(float), ing[c].astype(float), rtol=1e-9, err_msg=c)
+
+
+def test_real_frozen_table_has_no_holdout_or_prefix_cell(frozen_world):
+    """Ruling 80: no cell of v1, v2 or lockbox (pre-fix, pre-R4), none of lockbox 6, mission 3, the LLM holdout or mission 2."""
+    t, _, cat = frozen_world
+    src = dict(zip(cat["cell_id"], cat["source"]))
+    ids = ";".join(t["cell_ids"]).split(";")
+    assert len(ids) == len(set(ids)) == 357 and all(i in src for i in ids)
+    used = {src[i] for i in ids}
+    assert used <= set(r7freeze.FROZEN_SOURCES)
+    assert not used & {"v1", "v2", "lockbox", "lockbox6", "mission3", "lmhold", "mission2"}
+    assert "lockbox5" in used and sum(1 for i in ids if src[i] == "lockbox5") == 18
+
+
+def test_real_feature_rows_reproduce_every_training_configuration(frozen_world):
+    t, _, _ = frozen_world
+    fit = t[(t["threads"] == 4) & (t["batch"] == 1) & (t["layer_hooks"] == "off")].reset_index(drop=True)
+    rows = r7freeze.r7_feature_rows([(r.base_model, r.imgsz, r.cpu_mhz, r.quant) for r in fit.itertuples()])
+    assert len(rows) == len(fit) > 100       # config_key itself differs: a training row's variant is the Pi variant string
+    cols = [c for c in rows.columns if c not in ROW_NON_FEATURES]
+    num = [c for c in cols if pd.api.types.is_numeric_dtype(fit[c])]
+    assert {"log_macs", "log_weight_bytes", "quant_mac_share", "v2f", "macs_total", "params", "is_int8", "log_n_calls"} <= set(num)
+    for c in num:
+        np.testing.assert_allclose(rows[c].astype(float), fit[c].astype(float), rtol=1e-9, err_msg=c)
+    for c in set(cols) - set(num):
+        assert (rows[c].astype(str) == fit[c].astype(str)).all(), c
+    # Ruling 25: 0 for fp32 / fp16, the Linear count (= the Pi's) for int8-dynamic; int8-static is the approximation
+    q = rows["quant"]
+    assert (rows.loc[q.isin(["fp32", "fp16"]), "n_quantized_modules"] == 0).all()
+    d = q == "int8-dynamic"
+    assert (rows.loc[d, "n_quantized_modules"] == fit.loc[d, "n_quantized_modules"]).all()
+    assert (rows.loc[q == "int8-static", "n_quantized_modules"] > 0).all()
+
+
+def _l6_configs(substitutes: bool = True) -> list:
+    cfg = [(short, imgsz, mhz, r7freeze.QUANT_OF_VARIANT[v]) for _, _, short, imgsz, mhz, v, _ in r7freeze.LOCKBOX6]
+    if substitutes:
+        import matrix_v8
+        cfg += [(short, imgsz, mhz, r7freeze.QUANT_OF_VARIANT[v]) for _, (_, short, imgsz, mhz, v) in sorted(matrix_v8.SUBSTITUTES.items())]
+    return cfg
+
+
+def test_real_lockbox6_feature_rows_are_finite_and_int8_shares_are_sane(frozen_world):
+    cfgs = _l6_configs()
+    assert len(cfgs) == 24
+    rows = r7freeze.r7_feature_rows(cfgs)
+    assert len(rows) == 24
+    num = rows.select_dtypes("number")
+    assert np.isfinite(num.to_numpy(float)).all()
+    i8 = rows[rows["precision"] == "int8"]
+    assert len(i8) == 7 + 3                                             # 7 int8 configurations of P7-1 + 3 int8 substitutes (L18's is fp32)
+    assert ((i8["quant_mac_share"] > 0) & (i8["quant_mac_share"] <= 1)).all()
+    assert (rows.loc[rows["precision"] == "fp32", "quant_mac_share"] == 0).all()
+    alex = rows[(rows["base_model"] == "alexnet") & (rows["quant"] == "int8-dynamic")]
+    assert len(alex) == 1 and 0 < alex["quant_mac_share"].iloc[0] < 0.2
+    assert (rows["threads"] == 4).all() and (rows["batch"] == 1).all() and (rows["layer_hooks"] == "off").all()
+    assert (rows["weight_bytes"] <= 4 * rows["params"] + 1e-6).all()
+    # a seen model of the frozen table is read from the frozen static table, a new one from lockbox6_static: both whole-model counts
+    assert rows.loc[rows["base_model"] == "resnet101", "params"].iloc[0] == 44549160
+    pd.set_option("display.width", 250)
+    print(rows[["base_model", "imgsz", "cpu_mhz", "quant", "macs", "macs_total", "params", "weight_bytes", "quant_mac_share",
+                "n_quantized_modules"]].to_string())
+
+
+# ------------------------------------------------------------------ synthetic R7 context: tiers, bands, int8-aware calibrated quotes
+
+class _Lin:
+    """energy / latency stand-in: k x whole-model GMACs, times 0.9 on an int8 row (an int8-aware model)."""
+
+    def __init__(self, k):
+        self.k = k
+
+    def predict(self, f):
+        return np.asarray(f["macs_total"], float) / 1e9 * self.k * (1.0 - 0.1 * np.asarray(f["is_int8"], float))
+
+
+class _Pwr:
+    """mean_P_W stand-in that reads the precision features: lower power with int8 and with a larger quantized MAC share."""
+
+    def predict(self, f):
+        return 5.0 - 1.0 * np.asarray(f["is_int8"], float) - 0.5 * np.asarray(f["quant_mac_share"], float) + 0.01 * np.asarray(f["log_weight_bytes"], float)
+
+
+L5_TRAIN = ["shufv2x05", "mnasnet10", "regnetx400", "googlenet", "densenet121", "regnety800", "shufv2x15", "squeezenet11", "vitl32"]
+CAL = {"scale": 1.0, "offset_ms": 0.0, "rel": 0.03, "transfer_rel": None, "sha256": "abc", "flags": []}
+
+
+def synth_static():
+    feats = {}
+    for d in ("v5_static", "lockbox4_static"):
+        for k, lt in static.static_layer_tables(settings.HERE / d).items():
+            feats[k] = static.features_from_layer_table(lt)
+    st = pd.DataFrame.from_dict(feats, orient="index")
+    st.index = pd.MultiIndex.from_tuples(st.index, names=["base_model", "imgsz"])
+    st = static.add_flops(st.sort_index())
+    return st.assign(params_layer=st["params"], params_total=st["params"])
+
+
+def synth_ctx(threshold=1e9, macs_range=(1e7, 5e10), classes=frozenset(), dirs=()):
+    st = synth_static()
+    sel = lambda k: {"energy_mJ": {"model": _Lin(k), "qcf": 0.10, "qcf_physics": 0.30},                    # noqa: E731
+                     "latency_ms": {"model": _Lin(0.6 * k), "qcf": 0.20, "qcf_physics": 0.40}}
+    return r7freeze.R7Ctx(sel(40.0), sel(100.0), L5_TRAIN, static.model_descriptor(st), threshold, macs_range, dict(CAL), (_Pwr(), 0.05),
+                          static_table=st, trained_classes=classes, op_graph_dirs=dirs)
+
+
+def rec(model, quant="fp32", mean=80.0, clock=2400, imgsz=224):
+    return calibrated.TimingRecord(model, imgsz, quant, mean, mean - 1, clock, "x.json", "sha", "2026-12-01T10:00:00+00:00")
+
+
+def rules(**status):
+    return r7freeze.freeze_rules(exits(**status), PERIPHERAL, 0.25)
+
+
+def test_r7_feature_rows_use_the_frozen_table_then_lockbox6_static():
+    ctx = synth_ctx()
+    rows = r7freeze.r7_feature_rows([("shufv2x05", 224, 2400, "fp32"), ("shufv2x05", 224, 2400, "int8-dynamic"),
+                                     ("alexnet", 224, 2000, "int8-dynamic"), ("alexnet", 224, 2000, "fp32")], ctx.static_table)
+    assert np.isfinite(rows.select_dtypes("number").to_numpy(float)).all() and rows["cpu_mhz"].tolist() == [2400, 2400, 2000, 2000]
+    a8, a32 = rows.iloc[2], rows.iloc[3]
+    assert a32["quant_mac_share"] == 0 and 0 < a8["quant_mac_share"] < 0.2 and a8["weight_bytes"] < a32["weight_bytes"] == 4 * a32["params"]
+    assert a8["params"] == 61100840 and a8["n_quantized_modules"] == 3 and a32["n_quantized_modules"] == 0
+    s = rows.iloc[1]
+    assert s["precision"] == "int8" and s["quant"] == "int8-dynamic" and s["is_int8"] == 1 and 0 < s["quant_mac_share"] <= 1
+    with pytest.raises(ValueError, match="unknown quant"):
+        r7freeze.r7_feature_rows([("shufv2x05", 224, 2400, "int4")], ctx.static_table)
+    with pytest.raises(lb.LockboxError, match="no static features"):
+        r7freeze.r7_feature_rows([("nosuchmodel", 224, 2400, "fp32")], ctx.static_table)
+
+
+def test_blind_per_image_is_int8_aware_and_uses_the_regime_and_bands():
+    ctx = synth_ctx()
+    out, feats = r7freeze.blind_per_image(ctx, [("shufv2x05", 224), ("shufv2x05", 224, "int8-static"), ("alexnet", 224)], 2400)
+    f32, i8, al = out[("shufv2x05", 224, "fp32")], out[("shufv2x05", 224, "int8-static")], out[("alexnet", 224, "fp32")]
+    assert i8.e_mJ == pytest.approx(0.9 * f32.e_mJ) and f32.tier == "blind" and not f32.flagged
+    assert f32.e_hi_mJ == pytest.approx(f32.e_mJ * np.exp(0.10)) and f32.t_lo_ms == pytest.approx(f32.t_ms * np.exp(-0.20))
+    macs = float(feats.loc[feats["base_model"] == "alexnet", "macs_total"].iloc[0])
+    assert al.e_mJ == pytest.approx(macs / 1e9 * 100.0) and al.novelty > 0           # the new-model regime
+    out2, _ = r7freeze.blind_per_image(synth_ctx(threshold=0.0), [("alexnet", 224)], 2400)
+    assert out2[("alexnet", 224, "fp32")].flagged
+    guard = lambda sel: {t: {**v, "model": mm.ExtrapolationGuard(v["model"], v["model"], 1e7, 1e8)} for t, v in sel.items()}   # noqa: E731
+    ctx.seen = guard(ctx.seen)
+    g, _ = r7freeze.blind_per_image(ctx, [("shufv2x05", 224), ("googlenet", 224)], 2400)
+    assert not g[("shufv2x05", 224, "fp32")].flagged and g[("shufv2x05", 224, "fp32")].e_hi_mJ == pytest.approx(
+        g[("shufv2x05", 224, "fp32")].e_mJ * np.exp(0.10))
+    ge = g[("googlenet", 224, "fp32")]                                                # MACs above 1e8: extrapolated, M4Physics's band
+    assert ge.flagged and ge.e_hi_mJ == pytest.approx(ge.e_mJ * np.exp(0.30)) and ge.t_hi_ms == pytest.approx(ge.t_ms * np.exp(0.40))
+
+
+import mode_a_models as mm  # noqa: E402
+
+
+def test_predict_per_image_tiers_for_the_p7_4_rule_combinations():
+    ctx = synth_ctx()
+    keys = [("shufv2x05", 224), ("shufv2x05", 224, "int8-static"), ("vitl32", 224), ("alexnet", 224), ("shufv2x05", 224, "fp16")]
+    M = 0.25
+    # every exit met: int8 on, ViT supported
+    q, feats, tier, unr = r7freeze.predict_per_image(ctx, keys, 2400, rules())
+    T = lambda m, qn="fp32": tier[(m, 224, qn)]                                                          # noqa: E731
+    assert T("shufv2x05").tier == tiers.BLIND and T("shufv2x05", "int8-static").tier == tiers.BLIND
+    assert T("vitl32").tier == tiers.BLIND
+    assert T("alexnet").tier == tiers.WIDE and "family alexnet" in T("alexnet").reason
+    assert T("shufv2x05", "fp16").tier == tiers.REFUSE and ("shufv2x05", 224, "fp16") not in q
+    assert set(q) == set(tier) - {("shufv2x05", 224, "fp16")} and set(unr) == set(tier)
+    assert all(np.isfinite([p.e_mJ, p.e_lo_mJ, p.e_hi_mJ, p.t_ms]).all() for p in unr.values())          # refused rows keep a prediction
+    # int8 off (P3-a not met): the int8 key is refused, quoted nowhere, but its unrestricted prediction is there and finite
+    q, _, tier, unr = r7freeze.predict_per_image(ctx, keys, 2400, rules(P3_a="not met"))
+    k8 = ("shufv2x05", 224, "int8-static")
+    assert tier[k8].tier == tiers.REFUSE and "not a training precision" in tier[k8].reason and k8 not in q
+    assert np.isfinite(unr[k8].e_mJ) and unr[k8].e_mJ == pytest.approx(0.9 * unr[("shufv2x05", 224, "fp32")].e_mJ)
+    assert tier[("shufv2x05", 224, "fp32")].tier == tiers.BLIND
+    # ViT capped (P3-b not met): wide with the reason, widened to at least +-M in the quote, not in the unrestricted prediction
+    q, _, tier, unr = r7freeze.predict_per_image(ctx, keys, 2400, rules(P3_b="not met"))
+    kv = ("vitl32", 224, "fp32")
+    assert tier[kv].tier == tiers.WIDE and tier[kv].reason == r7freeze.VIT_CAP_REASON
+    assert q[kv].e_lo_mJ <= q[kv].e_mJ / (1 + M) + 1e-9 and q[kv].e_hi_mJ >= q[kv].e_mJ * (1 + M) - 1e-9
+    assert q[kv].t_lo_ms <= q[kv].t_ms / (1 + M) + 1e-9 and q[kv].t_hi_ms >= q[kv].t_ms * (1 + M) - 1e-9
+    assert unr[kv].e_hi_mJ == pytest.approx(unr[kv].e_mJ * np.exp(0.10)) and unr[kv].e_hi_mJ < q[kv].e_hi_mJ
+    # unseen family: wide and widened
+    ka = ("alexnet", 224, "fp32")
+    assert q[ka].e_hi_mJ >= q[ka].e_mJ * (1 + M) - 1e-9 and q[ka].e_hi_mJ > unr[ka].e_hi_mJ
+    # a blind-supported key keeps the unrestricted quote unchanged
+    assert q[("shufv2x05", 224, "fp32")] == unr[("shufv2x05", 224, "fp32")]
+    assert q[("shufv2x05", 224, "fp32")].tier == "blind"
+
+
+def test_predict_per_image_timed_request_is_calibrated_where_a_record_exists():
+    ctx = synth_ctx()
+    t = {("shufv2x05", 224, "fp32"): rec("shufv2x05"), ("shufv2x05", 224, "int8-dynamic"): rec("shufv2x05", "int8-dynamic", 50.0),
+         ("vitl32", 224, "fp32"): rec("vitl32", mean=300.0), ("alexnet", 224, "fp32"): rec("alexnet", mean=40.0)}
+    keys = [("shufv2x05", 224), ("shufv2x05", 224, "int8-dynamic"), ("vitl32", 224), ("alexnet", 224), ("googlenet", 224)]
+    q, _, tier, unr = r7freeze.predict_per_image(ctx, keys, 2400, rules(), t, request="timed")
+    assert tier[("shufv2x05", 224, "fp32")].tier == tiers.CALIBRATED and q[("shufv2x05", 224, "fp32")].tier == "calibrated"
+    assert q[("shufv2x05", 224, "fp32")].t_ms == pytest.approx(80.0)
+    assert tier[("shufv2x05", 224, "int8-dynamic")].tier == tiers.CALIBRATED and q[("shufv2x05", 224, "int8-dynamic")].t_ms == pytest.approx(50.0)
+    assert tier[("alexnet", 224, "fp32")].tier == tiers.CALIBRATED                                      # unseen family: the timing lifts it
+    assert q[("alexnet", 224, "fp32")].novelty > 0 and unr[("alexnet", 224, "fp32")].tier == "calibrated"
+    assert tier[("googlenet", 224, "fp32")].tier == tiers.BLIND and q[("googlenet", 224, "fp32")].tier == "blind"   # no record: blind
+    # a spec request never uses the records
+    qs, _, ts, _ = r7freeze.predict_per_image(ctx, keys, 2400, rules(), t)
+    assert ts[("shufv2x05", 224, "fp32")].tier == tiers.BLIND and qs[("shufv2x05", 224, "fp32")].tier == "blind"
+    # int8 off: the timed int8 key is refused, its unrestricted calibrated prediction stays; ViT capped: wide even with a timing file
+    q, _, tier, unr = r7freeze.predict_per_image(ctx, keys, 2400, rules(P3_a="not met", P3_b="not met"), t, request="timed")
+    k8, kv = ("shufv2x05", 224, "int8-dynamic"), ("vitl32", 224, "fp32")
+    assert tier[k8].tier == tiers.REFUSE and k8 not in q and unr[k8].tier == "calibrated" and np.isfinite(unr[k8].e_mJ)
+    assert tier[kv].tier == tiers.WIDE and tier[kv].reason == r7freeze.VIT_CAP_REASON and unr[kv].tier == "calibrated"
+    assert q[kv].e_hi_mJ >= q[kv].e_mJ * 1.25 - 1e-9
+    with pytest.raises(ValueError, match="request"):
+        r7freeze.predict_per_image(ctx, keys, 2400, rules(), request="x")
+
+
+def test_predict_per_image_op_class_coverage_comes_from_the_op_graph_folders(tmp_path):
+    ctx = synth_ctx(classes=frozenset({"conv"}), dirs=(tmp_path,))
+    g = pd.DataFrame({"name": ["a", "b"], "input_shapes": ["[]", "[]"], "op_class": ["conv", "weird"], "calls": [1, 1],
+                      "flops": [90.0, 10.0], "bytes": [1.0, 1.0], "cpu_time_ms": [1.0, 1.0], "profiler_flops": [0.0, 0.0]})
+    g.to_csv(tmp_path / "shufv2x05_224.csv", index=False)
+    monkey = pytest.MonkeyPatch()
+    monkey.setattr(r7freeze.opdata, "load_op_graph", lambda p: pd.read_csv(p))
+    try:
+        _, _, tier, _ = r7freeze.predict_per_image(ctx, [("shufv2x05", 224), ("mnasnet10", 224)], 2400, rules())
+    finally:
+        monkey.undo()
+    assert tier[("shufv2x05", 224, "fp32")].tier == tiers.WIDE and "90.0 %" in tier[("shufv2x05", 224, "fp32")].reason
+    assert tier[("mnasnet10", 224, "fp32")].tier == tiers.BLIND and tier[("mnasnet10", 224, "fp32")].unchecked == ("op-class coverage",)
+
+
+def test_b1_calibrated_r7_power_reads_the_precision_features_and_ignores_the_rules():
+    ctx = synth_ctx()
+    t = {("shufv2x05", 224, "fp32"): rec("shufv2x05"), ("shufv2x05", 224, "int8-dynamic"): rec("shufv2x05", "int8-dynamic", 80.0)}
+    out, notes = r7freeze.predict_per_image_calibrated_r7(ctx, [("shufv2x05", 224, "fp32"), ("shufv2x05", 224, "int8-dynamic"),
+                                                                 ("googlenet", 224, "fp32")], 2400, t)
+    f, i = out[("shufv2x05", 224, "fp32")], out[("shufv2x05", 224, "int8-dynamic")]
+    assert set(out) == set(t) and f.t_ms == i.t_ms == pytest.approx(80.0)                          # no record: left to the blind path
+    rows = r7freeze.r7_feature_rows([("shufv2x05", 224, 2400, "fp32"), ("shufv2x05", 224, 2400, "int8-dynamic")], ctx.static_table)
+    P = _Pwr().predict(rows)
+    assert f.e_mJ == pytest.approx(80.0 * P[0]) and i.e_mJ == pytest.approx(80.0 * P[1]) and i.e_mJ != pytest.approx(f.e_mJ)
+    assert i.e_mJ < f.e_mJ and np.isfinite(i.e_mJ)
+    q = np.hypot(0.05, np.log(1.03))
+    assert i.e_lo_mJ == pytest.approx(i.e_mJ * np.exp(-q)) and i.t_hi_ms == pytest.approx(80.0 * 1.03)
+    assert notes["flags"] == [] and notes["calibration_sha256"] == "abc" and notes["sources"][("shufv2x05", 224, "int8-dynamic")]["sha256"] == "sha"
+    # an explicit calibration and a clock transfer by the R7 bundle's latency ratio; the int8 key's own latency model is used
+    cal = {"scale": 1.02, "offset_ms": 1.0, "rel": 0.05, "transfer_rel": 0.06, "sha256": "z", "flags": []}
+    t2 = {("shufv2x05", 224, "int8-dynamic"): rec("shufv2x05", "int8-dynamic", 80.0, clock=2400)}
+    o2, n2 = r7freeze.predict_per_image_calibrated_r7(ctx, [("shufv2x05", 224, "int8-dynamic")], 1500, t2, cal)
+    pi = o2[("shufv2x05", 224, "int8-dynamic")]
+    assert pi.t_ms == pytest.approx(80.0 * 1.02 + 1.0) and pi.t_hi_ms == pytest.approx(pi.t_ms * 1.06)      # the fake latency has no clock term: ratio 1
+    assert any("clock-transferred latency (timed at 2400 MHz)" in x and "int8-dynamic" in x and "measured transfer spread" in x for x in n2["flags"])
+    # the rules are not an input: a request refused elsewhere (int8 off) still has this finite prediction (`predict_per_image` test)
+    assert out == r7freeze.predict_per_image_calibrated_r7(ctx, list(t), 2400, t)[0]
+
+
+def test_b1_r6_calibrated_path_is_unchanged_and_never_reads_the_r7_context():
+    import inspect
+    src = inspect.getsource(calibrated.predict_per_image_calibrated)
+    assert "quants" not in src and "r7freeze" not in src and calibrated.load_timing.__defaults__[-1] == ("fp32",)
+    assert calibrated.load_timing_by_clock.__defaults__[-1] == ("fp32",)

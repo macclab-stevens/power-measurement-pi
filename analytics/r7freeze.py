@@ -8,19 +8,38 @@ what the freeze does; this module holds the pieces that are rules rather than fi
   unit_key / phase_unit_key    the peripheral unit key shared by `peripheral_power.csv` rows and run-time phases
   lm_support_fields  the LM-side `tiers.Context` fields of the LLM support rule (P7-5)
   LOCKBOX6, SEEN_FAMILY_PREREG   the lockbox-6 registry (host/matrix_v8.py) and its pre-registered seen-family flags (P7-1)
-Later Phase 7 tasks add the frozen table, the R7 per-image quotes and the freeze commands here.
+  FROZEN_*, build_frozen_table   the frozen training table (P7-3): the R7 Mode A table rule over the R7 sources plus lockbox 5, one
+                    cell filter (`r7.deploy_cells`), post-fix sources only (Ruling 80: `check_frozen_table`)
+  r7_feature_rows   the one builder of R7 prediction rows (lockbox 6, mission phases): the frozen static table, else the lockbox-6
+                    static files, through the same `tables.add_derived_columns` the table uses
+  R7Ctx, predict_per_image, predict_per_image_calibrated_r7   the R7 per-image quotes, blind and calibrated, int8-aware
+Later Phase 7 tasks add the freeze commands here.
 """
 from __future__ import annotations
 
 import dataclasses
+import math
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
+import calibrated
+import data
+import deploy
 import lm
+import lockbox as lb
+import lockbox4
+import lockbox5
 import mission
+import mode_a_models as mm
+import opdata
+import qc
 import r7
+import settings
+import static
+import tables
 import tiers
 from mode_a_models import family_of
 
@@ -188,3 +207,330 @@ def widen(pi: mission.PerImage, m: float) -> mission.PerImage:
     e_lo, e_hi = band(pi.e_mJ, pi.e_lo_mJ, pi.e_hi_mJ)
     t_lo, t_hi = band(pi.t_ms, pi.t_lo_ms, pi.t_hi_ms)
     return dataclasses.replace(pi, e_lo_mJ=e_lo, e_hi_mJ=e_hi, t_lo_ms=t_lo, t_hi_ms=t_hi)
+
+
+# ------------------------------------------------------------------ the frozen training table (P7-3)
+
+def lockbox5_models() -> list:
+    """The six lockbox-5 base models, from the one place that lists them (`lockbox5.CONFIGS`); a test pins the names."""
+    return [m for m, _, _ in lockbox5.CONFIGS]
+
+
+LOCKBOX5_MODELS = lockbox5_models()
+FROZEN_SOURCES = r7.TRAIN_SOURCES + ("lockbox5",)
+FROZEN_MODELS = r7.MODELS + LOCKBOX5_MODELS
+FROZEN_STATIC_DIRS = r7.STATIC_DIRS + ("lockbox5_static",)    # never lockbox6_static: the novelty descriptor must not see holdout models
+FROZEN_HOLDOUTS = ("lockbox", "lockbox6", "mission3", "lmhold")
+FROZEN_PARAMS_EXTRA = (static.PARAMS_L5_CSV,)
+PREFIX_SOURCES = ("v1", "v2", "lockbox")                      # Ruling 80: pre-fix and pre-R4 data never trains the frozen models
+LOCKBOX6_STATIC = r7.HERE / "lockbox6_static"
+FLOPS_L6_CSV = r7.HERE / "static_flops_l6.csv"
+PARAMS_L6_CSV = r7.HERE / "static_params_l6.csv"
+TIMING_QUANTS = ("fp32", "int8-static", "int8-dynamic")        # the timing records the R7 path reads (`calibrated.load_timing(quants=)`)
+QUANT_OF_VARIANT = {"": "fp32", "int8s": "int8-static", "int8d": "int8-dynamic"}    # host/matrix_v8 variant -> quant string
+RIG = "nov2026"
+
+
+def frozen_static_features(cat: pd.DataFrame) -> pd.DataFrame:
+    """`r7.static_features` plus the lockbox-5 layer tables (lockbox5_static) and whole-model parameter counts (static_params_l5.csv):
+    whole-model MACs from static_flops.csv + static_flops_r7.csv, whole-model parameters from static_params_r7.csv + static_params_l5.csv."""
+    extra = static.static_layer_tables()
+    for d in FROZEN_STATIC_DIRS:
+        extra.update(static.static_layer_tables(r7.HERE / d))
+    return static.static_table(cat, extra, flops_extra=(static.FLOPS_R7_CSV,), params_basis="total", params_extra=FROZEN_PARAMS_EXTRA)
+
+
+def frozen_qc_primary(cat: pd.DataFrame, der: pd.DataFrame) -> set:
+    """`r7.qc_primary` plus the lockbox-5 cells that pass `qc.run_qc` with `qc.bounds_from_cfg()` (the R6 rule, run here)."""
+    out = r7.qc_primary(cat, der)
+    l5 = cat[cat["source"] == lockbox5.SOURCE].reset_index(drop=True)
+    if len(l5):
+        q = qc.run_qc(l5, der, qc.bounds_from_cfg())
+        out |= set(q.loc[q["primary"].astype(bool), "cell_id"])
+    return out
+
+
+def check_frozen_table(t: pd.DataFrame, cat: pd.DataFrame) -> None:
+    """ValueError when the table holds a cell of a pre-fix source (`PREFIX_SOURCES`, Ruling 80) or of a holdout source
+    (`FROZEN_HOLDOUTS`), judged on its `cell_ids` column through the catalogue; a cell id the catalogue does not know also raises."""
+    src = dict(zip(cat["cell_id"], cat["source"]))
+    ids = [i for i in ";".join(t["cell_ids"].astype(str)).split(";") if i]
+    unknown = sorted(i for i in ids if i not in src)
+    bad = sorted(i for i in ids if src.get(i) in set(PREFIX_SOURCES) | set(FROZEN_HOLDOUTS))
+    if unknown or bad:
+        raise ValueError(f"the frozen table holds cells it must not: pre-fix or holdout {bad[:3]}, unknown {unknown[:3]}")
+
+
+def build_frozen_table(inputs: tuple | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(frozen training table, model descriptor): the R7 Mode A table rule (`r7.deploy_cells`, v7 rows by P0) over FROZEN_SOURCES and
+    FROZEN_MODELS, QC-primary cells (`frozen_qc_primary`), per-precision weight bytes and the int8 share on whole-model MACs
+    (`share_basis="total"`). Runs `r7.check_pins()`; refuses a pre-fix or holdout cell (`check_frozen_table`). `inputs` = (catalogue,
+    derive rows) lets the caller build them once."""
+    r7.check_pins()
+    cat, der = inputs if inputs else r7._inputs()
+    qcf = pd.DataFrame({"cell_id": sorted(frozen_qc_primary(cat, der)), "primary": True})
+    st = frozen_static_features(cat)
+    t = tables.mode_a_table(r7.deploy_cells(cat, sources=FROZEN_SOURCES, models=FROZEN_MODELS), der, qcf, st,
+                            holdouts=FROZEN_HOLDOUTS, precision_bytes=True, share_basis="total")
+    check_frozen_table(t, cat)
+    return t, static.model_descriptor(st)
+
+
+# ------------------------------------------------------------------ R7 feature rows (training and prediction share them)
+
+_FROZEN_STATIC: pd.DataFrame | None = None
+
+
+def frozen_static_table() -> pd.DataFrame:
+    """`frozen_static_features` of the real catalogue, built once per process (the table `r7_feature_rows` reads by default)."""
+    global _FROZEN_STATIC
+    if _FROZEN_STATIC is None:
+        _FROZEN_STATIC = frozen_static_features(data.catalogue())
+    return _FROZEN_STATIC
+
+
+def _l6_static(missing: list, dirs, flops_path, params_path) -> pd.DataFrame:
+    """Static features of (base_model, imgsz) pairs the frozen table does not hold: the fp32 layer tables of `dirs`, whole-model MACs
+    and parameters from the lockbox-6 files. LockboxError when a layer table or a count is missing (nothing is guessed)."""
+    feats = {}
+    for m, sz in missing:
+        for d in dirs:
+            f = Path(d) / f"{m}_{sz}.csv"
+            if f.is_file():
+                feats[(m, sz)] = static.features_from_layer_table(pd.read_csv(f))
+                break
+        else:
+            raise lb.LockboxError(f"no static features for {m} at {sz}: not in the frozen table and no {m}_{sz}.csv in "
+                                  f"{[str(d) for d in dirs]} (tools/static_features.py writes it)")
+    st = pd.DataFrame.from_dict(feats, orient="index")
+    st.index = pd.MultiIndex.from_tuples(st.index, names=["base_model", "imgsz"])
+    try:
+        return static.add_params_total(static.add_flops(st.sort_index(), path=flops_path), path=params_path)
+    except ValueError as exc:
+        raise lb.LockboxError(str(exc)) from None
+
+
+def r7_feature_rows(configs, table: pd.DataFrame | None = None, dirs=(LOCKBOX6_STATIC,), flops_path=FLOPS_L6_CSV,
+                    params_path=PARAMS_L6_CSV, rig: str = RIG) -> pd.DataFrame:
+    """Mode A feature rows of `configs` [(base_model, imgsz, cpu_mhz, quant)] (quant fp32, fp16, int8-static or int8-dynamic; a bare int8
+    is int8-static), threads 4, batch 1, hooks off: every column of a frozen-table row except the measured targets. The static
+    features are the frozen static table's (`table`, default `frozen_static_table()`) when the key is there, else from `dirs`
+    (lockbox6_static) with `flops_path` / `params_path` (static_flops_l6.csv, static_params_l6.csv); the whole-model parameter count
+    and the int8 share on whole-model MACs (`share_basis="total"`) are the training table's, through the same
+    `tables.add_derived_columns(precision_bytes=True, share_basis="total")`. `n_quantized_modules` is Ruling 25's: 0 for fp32 and fp16,
+    the Conv2d + Linear layer count for int8-static, the Linear count for int8-dynamic (`static.n_quantized_modules`; the Pi's own
+    converted-module count of an int8-static training row can be lower or higher: an approximation). Training and prediction rows are
+    built by this function's derived-column call alone, so they cannot drift."""
+    cfgs = [(str(m), int(s), int(float(f)), "int8-static" if str(q) == "int8" else str(q)) for m, s, f, q in configs]
+    bad = sorted({q for *_, q in cfgs} - {"fp32", "fp16", *TIMING_QUANTS})
+    if bad:
+        raise ValueError(f"r7_feature_rows: unknown quant {bad}")
+    if not cfgs:
+        raise ValueError("r7_feature_rows: no configurations")
+    table = frozen_static_table() if table is None else table
+    keys = sorted({(m, s) for m, s, *_ in cfgs})
+    absent = [k for k in keys if k not in table.index]
+    new = _l6_static(absent, dirs, flops_path, params_path) if absent else None
+    rows = []
+    for m, s, mhz, q in cfgs:
+        src = table if (m, s) in table.index else new
+        feat = src.loc[(m, s)].drop(labels=["cell_id"], errors="ignore").to_dict()
+        prec = tiers.precision_of_quant(q)
+        rows.append({"base_model": m, "variant": m, "imgsz": s, "cpu_mhz": mhz, "quant": q,
+                     "n_quantized_modules": static.n_quantized_modules(feat, q), "rig": rig, **lockbox4.FIXED, **feat, "precision": prec})
+    t = tables.add_derived_columns(pd.DataFrame(rows), precision_bytes=True, share_basis="total")
+    t.insert(0, "config_key", [tables.config_key(r) for _, r in t.iterrows()])
+    return t
+
+
+# ------------------------------------------------------------------ R7 per-image quotes (blind, calibrated; int8-aware)
+
+DEFAULT_OP_GRAPH_DIRS = (r7.HERE / "lockbox6_opgraph",)      # + <data root>/r7/opgraph, added where the data root is known (`op_graph_dirs`)
+
+
+def op_graph_dirs() -> tuple:
+    """The NUC op-graph folders, first match wins: analytics/lockbox6_opgraph, then ~/pi-power-data/r7/opgraph."""
+    return DEFAULT_OP_GRAPH_DIRS + (settings.data_root() / "r7" / "opgraph",)
+
+
+def trained_op_classes(profiles_dir) -> frozenset:
+    """The op classes of the Pi profiles under `profiles_dir` (r6ops_d1; `opdata.load_profiles`), without the dispatch pseudo class."""
+    fr = opdata.load_profiles(profiles_dir)
+    return frozenset(c for c in fr["op_class"].unique() if c != "dispatch")
+
+
+@dataclasses.dataclass
+class R7Ctx:
+    """What an R7 per-image quote needs, fitted once at the freeze: the AUTO_R6 selections of both regimes (`seen`, `new`:
+    {target: {"model", "qcf", "qcf_physics"}} for energy_mJ and latency_ms), the training base models and their descriptor, the novelty
+    threshold, the training MACs range, the timing calibration (`calibrated.load_timing_calibration`), the M4Physics mean_P_W
+    `power` = (model, qcf), the frozen static table (None: `frozen_static_table()`), the op classes of the Pi profiles
+    (`trained_classes`) and the op-graph folders. Nothing here reads a holdout."""
+    seen: dict
+    new: dict
+    train_models: list
+    desc_train: pd.DataFrame
+    threshold: float
+    macs_range: tuple
+    calibration: dict
+    power: tuple
+    static_table: pd.DataFrame | None = None
+    trained_classes: frozenset = frozenset()
+    op_graph_dirs: tuple = DEFAULT_OP_GRAPH_DIRS
+    rig: str = RIG
+
+
+def _key(k) -> tuple:
+    """(model, imgsz, quant) of a key given as (model, imgsz) (fp32) or (model, imgsz, quant); a bare int8 is int8-static."""
+    q = str(k[2]) if len(k) > 2 else "fp32"
+    return str(k[0]), int(k[1]), "int8-static" if q == "int8" else q
+
+
+def _mhz(cpu_mhz) -> int:
+    return deploy.ONDEMAND_MHZ if str(cpu_mhz) == "ondemand" else int(float(cpu_mhz))
+
+
+def _row_key(r) -> tuple:
+    return r.base_model, int(r.imgsz), r.quant
+
+
+def _descriptor(desc_train: pd.DataFrame, feats: pd.DataFrame) -> pd.DataFrame:
+    """`lockbox.descriptor`, safe when the new models carry no attention: `static.model_descriptor` then drops `frac_attn`, which the
+    training descriptor may have; the column is filled from the rows (the descriptor's own size rule: 640, else 224, else the only)."""
+    new = feats[~feats["base_model"].isin(desc_train.index)]
+    if new.empty:
+        return desc_train
+    st = new.drop_duplicates(["base_model", "imgsz"]).set_index(["base_model", "imgsz"])
+    d = static.model_descriptor(st)
+    if "frac_attn" in desc_train.columns and "frac_attn" not in d.columns:
+        def pick(m):
+            sizes = st.loc[m].index
+            return st.loc[(m, 640 if 640 in sizes else 224 if 224 in sizes else sizes[0])]["frac_attn"]
+        d["frac_attn"] = [float(pick(m)) for m in d.index]
+    return pd.concat([desc_train, d[desc_train.columns]])
+
+
+def blind_per_image(ctx: R7Ctx, keys, cpu_mhz) -> tuple:
+    """({(model, imgsz, quant): mission.PerImage}, feature rows) of `keys` at `cpu_mhz` (`ondemand` is read at 2400 MHz): the seen-model
+    AUTO_R6 for a training base model, the new-model one and its novelty flag otherwise; the band is the conformal half-width of the fit
+    that predicts, M4Physics's `qcf_physics` (and `flagged`) where the MACs lie outside the training range (the guard's verdict), as
+    `lockbox5.predict_per_image`. The rows are `r7_feature_rows`, so an int8 key carries its precision features."""
+    mhz = _mhz(cpu_mhz)
+    keys = sorted({_key(k) for k in keys})
+    feats = r7_feature_rows([(m, s, mhz, q) for m, s, q in keys], ctx.static_table, rig=ctx.rig)
+    nov = lb.novelty_by_model(_descriptor(ctx.desc_train, feats), feats["base_model"], ctx.train_models)
+    pred = {t: {src: np.asarray(sel[t]["model"].predict(feats), float) for src, sel in (("seen", ctx.seen), ("new", ctx.new))}
+            for t in lockbox4.MISSION_TARGETS}
+    out = {}
+    for i, r in enumerate(feats.itertuples()):
+        src = "seen" if r.base_model in ctx.train_models else "new"
+        sel, row = (ctx.seen if src == "seen" else ctx.new), feats.iloc[[i]]
+        ext, q, v = {}, {}, {}
+        for t in lockbox4.MISSION_TARGETS:
+            g = sel[t]["model"]
+            ext[t] = isinstance(g, mm.ExtrapolationGuard) and bool(g.extrapolated(row)[0])
+            q[t] = sel[t].get("qcf_physics", sel[t]["qcf"]) if ext[t] else sel[t]["qcf"]
+            v[t] = float(pred[t][src][i])
+        out[_row_key(r)] = mission.PerImage(
+            v["energy_mJ"], v["energy_mJ"] * math.exp(-q["energy_mJ"]), v["energy_mJ"] * math.exp(q["energy_mJ"]),
+            v["latency_ms"], v["latency_ms"] * math.exp(-q["latency_ms"]), v["latency_ms"] * math.exp(q["latency_ms"]),
+            bool((src == "new" and nov[r.base_model] > ctx.threshold) or any(ext.values())), float(nov[r.base_model]))
+    return out, feats
+
+
+def latency_clock_ratio_r7(ctx: R7Ctx, key, f_from, f_to) -> float:
+    """t_hat(f_to) / t_hat(f_from): the R7 bundle's latency prediction of `key` at two clocks."""
+    t = {f: blind_per_image(ctx, [key], f)[0][_key(key)].t_ms for f in {_mhz(f_from), _mhz(f_to)}}
+    return t[_mhz(f_to)] / t[_mhz(f_from)]
+
+
+def predict_per_image_calibrated_r7(ctx: R7Ctx, keys, cpu_mhz, timings: dict, calibration: dict | None = None) -> tuple:
+    """({(model, imgsz, quant): PerImage tier calibrated}, notes) for the `keys` that have a record in `timings` (`calibrated.load_timing(
+    quants=TIMING_QUANTS)`: {(model, imgsz, quant): TimingRecord}); the others are left to the blind path. Whatever the frozen rules say:
+    this is the unrestricted calibrated prediction (the caller tiers it). Latency = timing mean x `scale` + `offset_ms`; power = the R7
+    bundle's M4Physics `mean_P_W` on the key's `r7_feature_rows` row, so an int8 key carries its own precision features (quant,
+    `quant_mac_share`, weight bytes); a record at another clock is moved by the R7 bundle's latency-model ratio and flagged, its band
+    from `transfer_rel` when the calibration has it; band = power `qcf` (+) timing `rel` in log space, as `calibrated.py`; the blind
+    novelty / extrapolation verdict is kept (Ruling 13). It never reads the R6 manifest. `calibration` defaults to `ctx.calibration`."""
+    cal = calibration if calibration is not None else ctx.calibration
+    mhz = _mhz(cpu_mhz)
+    have = sorted({_key(k) for k in keys if _key(k) in timings})
+    notes = {"flags": list(cal["flags"]), "calibration_sha256": cal["sha256"], "sources": {}}
+    if not have:
+        return {}, notes
+    pmodel, qp = ctx.power
+    blind, feats = blind_per_image(ctx, have, mhz)
+    P = {_row_key(r): float(x) for r, x in zip(feats.itertuples(), pmodel.predict(feats))}
+    off = cal.get("offset_ms", 0.0)
+    out = {}
+    for k in have:
+        r = timings[k]
+        t = r.t_mean_ms * cal["scale"] + off
+        rel = cal["rel"]
+        name = f"{k[0]}@{k[1]}" + ("" if k[2] == "fp32" else f" {k[2]}")
+        if r.clock_mhz != mhz:
+            t *= latency_clock_ratio_r7(ctx, k, r.clock_mhz, mhz)
+            flag = f"{name}: clock-transferred latency (timed at {r.clock_mhz} MHz)"
+            if cal.get("transfer_rel") is not None:
+                rel, flag = cal["transfer_rel"], flag + " (band from the measured transfer spread)"
+            notes["flags"].append(flag)
+        qt = math.log1p(rel)
+        q = math.hypot(qp, qt)
+        e = t * P[k]
+        b = blind[k]
+        out[k] = mission.PerImage(e, e * math.exp(-q), e * math.exp(q), t, t * math.exp(-qt), t * math.exp(qt), b.flagged, b.novelty,
+                                  "calibrated")
+        if b.flagged:
+            notes["flags"].append(f"{name}: calibrated latency, but power is extrapolated (novel model or MACs outside training)")
+        notes["sources"][k] = {"source": r.source, "sha256": r.sha256}
+    return out, notes
+
+
+def tier_context(ctx: R7Ctx, rules: dict, timings: dict | None = None) -> tiers.Context:
+    """The `tiers.Context` of the freeze rules (P7-4): training precisions (int8 only when P3-a is met), the ViT families capped at
+    wide with their reason when P3-b is not met, the bundle's models, MACs range, novelty threshold and trained op classes, and the
+    `timings` of a timed request."""
+    lo, hi = ctx.macs_range
+    return tiers.Context(timings=dict(timings or {}), train_models=frozenset(ctx.train_models),
+                         train_precisions=frozenset(rules["train_precisions"]), macs_lo=float(lo), macs_hi=float(hi),
+                         trained_classes=frozenset(ctx.trained_classes), novelty_threshold=ctx.threshold,
+                         capped_families=frozenset(rules["capped_families"]), capped_reason=VIT_CAP_REASON if rules["capped_families"] else "")
+
+
+def _op_graph(ctx: R7Ctx, model: str, imgsz: int):
+    """The fp32 op graph of (model, imgsz) from the first folder of `ctx.op_graph_dirs` that has it, else None (tier says unchecked)."""
+    for d in ctx.op_graph_dirs:
+        p = Path(d) / f"{model}_{imgsz}.csv"
+        if p.is_file():
+            return opdata.load_op_graph(p)
+    return None
+
+
+def predict_per_image(ctx: R7Ctx, keys, cpu_mhz, rules: dict, timings: dict | None = None, request: str = "spec") -> tuple:
+    """({key: PerImage} quoted, feature rows, {key: tiers.Tier}, {key: PerImage} unrestricted) of `keys` (model, imgsz[, quant]) at
+    `cpu_mhz`. The unrestricted prediction of every key is computed first, before any refusal, cap or widening: the blind one for
+    `request="spec"`, for `"timed"` the calibrated one (`predict_per_image_calibrated_r7`, from `timings`) where a record exists, else the
+    blind one. Each key is tiered by `tiers.tier_of` on a Context built from `rules` (`tier_context`: refuse rules, ViT cap, calibrated,
+    family / novelty / MACs range / op-class coverage of its fp32 op graph). The quoted dict leaves out refused keys and widens
+    (`widen`, margin `rules["margin"]`) the wide ones. A calibrated tier needs a timing record of the request, so `spec` never has one."""
+    if request not in ("spec", "timed"):
+        raise ValueError(f"request must be 'spec' or 'timed', got {request!r}")
+    keys = sorted({_key(k) for k in keys})
+    recs = dict(timings or {}) if request == "timed" else {}
+    unrestricted, feats = blind_per_image(ctx, keys, cpu_mhz)
+    if recs:
+        cal, _ = predict_per_image_calibrated_r7(ctx, keys, cpu_mhz, recs)
+        unrestricted = {**unrestricted, **cal}
+    tctx = tier_context(ctx, rules, recs)
+    macs = {_row_key(r): float(r.macs) for r in feats.itertuples()}
+    lo, hi = ctx.macs_range
+    tier_of, out = {}, {}
+    for k in keys:
+        pi, m = unrestricted[k], macs[k]
+        ext = m == m and not (lo <= m <= hi) and pi.novelty <= ctx.threshold      # MACs extrapolation, not novelty (as tiers.quote_tiers)
+        t = tiers.tier_of(tiers.Request(model=k[0], imgsz=k[1], quant=k[2], macs=m, novel=bool(pi.flagged) and not ext,
+                                        op_graph=_op_graph(ctx, k[0], k[1])), tctx)
+        tier_of[k] = t
+        if t.tier != tiers.REFUSE:
+            out[k] = widen(pi, rules["margin"]) if t.tier == tiers.WIDE else pi
+    return out, feats, tier_of, unrestricted

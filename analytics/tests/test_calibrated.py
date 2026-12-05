@@ -124,6 +124,27 @@ def test_non_fp32_timing_warns_that_the_model_stays_blind(tmp_path):
     assert warns == [f"{p}: quant int8 timings are not used yet (fp32 only); resnet18 stays blind"]
 
 
+def test_int8_timings_are_loaded_only_with_the_opt_in_quants(tmp_path):
+    """B1: `quants` defaults to fp32 (today's behaviour, the warning above); the R7 path opts the int8 variants in, keyed by the file's
+    quant string."""
+    write(tmp_path, "f.json", timing_doc(quant="fp32"))
+    write(tmp_path, "s.json", timing_doc(quant="int8-static", mean=50.0))
+    write(tmp_path, "d.json", timing_doc(quant="int8-dynamic", mean=60.0))
+    warns = []
+    assert set(calibrated.load_timing([tmp_path], warnings=warns)) == {("resnet18", 224, "fp32")} and len(warns) == 2
+    q = ("fp32", "int8-static", "int8-dynamic")
+    warns = []
+    out = calibrated.load_timing([tmp_path], warnings=warns, quants=q)
+    assert set(out) == {("resnet18", 224, "fp32"), ("resnet18", 224, "int8-static"), ("resnet18", 224, "int8-dynamic")} and warns == []
+    assert out[("resnet18", 224, "int8-static")].t_mean_ms == 50.0
+    by = calibrated.load_timing_by_clock([tmp_path], quants=q)
+    assert {k for k, _ in by} == set(out)
+    assert set(calibrated.load_timing_by_clock([tmp_path])) == {(("resnet18", 224, "fp32"), 2400)}
+    warns = []
+    assert set(calibrated.load_timing([tmp_path], warnings=warns, quants=("fp32", "int8-static"))) == {
+        ("resnet18", 224, "fp32"), ("resnet18", 224, "int8-static")} and len(warns) == 1
+
+
 def test_unknown_torchvision_name_maps_to_itself(tmp_path):
     assert mission.short_model("torchvision:not_in_keys_xyz") == "not_in_keys_xyz"
     assert mission.short_model("torchvision:resnet18") == "resnet18" and mission.short_model("yolo11n.pt") == "yolo11n"
