@@ -467,6 +467,10 @@ def test_output_files_columns_manifest_and_protocol_append(frozen_runs):
     assert any(k.startswith("hf_config/") for k in man["inputs"]) and man["table"]["n_configs"] == 159 and man["table"]["n_models"] == 41
     assert man["calibration"]["image"]["sha256"] == man["calibration"]["image_file"]["sha256"] and man["sealed_sha"] == SEALED
     assert man["p7_2_status"] == {"lockbox6": "nominal", "mission3": "nominal", "lmhold": "not met", "lmgen": "met"}
+    li = man["lmhold_inputs"]                                      # what lmhold.freeze verifies against (Ruling 99)
+    assert set(li["hf_config"]) == {"danube3-500m", "llama-160m", "qwen3-0.6b", "gemma-3-1b"} and set(li["profiles"]) == {"G1", "G2", "G3"}
+    for rec in (*li["hf_config"].values(), *li["profiles"].values()):
+        assert runlog.file_hash(rec["path"]) == rec["sha256"]
     # PROTOCOL.md: the draft kept, the amendment appended as the last top-level bullet with the real shas
     assert res["proto"].startswith(PROTO0) and res["proto"].count("R7 final form (Phase 7") == 1 and SEALED in res["proto"]
     assert runlog.file_hash(d / "mode_a_configs_r7f.csv") in res["proto"] and runlog.file_hash(tmp / "exit_checks.csv") in res["proto"]

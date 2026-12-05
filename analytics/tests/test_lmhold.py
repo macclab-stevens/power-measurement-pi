@@ -14,8 +14,11 @@ import lm
 import lmhold
 import lockbox as lb
 import lockbox4
+import lockbox6
 import mission
 import r7freeze
+import runlog
+import synth_holdout as sh
 import tiers
 from test_lockbox4 import _lm_json
 from test_r7freeze import synth_bundle
@@ -27,6 +30,7 @@ P7_2 = [{"holdout": "lockbox6", "timing_end": "2026-12-04T22:00", "monsoon_start
         {"holdout": "mission3", "timing_end": "2026-12-04T22:00", "monsoon_start": "2026-12-05T02:00", "monsoon_end": "2026-12-05T10:00"},
         {"holdout": "lmhold", "timing_end": "2026-12-04T22:00", "monsoon_start": "2026-12-05T02:00", "monsoon_end": "2026-12-05T10:00"},
         {"holdout": "lmgen", "timing_end": "2026-12-05T03:10", "monsoon_start": "2026-12-05T04:00", "monsoon_end": "2026-12-05T10:00"}]
+STARTED = "2026-12-03T10:00:00+00:00"                                # the fixture timing files' started_utc: before every timing_end of P7_2
 SET_ALL = {}
 SET_REAL = {"P4_a": "not met"}                                      # the real exit file: P4-a not met, P4-b and P4-c met
 SET_NOCAL = {"P4_c": "not met"}
@@ -47,12 +51,29 @@ def write_timing(d: Path, skip=()) -> None:
             (d / f"{stem}_{quant}_s{seq}_cpu{mhz}_{mode}_t4_b1.json").write_text(json.dumps({
                 "schema": "r7-timing-1", "model": f"hf-config:{stem}", "task": "lm", "mode": mode, "seq": seq, "gen": 32, "quant": quant,
                 "threads": 4, "batch": 1, "cpu_mhz_requested": mhz, "arm_mhz_max": mhz, "refused": False,
-                "latency_ms_per_frame": {"mean": raw_ms(i, mode, seq), "n": 5}, "started_utc": "2026-12-05T04:28:57+00:00"}))
+                "latency_ms_per_frame": {"mean": raw_ms(i, mode, seq), "n": 5}, "started_utc": STARTED}))
 
 
 def cal_token_ms(i: int, mode: str, seq: int) -> float:
     s, o = PRE_CAL if mode == "prefill" else DEC_CAL
     return (s * raw_ms(i, mode, seq) + o) / (seq if mode == "prefill" else 1)
+
+
+def p7_status(rows) -> dict:
+    return {r["holdout"]: r7freeze.p7_2_status(r["timing_end"], r["monsoon_start"], r["monsoon_end"]) for r in rows}
+
+
+def freeze_man(base, frozen, calp, lm_model, status) -> dict:
+    """The records of the Task 10 freeze manifest that the LLM freeze verifies (Ruling 99): lm_model.json, lm_table.csv, the peak model, matrix_v8.py,
+    the holdout HF configs and G1-G3 profiles (`lmhold_inputs`), the sealed sha and the P7-2 statuses."""
+    sha = lmhold.runlog.file_hash
+    rec = lambda p: {"path": str(p), "sha256": sha(p)}                                  # noqa: E731
+    lmj = Path(lm.R7_LM_JSON)
+    host_cfgs, host_gens, mpath = lmhold.registry()
+    return {"inputs": {"lm_model": rec(lmj), "lm_table": rec(lmj.parent / json.loads(lmj.read_text())["lm_table"])},
+            "peak_model": rec(frozen / "peak_model_r7.csv"), "matrix_v8": rec(mpath), "sealed_sha": "ab" * 32, "p7_2_status": dict(status),
+            "lmhold_inputs": {"hf_config": {s: rec(lm.CONFIG_DIR / f"{s}.json") for s in sorted({c[1] for c in host_cfgs})},
+                              "profiles": {g[0]: rec(lmhold.MISSION_DIR / f"{g[0]}.json") for g in host_gens}}}
 
 
 @pytest.fixture
@@ -78,6 +99,8 @@ def world(tmp_path, monkeypatch):
         calp = base / "lm_cal.json"
         calp.write_text(json.dumps({"schema": lm.LM_CAL_SCHEMA, "modes": {m: {"scale": s, "offset_ms": o, "rel": 0.05, "n": 30}
                                                                           for m, (s, o) in (("prefill", PRE_CAL), ("decode", DEC_CAL))}}))
+        bundle["calibration"] = {**bundle["calibration"], "lm": {"path": str(calp), "sha256": lm.load_lm_timing_calibration(calp)["sha256"]}}
+        bundle["man"] = freeze_man(base, frozen, calp, lm_model, status=p7_status(p7_2))
         monkeypatch.setattr(lmhold, "OUT", out)
         monkeypatch.setattr(lmhold, "FROZEN", frozen)
         monkeypatch.setattr(r7freeze, "load_bundle", lambda manifest=None: bundle)
@@ -128,6 +151,7 @@ def test_refuses_without_the_cnn_vit_freeze(world, name):
 def test_refuses_a_peak_model_without_the_llm_kinds(world):
     w = world()
     pd.read_csv(w.frozen / "peak_model_r7.csv").query("kind == 'infer' or family == 'x'").to_csv(w.frozen / "peak_model_r7.csv", index=False)
+    w.bundle["man"]["peak_model"]["sha256"] = lmhold.runlog.file_hash(w.frozen / "peak_model_r7.csv")     # the pin follows the edit: the gap is what refuses
     with pytest.raises(lb.LockboxError, match="no row for kind prefill"):
         run(w)
     assert not (w.out / "lmhold_predictions.csv").exists()
@@ -176,23 +200,180 @@ def test_refuses_missing_calibration_timing_and_p7_2(world, tmp_path, monkeypatc
                         ([{**P7_2[2], "monsoon_start": "2026-12-05T02:00+00:00"}, *P7_2[3:]], "unusable")):
         with pytest.raises(lb.LockboxError, match=match):
             run(w, p7_2=rows)
-    monkeypatch.setattr(r7freeze, "MANIFEST", tmp_path / "no_manifest.json")
+    w.bundle["man"].pop("p7_2_status")
     with pytest.raises(lb.LockboxError, match="no P7-2 timestamps"):
         run(w, p7_2=None)
     assert not w.out.exists()                                                  # no refusal wrote anything
 
 
-def test_p7_2_defaults_to_the_cnn_vit_manifest_and_accepts_a_json_file(world, tmp_path, monkeypatch):
+def test_p7_2_defaults_to_the_cnn_vit_manifest_statuses_and_accepts_a_json_file(world, tmp_path):
+    """Task 10's manifest records `p7_2_status` ({holdout: status}), not the timestamps: the default reads those statuses (timing_end is then not
+    cross-checked, and the manifest says so); explicit rows must agree with them."""
     w = world()
-    mp = tmp_path / "lockbox6_frozen.json"
-    mp.write_text(json.dumps({"p7_2": P7_2}))
-    monkeypatch.setattr(r7freeze, "MANIFEST", mp)
     m = run(w, p7_2=None)["manifest"]
     assert m["p7_2_status"] == {"lockbox6": "nominal", "mission3": "nominal", "lmhold": "nominal", "lmgen": "not met"}
+    assert m["p7_2"] == [] and m["p7_2_timing_end_checked"] is False
     f = tmp_path / "p7_2.json"
     f.write_text(json.dumps({"p7_2": P7_2}))
     shutil.rmtree(w.out)
-    assert run(w, p7_2=str(f))["manifest"]["p7_2_status"] == m["p7_2_status"]
+    m2 = run(w, p7_2=str(f))["manifest"]
+    assert m2["p7_2_status"] == m["p7_2_status"] and m2["p7_2_timing_end_checked"] is True and len(m2["p7_2"]) == 4
+
+
+def test_p7_2_default_refuses_a_manifest_without_the_two_statuses(world):
+    w = world()
+    w.bundle["man"]["p7_2_status"] = {"lockbox6": "met", "mission3": "met"}
+    with pytest.raises(lb.LockboxError, match="no P7-2 status for lmhold, lmgen"):
+        run(w, p7_2=None)
+    del w.bundle["man"]["p7_2_status"]
+    with pytest.raises(lb.LockboxError, match="no P7-2 timestamps"):
+        run(w, p7_2=None)
+    assert not w.out.exists()
+
+
+def test_explicit_p7_2_rows_must_agree_with_the_manifest_statuses(world):
+    w = world()
+    rows = [{**r, "timing_end": "2026-12-03T12:00"} if r["holdout"] == "lmhold" else r for r in P7_2]       # "met" here, "nominal" in the manifest
+    with pytest.raises(lb.LockboxError, match="lmhold.*met.*manifest.*nominal"):
+        run(w, p7_2=rows)
+    assert not w.out.exists()
+
+
+def test_duplicate_p7_2_rows_raise(world):
+    w = world()
+    with pytest.raises(lb.LockboxError, match="two rows for lmhold"):
+        run(w, p7_2=[*P7_2, {**P7_2[2], "timing_end": "2026-12-03T12:00"}])
+    assert not w.out.exists()
+
+
+@pytest.mark.parametrize("holdout,end", [("lmhold", "2026-12-03T09:00"), ("lmgen", "2026-12-03T09:59")])
+def test_timing_end_before_the_latest_timing_file_start_is_refused(world, holdout, end):
+    w = world()
+    rows = [{**r, "timing_end": end, "monsoon_start": "2026-12-05T02:00"} if r["holdout"] == holdout else r for r in P7_2]
+    with pytest.raises(lb.LockboxError, match=f"{holdout}.*timing_end.*before.*started_utc"):
+        run(w, p7_2=rows)
+    assert not w.out.exists()
+
+
+def test_timing_end_is_checked_per_holdout_against_its_own_records(world, tmp_path):
+    """lmhold is checked against the H01-H12 files, lmgen against those G1-G3 use: a later file for a configuration only G2 uses moves lmgen's bound."""
+    w = world()
+    f = next(w.tdir.glob("gemma-3-1b_fp32_s128_cpu2000_prefill_*.json"))            # H12 = G2's timing
+    d = json.loads(f.read_text())
+    d["started_utc"] = "2026-12-05T03:30:00+00:00"                                   # after lmgen's timing_end 03:10, before nothing else
+    f.write_text(json.dumps(d))
+    with pytest.raises(lb.LockboxError, match="lmhold.*timing_end"):                  # H12 belongs to both holdouts
+        run(w)
+
+
+# ------------------------------------------------------------------ Ruling 99: pins against the CNN / ViT manifest
+
+def _break(w, what):
+    m = w.bundle["man"]
+    if what == "lm_model":
+        m["inputs"]["lm_model"]["sha256"] = "0" * 64
+    elif what == "lm_table":
+        m["inputs"]["lm_table"]["sha256"] = "0" * 64
+    elif what == "peak_model":
+        m["peak_model"]["sha256"] = "0" * 64
+    elif what == "matrix_v8":
+        m["matrix_v8"]["sha256"] = "0" * 64
+    elif what.startswith("hf_config/"):
+        m["lmhold_inputs"]["hf_config"][what.split("/")[1]]["sha256"] = "0" * 64
+    elif what.startswith("profile/"):
+        m["lmhold_inputs"]["profiles"][what.split("/")[1]]["sha256"] = "0" * 64
+
+
+PINS = ["lm_model", "lm_table", "peak_model", "matrix_v8", *[f"hf_config/{s}" for s in ("danube3-500m", "llama-160m", "qwen3-0.6b", "gemma-3-1b")],
+        *[f"profile/G{i}" for i in (1, 2, 3)]]
+
+
+@pytest.mark.parametrize("pin", PINS)
+def test_freeze_refuses_an_input_that_differs_from_the_cnn_vit_manifest_record(world, pin):
+    w = world()
+    _break(w, pin)
+    with pytest.raises(lb.LockboxError, match=r"differs from the CNN / ViT freeze manifest.*" + pin.split("/")[-1]):
+        run(w)
+    assert not w.out.exists()
+
+
+@pytest.mark.parametrize("pin", ["inputs", "peak_model", "matrix_v8", "lmhold_inputs"])
+def test_freeze_refuses_a_manifest_without_a_record(world, pin):
+    w = world()
+    del w.bundle["man"][pin]
+    with pytest.raises(lb.LockboxError, match=f"no record.*{pin}"):
+        run(w)
+    assert not w.out.exists()
+
+
+def test_freeze_refuses_a_manifest_without_the_holdout_stem_or_profile_record(world):
+    w = world()
+    del w.bundle["man"]["lmhold_inputs"]["hf_config"]["gemma-3-1b"]
+    with pytest.raises(lb.LockboxError, match="no record.*hf_config/gemma-3-1b"):
+        run(w)
+    w = world()
+    del w.bundle["man"]["lmhold_inputs"]["profiles"]["G2"]
+    with pytest.raises(lb.LockboxError, match="no record.*profile G2"):
+        run(w)
+
+
+def test_freeze_lists_every_mismatch_not_just_the_first(world):
+    w = world()
+    _break(w, "lm_model")
+    _break(w, "matrix_v8")
+    with pytest.raises(lb.LockboxError) as e:
+        run(w)
+    assert "lm_model" in str(e.value) and "matrix_v8" in str(e.value)
+
+
+def test_a_changed_input_file_is_caught_not_only_a_changed_record(world):
+    w = world()
+    p = lmhold.MISSION_DIR / "G1.json"
+    sha = w.bundle["man"]["lmhold_inputs"]["profiles"]["G1"]["sha256"]
+    assert sha == lmhold.runlog.file_hash(p)                                   # the fixture's record is the live file's
+    w.bundle["man"]["peak_model"]["sha256"] = lmhold.runlog.file_hash(w.frozen / "rules.json")     # another file's sha
+    with pytest.raises(lb.LockboxError, match="peak_model"):
+        run(w)
+
+
+def test_freeze_asserts_the_bundle_has_a_calibration_lm_record(world):
+    w = world()
+    w.bundle["calibration"]["lm"] = None
+    with pytest.raises(lb.LockboxError, match="calibration.lm"):
+        run(w)
+    assert not w.out.exists()
+
+
+def test_freeze_refuses_an_lm_calibration_that_differs_from_the_bundle_record(world, tmp_path):
+    w = world()
+    other = tmp_path / "other_cal.json"
+    other.write_text(json.dumps({"schema": lm.LM_CAL_SCHEMA, "modes": {m: {"scale": s + 0.1, "offset_ms": o, "rel": 0.05, "n": 30}
+                                                                       for m, (s, o) in (("prefill", PRE_CAL), ("decode", DEC_CAL))}}))
+    with pytest.raises(lb.LockboxError, match="differs from the frozen"):
+        run(w, lm_calibration=other)
+    assert not w.out.exists()
+
+
+def test_freeze_records_the_sealed_sha_and_refuses_a_manifest_without_one(world):
+    w = world()
+    assert run(w)["manifest"]["sealed_sha"] == "ab" * 32
+    w = world()
+    w.bundle["man"]["sealed_sha"] = ""
+    with pytest.raises(lb.LockboxError, match="sealed_sha"):
+        run(w)
+
+
+def test_a_timing_record_with_an_uncalibrated_mode_is_refused_and_listed(world):
+    """A calibration with no `decode` map leaves decode raw: the record is not calibrated, so no timed row is gated on it (Minor 3)."""
+    w = world()
+    w.cal.write_text(json.dumps({"schema": lm.LM_CAL_SCHEMA, "modes": {"prefill": {"scale": 2.0, "offset_ms": 10.0, "rel": 0.05, "n": 30}, "decode": None}}))
+    w.bundle["calibration"]["lm"] = {"path": str(w.cal), "sha256": lm.load_lm_timing_calibration(w.cal)["sha256"]}
+    out = run(w)
+    assert not len(out["pred"][out["pred"]["request"] == "timed"]) and len(out["pred"][out["pred"]["request"] == "spec"]) == 24
+    absent = out["manifest"]["no_timed_request"]
+    assert len(absent) == 12 + 3 and all("not calibrated" in a for a in absent)
+    g = out["gen"]
+    assert not len(g[g["request"] == "timed"]) and out["manifest"]["counts"]["timed_rows"] == 0
 
 
 # ------------------------------------------------------------------ the row-status table, row by row
@@ -300,6 +481,7 @@ def test_p7_2_status_per_holdout_on_timed_rows(world):
     assert out["manifest"]["p7_2_status"] == {"lockbox6": "nominal", "mission3": "nominal", "lmhold": "nominal", "lmgen": "not met"}
     met = [{**r, "timing_end": "2026-12-03T12:00"} if r["holdout"] == "lmhold" else r for r in P7_2]
     shutil.rmtree(w.out)
+    w.bundle["man"]["p7_2_status"]["lmhold"] = "met"                         # the manifest of that freeze would say so
     t2 = run(w, p7_2=met)["pred"]
     assert set(t2[t2["request"] == "timed"]["p7_2_status"]) == {"met"}
 
@@ -417,11 +599,345 @@ def test_cli_end_to_end_prints_tiers_and_the_commit_instruction(world, capsys):
     assert rc == 0 and "blind-supported" in out and "calibrated" in out and "tag r7-llm-frozen" in out and "G1" in out
 
 
-def test_score_is_a_stub_naming_task_11():
-    with pytest.raises(NotImplementedError, match="Task 11"):
-        lmhold.score()
-    with pytest.raises(NotImplementedError, match="Task 11"):
-        lmhold.main(["score"])
+# ------------------------------------------------------------------ score (Task 12b), on a synthetic freeze and synthetic cells
+
+def _frozen_world(world, **status):
+    """Freeze on the synthetic inputs, then point the scorer's seams at them (code pin, runlog); returns (w, freeze output)."""
+    w = world(**status)
+    out = run(w)
+    lmhold.checks.check_code = lambda pin, allow: {"changed_files": ["analytics/lmhold.py"] if allow else [], "relation": "same", "config_changed": False, "commit": "x"}
+    return w, out
+
+
+@pytest.fixture
+def scoring(world, monkeypatch, tmp_path):
+    """world + seams for score: a pass-through code pin, the sealed-manifest helper, the score folder."""
+    monkeypatch.setattr(lmhold.checks, "check_code", lambda pin, allow: {"changed_files": ["analytics/lmhold.py"] if allow else [], "relation": "same",
+                                                                       "config_changed": False, "commit": "x"})
+    n = []
+    monkeypatch.setattr(lmhold, "EXCLUSIONS", tmp_path / "none.json", raising=False)
+    monkeypatch.setattr(lockbox6, "EXCLUSIONS", tmp_path / "none.json")
+
+    def make(factor=1.1, skip=(), gens=True, **status):
+        w = world(**status)
+        out = run(w)
+        pred = out["pred"]
+        root = w.base / "data"
+        spec = pred[pred["request"] == "spec"].set_index(["id", "phase"])["pred_mJ_per_token"]
+        for cid, stem, quant, seq, mhz in REG_CFGS:
+            if cid in skip:
+                continue
+            for rep in (1, 2):
+                sh.lm_cell(root, "lmhold", f"lmhold_{cid}_r{rep:02d}", stem, quant, seq, 32, mhz, rep, pre=(factor * spec[(cid, "prefill")] * seq, 500.0),
+                           dec=(factor * spec[(cid, "decode")], 30.0))
+        if gens:
+            for name, mhz, stem, quant, seq, g in REG_GENS:
+                segs = [("sync:start", 1.0, 5.0), ("mission:0:idle", 5.0, 4.0), ("mission:1:generate", 2.0, 10.0), ("sync:end", 1.0, 5.0)]
+                sh.mission_cell(root, "lmhold", f"lmgen_{name}_{mhz}_r00", name, [{"kind": "idle", "duration_s": 5.0}, {"kind": "generate", "model": stem}],
+                                segs, mhz=mhz)
+        (root / "lmhold" / "cells").mkdir(parents=True, exist_ok=True)
+        w.sealed = seal(w)
+        n.append(0)
+        w.score_out = tmp_path / f"score{len(n)}"
+        return w, out
+    return make
+
+
+def seal(w, drop=(), tamper=None) -> Path:
+    """The sealed-data manifest of the cells now under the data root, in sha256sum format, copied to `frozen/p7_sealed_manifest.sha256` as the CNN /
+    ViT freeze does; its sha256 is written into the LLM freeze manifest as `sealed_sha`."""
+    cells = sorted((w.base / "data" / "lmhold" / "cells").iterdir())
+    lines = [f"{'0' * 64 if c.name == tamper else lmhold.runlog.file_hash(c / 'run_meta.json')}  lmhold/cells/{c.name}/run_meta.json"
+             for c in cells if c.name not in drop]
+    p = w.frozen / lmhold.SEALED_NAME
+    p.write_text("\n".join(lines) + "\n")
+    mp = w.out / "lmhold_frozen.json"
+    man = json.loads(mp.read_text())
+    man["sealed_sha"] = lmhold.runlog.file_hash(p)
+    mp.write_text(json.dumps(man))
+    return p
+
+
+def do_score(w, **kw):
+    return lmhold.score(frozen=w.out, out=w.score_out, **kw)
+
+
+def test_score_writes_the_frames_and_the_report(scoring):
+    w, fr = scoring(**SET_ALL)
+    res = do_score(w)
+    for n in ("energy", "missions", "peaks", "refusals"):
+        assert (w.score_out / f"lmhold_{n}.csv").is_file()
+    assert (w.score_out / "lmhold.md").is_file() and res["label"].startswith("confirmatory")
+    e = pd.read_csv(w.score_out / "lmhold_energy.csv", keep_default_na=False)
+    assert list(e.columns) == lmhold.ENERGY_COLS and len(e) == len(fr["pred"]) == 48
+    pred = fr["pred"].set_index(["id", "request", "phase"])
+    for r in e.itertuples():
+        f = pred.loc[(r.id, r.request, r.phase)]
+        spec = pred.loc[(r.id, "spec", r.phase)]["pred_mJ_per_token"]
+        assert (r.tier, r.role, r.p7_2_status, r.quote_tier) == (f["tier"], f["role"], f["p7_2_status"], f["quote_tier"])
+        assert r.truth == pytest.approx(1.1 * spec) and r.n_cells == 2 and r.group == "llm"
+        assert r.ape == pytest.approx(abs(f["pred_mJ_per_token"] / (1.1 * spec) - 1))
+        assert bool(r.covered) == (f["lo_mJ_per_token"] <= 1.1 * spec <= f["hi_mJ_per_token"])
+    s = e[e["request"] == "spec"]
+    assert np.allclose(s["ape"], abs(1 / 1.1 - 1)) and set(s["holdout"]) == {"lmhold"}
+    m = pd.read_csv(w.score_out / "lmhold_missions.csv", keep_default_na=False)
+    assert set(m["holdout"]) == {"lmgen"} and len(m) == 6 and set(m["mission"]) == {"G1", "G2", "G3"} and (m["group"] == "llm").all()
+    tot = fr["gen"][fr["gen"]["label"] == lockbox4.TOTAL].set_index(["profile", "request"])
+    for r in m.itertuples():
+        f = tot.loc[(r.mission, r.request)]
+        assert r.truth_J == pytest.approx(40.0, abs=0.1) and r.pred_J == pytest.approx(f["E_J"]) and (r.tier, r.role) == (f["tier"], f["role"])
+        assert r.half_width_rel == pytest.approx((f["hi_J"] - f["lo_J"]) / (2 * f["E_J"]))
+    pk = pd.read_csv(w.score_out / "lmhold_peaks.csv", keep_default_na=False)
+    c = pk[pk["holdout"] == "lmhold"]
+    assert len(c) == 12 * 2 * 2 and set(c["group"]) == {"llm"}                       # 12 configurations x 2 requests x 2 cells
+    assert np.allclose(c["meas_peak_W"], 11.0)                                       # the prefill spike, the larger of the two labels
+    for r in c.itertuples():
+        want = fr["peaks"][(fr["peaks"]["id"] == r.id) & (fr["peaks"]["request"] == r.request)]["pred_peak_W"].max()
+        assert r.pred_peak_W == pytest.approx(want) and bool(r.covered) == (11.0 <= want)
+    g = pk[pk["holdout"] == "lmgen"]
+    assert sorted(set(g["id"])) == ["G1", "G2", "G3"] and np.allclose(g["meas_peak_W"], 15.0)
+    txt = (w.score_out / "lmhold.md").read_text()
+    assert txt.startswith("prereg_commit ") and "run_meta.json sha256 of its sealed entry (Ruling 102)" in txt and "BATTERY_READY_LLM" in txt
+    assert "Ruling 97" in txt and w.log[-1]["command"] == "lmhold-score"
+
+
+def test_score_frames_are_the_ones_battery_ready_reads(scoring):
+    w, fr = scoring(**SET_ALL)
+    do_score(w)
+    got = tiers.read_score_frames(w.score_out)
+    assert got["scored"] == {"lmhold"} and {"holdout", "id", "role", "request", "tier", "group", "ape"} <= set(got["energy"].columns)
+    assert {"role", "request", "tier", "group", "covered", "half_width_rel"} <= set(got["missions"].columns)
+    assert {"role", "request", "tier", "group", "covered"} <= set(got["peaks"].columns)
+    fl = tiers.split_flags(got, 0.25, 0.25)["BATTERY_READY_LLM"]
+    blind = next(g for g in fl["gates"] if g["gate"] == "G-blind")
+    assert blind["passed"] and "n 9" in blind["value"] and "worst 9.1 %" in blind["value"]            # 9 blind configurations: |1/1.1 - 1| = 9.09 %
+    band = next(g for g in fl["gates"] if g["gate"] == "G-band")
+    assert "n 3" in band["value"] and "not applicable 3" in band["value"]                              # spec rows carry the status "not applicable" (Ruling 94)
+    cal = tiers.split_flags(got, 0.25, 0.25)["BATTERY_READY_CALIBRATED"]
+    assert "lockbox6 not scored" in cal["gates"][0]["value"]
+
+
+def test_the_role_decides_not_the_numbers(scoring):
+    """Spec rows are exploratory when P4-a is not met: a perfect score never makes them a gate; and a gated row with no cell is a NaN row that fails its gate."""
+    w, _ = scoring(factor=1.0, **SET_REAL)
+    do_score(w)
+    fl = tiers.split_flags(tiers.read_score_frames(w.score_out), 0.25, 0.25)
+    blind = next(g for g in fl["BATTERY_READY_LLM"]["gates"] if g["gate"] == "G-blind")
+    assert not blind["passed"] and "no gated spec blind-supported rows" in blind["value"]
+    e = pd.read_csv(w.score_out / "lmhold_energy.csv", keep_default_na=False)
+    assert ((e["request"] == "spec") & (e["role"] == "gated")).sum() == 0 and np.allclose(e[e["request"] == "spec"]["ape"], 0)
+    w2, _ = scoring(factor=1.0, skip=("H01",), **SET_ALL)
+    do_score(w2)
+    e2 = pd.read_csv(w2.score_out / "lmhold_energy.csv")
+    h = e2[e2["id"] == "H01"]
+    assert (h["n_cells"] == 0).all() and h["truth"].isna().all() and h["ape"].isna().all() and (h[h["request"] == "spec"]["role"] == "gated").all()
+    blind2 = next(g for g in tiers.split_flags(tiers.read_score_frames(w2.score_out), 0.25, 0.25)["BATTERY_READY_LLM"]["gates"] if g["gate"] == "G-blind")
+    assert not blind2["passed"] and "NaN or missing" in blind2["value"]
+
+
+def test_exploratory_and_refused_rows_carry_the_unrestricted_ape(scoring):
+    w, fr = scoring(**SET_NOCAL)                                             # P4-c not met: timed rows refuse, exploratory
+    do_score(w)
+    ref = pd.read_csv(w.score_out / "lmhold_refusals.csv")
+    t = ref[ref["kind"] == "energy"]
+    assert len(t) == 24 and set(t["request"]) == {"timed"} and set(t["tier"]) == {"refuse"} and t["ape_unrestricted"].notna().all()
+    assert (t["reason"].str.contains("calibrated LLM check")).all()
+    assert set(ref[ref["kind"] == "mission"]["request"]) == {"timed"}
+    e = pd.read_csv(w.score_out / "lmhold_energy.csv")
+    assert (e[(e["request"] == "timed")]["role"] == "exploratory").all()
+    txt = (w.score_out / "lmhold.md").read_text()
+    assert "Exploratory energy rows" in txt and "Refusals" in txt
+
+
+def test_truth_reads_lmhold_only_and_drops_unscorable_cells(scoring):
+    w, fr = scoring()
+    root = w.base / "data"
+    spec = fr["pred"][fr["pred"]["request"] == "spec"].set_index(["id", "phase"])["pred_mJ_per_token"]
+    cid, stem, quant, seq, mhz = REG_CFGS[0]
+    sh.lm_cell(root, "v3", "train_H01", stem, quant, seq, 32, mhz, 9, pre=(1.0, 500.0), dec=(1.0, 30.0))                  # a training cell: never read
+    sh.lm_cell(root, "lmhold", "lmhold_H01_r03", stem, quant, seq, 32, mhz, 3, pre=(1.0, 500.0), dec=(1.0, 30.0), throttled=True)   # not QC-primary
+    sh.lm_cell(root, "lmhold", "lmhold_H01_r04", stem, quant, seq, 32, mhz, 4, pre=(1.0, 500.0), dec=(1.0, 30.0), passes=False)    # alignment fails
+    w.sealed = seal(w)
+    res = do_score(w)
+    e = pd.read_csv(w.score_out / "lmhold_energy.csv")
+    h = e[(e["id"] == "H01") & (e["request"] == "spec") & (e["phase"] == "prefill")].iloc[0]
+    assert h["n_cells"] == 2 and h["truth"] == pytest.approx(1.1 * spec[("H01", "prefill")])
+    dropped = dict(res["dropped"])
+    assert set(dropped) == {"lmhold_H01_r03", "lmhold_H01_r04"} and "alignment" in dropped["lmhold_H01_r04"]
+    assert "lmhold_H01_r03" in (w.score_out / "lmhold.md").read_text()
+
+
+def test_score_honours_p7_exclusions(scoring, monkeypatch, tmp_path):
+    w, _ = scoring()
+    ex = tmp_path / "ex.json"
+    ex.write_text(json.dumps({"cells": {"lmhold_H02_r02": {"reason": "ssh login"}}}))
+    monkeypatch.setattr(lockbox6, "EXCLUSIONS", ex)
+    do_score(w)
+    e = pd.read_csv(w.score_out / "lmhold_energy.csv")
+    assert (e[e["id"] == "H02"]["n_cells"] == 1).all() and (e[e["id"] == "H03"]["n_cells"] == 2).all()
+    assert "lmhold_H02_r02" in (w.score_out / "lmhold.md").read_text()
+
+
+# the frozen files and the code pin
+
+def test_score_is_refused_twice_and_on_a_changed_frozen_file(scoring):
+    w, _ = scoring()
+    do_score(w)
+    with pytest.raises(lb.LockboxError, match="scored once"):
+        do_score(w)
+    w2, _ = scoring()
+    with open(w2.out / "lmhold_predictions.csv", "a") as fh:
+        fh.write("\n")
+    with pytest.raises(lb.LockboxError, match="changed since the freeze"):
+        do_score(w2)
+    assert not w2.score_out.exists() or not (w2.score_out / "lmhold.md").exists()
+
+
+def test_score_refuses_changed_rules_and_changed_lm_model(scoring):
+    w, _ = scoring()
+    (w.frozen / "rules.json").write_text((w.frozen / "rules.json").read_text() + " ")
+    with pytest.raises(lb.LockboxError, match="rules.json changed"):
+        do_score(w)
+    w, _ = scoring()
+    Path(lm.R7_LM_JSON).write_text(Path(lm.R7_LM_JSON).read_text() + " ")
+    with pytest.raises(lb.LockboxError, match="changed since the LLM freeze"):
+        do_score(w)
+
+
+def test_score_refuses_a_changed_code_pin_unless_allowed(scoring, monkeypatch):
+    w, _ = scoring()
+
+    def pinned(pin, allow):
+        if not allow:
+            raise lb.LockboxError("the scoring code is not the code of `lockbox-predict`")
+        return {"changed_files": ["analytics/lmhold.py"], "relation": "same", "config_changed": False, "commit": "x"}
+    monkeypatch.setattr(lmhold.checks, "check_code", pinned)
+    with pytest.raises(lb.LockboxError, match="scoring code"):
+        do_score(w)
+    res = do_score(w, allow_code_change=True)
+    assert res["label"].startswith("EXPLORATORY") and "exploratory" in (w.score_out / "lmhold.md").read_text().splitlines()[0]
+
+
+def test_score_refusal_correctness_aborts_and_writes_nothing(scoring, monkeypatch):
+    w, _ = scoring()
+    real = lmhold._tier_pair
+
+    def other(request, stem, *a, **k):
+        t, q = real(request, stem, *a, **k)
+        return (tiers.Tier(tiers.WIDE, "x"), q) if (request, stem) == ("spec", "llama-160m") else (t, q)
+    monkeypatch.setattr(lmhold, "_tier_pair", other)
+    with pytest.raises(lb.LockboxError, match=r"refusal correctness.*H04/spec"):
+        do_score(w)
+    assert not w.score_out.exists()
+
+
+def test_score_refusal_correctness_on_missions(scoring, monkeypatch):
+    w, _ = scoring()
+    real = r7freeze.predict_mission
+
+    def other(prof, bundle, **kw):
+        res = real(prof, bundle, **kw)
+        return {**res, "mission_tier": tiers.WIDE} if kw["request"] == "spec" else res
+    monkeypatch.setattr(r7freeze, "predict_mission", other)
+    with pytest.raises(lb.LockboxError, match=r"refusal correctness.*G1/spec"):
+        do_score(w)
+    assert not w.score_out.exists()
+
+
+def test_score_recomputes_from_the_frozen_timing_and_calibration(scoring):
+    w, _ = scoring()
+    f = next(w.tdir.glob("llama-160m_fp32_s256_cpu2400_decode_*.json"))
+    d = json.loads(f.read_text())
+    d["latency_ms_per_frame"]["mean"] += 1.0
+    f.write_text(json.dumps(d))
+    with pytest.raises(lb.LockboxError, match="timing files differ"):
+        do_score(w)
+    w, _ = scoring()
+    w.cal.write_text(w.cal.read_text() + " ")
+    with pytest.raises(lb.LockboxError, match="differs from the frozen"):
+        do_score(w)
+
+
+def test_score_refuses_a_changed_pinned_input(scoring):
+    w, _ = scoring()
+    w.bundle["man"]["matrix_v8"]["sha256"] = "0" * 64
+    with pytest.raises(lb.LockboxError, match="differs from the CNN / ViT freeze manifest.*matrix_v8"):
+        do_score(w)
+
+
+def test_score_refuses_without_a_freeze_or_cells(scoring, tmp_path, monkeypatch):
+    with pytest.raises(lb.LockboxError, match="freeze the LLM holdout first"):
+        lmhold.score(frozen=tmp_path / "nope", out=tmp_path / "o")
+    w, _ = scoring(skip=tuple(c[0] for c in REG_CFGS), gens=False)
+    monkeypatch.setattr(lmhold, "_catalogue", lambda: pd.DataFrame({"source": pd.Series([], dtype=str), "cell_id": pd.Series([], dtype=str)}))
+    with pytest.raises(lb.LockboxError, match="no lmhold cells"):
+        do_score(w)
+
+
+def test_score_refuses_a_freeze_that_records_no_sealed_sha(scoring):
+    w, _ = scoring()
+    mp = w.out / "lmhold_frozen.json"
+    man = json.loads(mp.read_text())
+    man["sealed_sha"] = ""
+    mp.write_text(json.dumps(man))
+    with pytest.raises(lb.LockboxError, match="another sha256"):
+        do_score(w)
+
+
+# Ruling 102
+
+def test_every_holdout_cell_must_be_a_sealed_cell(scoring):
+    w, _ = scoring()
+    w.sealed.unlink()
+    with pytest.raises(lb.LockboxError, match="does not exist"):
+        do_score(w)
+    w.sealed = seal(w)
+    w.sealed.write_text(w.sealed.read_text() + " ")                            # not the manifest the freeze recorded
+    with pytest.raises(lb.LockboxError, match="another sha256"):
+        do_score(w)
+    w.sealed = seal(w, tamper="lmhold_H03_r01")
+    with pytest.raises(lb.LockboxError, match=r"not the sealed cells.*lmhold_H03_r01: run_meta.json differs"):
+        do_score(w)
+    w.sealed = seal(w, drop=("lmgen_G2_2000_r00",))
+    with pytest.raises(lb.LockboxError, match=r"lmgen_G2_2000_r00: not in the sealed manifest"):
+        do_score(w)
+    assert not w.score_out.exists()
+    w.sealed = seal(w)
+    do_score(w)
+
+
+def test_a_cell_edited_after_sealing_is_refused(scoring):
+    w, _ = scoring()
+    f = w.base / "data" / "lmhold" / "cells" / "lmhold_H05_r02" / "run_meta.json"
+    d = json.loads(f.read_text())
+    d["max_temp_C"] = 61.0
+    f.write_text(json.dumps(d))
+    with pytest.raises(lb.LockboxError, match="lmhold_H05_r02"):
+        do_score(w)
+
+
+def test_score_uses_the_shared_helper_before_any_derive(scoring, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(lockbox6, "verify_sealed_cells", lambda cells, manifest, sha: seen.update(ids=sorted(cells["cell_id"]), manifest=manifest, sha=sha),
+                        raising=False)
+    w, _ = scoring()
+    do_score(w)
+    assert len(seen["ids"]) == 24 + 3 and seen["manifest"] == w.frozen / "p7_sealed_manifest.sha256" and seen["sha"] == lmhold.runlog.file_hash(w.sealed)
+    w, _ = scoring()
+    monkeypatch.setattr(lockbox6, "verify_sealed_cells", lambda cells, m, sha: (_ for _ in ()).throw(lb.LockboxError("shared helper says no")), raising=False)
+    monkeypatch.setattr(lmhold.derive, "derive_all", lambda c: (_ for _ in ()).throw(AssertionError("derive ran before the sealed check")))
+    with pytest.raises(lb.LockboxError, match="shared helper says no"):
+        do_score(w)
+
+
+def test_score_cli(scoring, monkeypatch, capsys):
+    w, _ = scoring()
+    monkeypatch.setattr(lmhold, "OUT", w.out)
+    monkeypatch.setattr(lmhold, "SCORE_OUT", w.score_out)
+    assert lmhold.main(["score"]) == 0 and "confirmatory" in capsys.readouterr().out
+    assert lmhold.main(["score"]) == 1 and "scored once" in capsys.readouterr().err
+    monkeypatch.setattr(lmhold, "score", lambda *a, **k: (_ for _ in ()).throw(lb.LockboxError("boom")))
+    assert lmhold.main(["score"]) == 1 and "error: boom" in capsys.readouterr().err
 
 
 # ------------------------------------------------------------------ real data

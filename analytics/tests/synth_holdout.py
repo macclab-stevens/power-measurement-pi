@@ -55,3 +55,20 @@ def mission_cell(root, source, cid, name, phases, segs, mhz=2400, repeat=1, t0=T
                      index={"cpu_mhz": mhz, "family": "mission", "repeat": repeat}, files=files)
     write_trace(cell, segs, spikes={s[0]: 15.0 for s in segs if s[0].startswith("mission:")})
     return cell
+
+
+def lm_cell(root, source, cid, stem, quant="fp32", seq=256, gen=32, mhz=2400, repeat=1, pre=(2560.0, 512.0), dec=(40.0, 25.0), t0=T0 + 10**12,
+            passes=True, throttled=False, pre_W=7.0, dec_W=6.0, spikes=(11.0, 9.0), n_dec=3):
+    """A QC-clean LM cell of `stem` (`hf-config:<stem>`): `pre` = (mJ, ms) per prefill frame, `dec` = (mJ, ms) per decode frame, the per-mode latency
+    in run_meta (mean ms per frame), a trace whose `prefill` and `decode` labels peak at `spikes` W. Energy per token = mJ / seq (prefill), mJ (decode)."""
+    rows = [_row("baseline_A", "", "", 40.0, 10.0, 5.0, "v2", P=4.0), _row("baseline_B", "", "", 60.0, 10.0, 50.0, "v2", P=6.0)]
+    for mode, (e, d), t in (("prefill", pre, 10.0), ("decode", dec, 100.0)):
+        rows += [_row(mode, str(i), "forward", e, d, t + 10.0 * i, "v2") for i in range(1, 4)]
+    meta = _meta({"task": "lm", "model": f"hf-config:{stem}", "variant": f"hf-config:{stem}", "modes": ["prefill", "decode"], "seq_len": seq,
+                  "gen_tokens": gen, "quant": quant, "imgsz": None, "executed_dtype": "float32", "throttled_start": int(throttled),
+                  "latency_ms_per_mode": {"prefill": {"mean": pre[1], "median": pre[1], "p95": pre[1], "n": 3},
+                                          "decode": {"mean": dec[1], "median": dec[1], "p95": dec[1], "n": n_dec}}}, mhz, t0)
+    cell = make_cell(root, source, cid, meta, phase_rows=rows, alignment={"pass": passes, "slips": [], "slip_rate_hz": HZ, "max_residual_ms": 0.1},
+                     index={"cpu_mhz": mhz, "family": "lm", "repeat": repeat, "model_key": stem})
+    write_trace(cell, [("idle", 1.0, 4.0), ("prefill", 2.0, pre_W), ("decode", 2.0, dec_W)], spikes={"prefill": spikes[0], "decode": spikes[1]})
+    return cell

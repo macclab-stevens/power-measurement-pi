@@ -540,6 +540,15 @@ def input_records(op_graphs: dict, configs: list) -> dict:
     return out
 
 
+def lmhold_input_records() -> dict:
+    """Path + sha256 of the files the LLM holdout freeze (`lmhold.py`) reads that the manifest does not record elsewhere (Ruling 99): the HF configs of
+    the LLM holdout stems and the G1-G3 profiles, which `lmhold.freeze` verifies against these records (it also checks lm_model.json,
+    lm_table.csv, the peak model and matrix_v8.py against the records above)."""
+    host = _host()
+    return {"hf_config": {s: _rec(lm.CONFIG_DIR / f"{s}.json") for s in sorted({c[1] for c in host.LM_HOLDOUT})},
+            "profiles": {g[0]: _rec(lockbox4.MISSION_DIR / f"{g[0]}.json") for g in host.GENERATE}}
+
+
 # ------------------------------------------------------------------ freeze
 
 def freeze(seed: int, margin: float = 0.25, n_jobs: int = 4, timing_images=None, timing_missions=None, calibration=None, lm_calibration=None,
@@ -667,7 +676,7 @@ def write_freeze(prep: dict) -> dict:
                                "lines": changes["lines"]},
            "configs": [{k: v for k, v in c.items() if k != "key"} for c in prep["configs"]], "seen_family": prep["seen"],
            "missions": {n: {"path": f"host/missions/{n}.json", "sha256": h, "cpu_mhz": prep["clocks"][n]} for n, h in prep["pshas"].items()},
-           "static": {k: v for k, v in inputs.items() if k.startswith(("static", "opgraph"))},
+           "static": {k: v for k, v in inputs.items() if k.startswith(("static", "opgraph"))}, "lmhold_inputs": lmhold_input_records(),
            "matrix_v8": _rec(settings.HERE.parent / "host" / "matrix_v8.py"),
            "manifests_p7": {p.name: _sha(p) for p in sorted((settings.HERE.parent / "host" / "manifests_p7").glob("*.jsonl"))},
            "p7_2_status": prep["p7"], "sealed_sha": prep["inp"]["sealed_sha"], "predictions": {k: _rec(P[k]) for k in ("pred", "mission", "peaks", "expected")},
