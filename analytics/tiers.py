@@ -435,6 +435,7 @@ def split_flags(frames: dict, m: float = MARGIN, frozen_m: float | None = None) 
     en, ms, pk = (frames.get(k) for k in ("energy", "missions", "peaks"))
     frozen_m = frozen_m if frozen_m is not None else frames.get("frozen_m", MARGIN)
     exploratory = abs(m - frozen_m) > 1e-12
+    code_expl = bool(frames.get("exploratory"))             # scored with --allow-code-change: every flag is exploratory
     scored = _scored_holdouts(frames)
     llm_cal = frames.get("llm_calibrated_enabled", True)
     out = {}
@@ -450,8 +451,10 @@ def split_flags(frames: dict, m: float = MARGIN, frozen_m: float | None = None) 
         for g in gates:
             for k, v in g["p7_2"].items():
                 p7[k] = p7.get(k, 0) + v
-        out[f"BATTERY_READY_{name}"] = {"ready": all(g["passed"] for g in gates), "gates": gates, "exploratory": bool(exploratory), "p7_2": p7,
-                                        "note": f"exploratory: margin {m:g} is not the frozen M {frozen_m:g}" if exploratory else ""}
+        why = ([f"margin {m:g} is not the frozen M {frozen_m:g}"] if exploratory else []) + (
+            ["scored with --allow-code-change: the code changed since the freeze"] if code_expl else [])
+        out[f"BATTERY_READY_{name}"] = {"ready": all(g["passed"] for g in gates), "gates": gates, "exploratory": bool(exploratory or code_expl), "p7_2": p7,
+                                        "note": "exploratory: " + "; ".join(why) if why else ""}
     return out
 
 
@@ -467,16 +470,21 @@ def _frozen(d: Path) -> dict:
 def read_score_frames(out_dir=None):
     """The score frames of `out_dir` (default reports/r7): `lockbox6_{energy,missions,peaks}.csv` and `lmhold_*` concatenated into one frame each
     (a `holdout` column marks the rows), plus `scored` (the sets whose three files exist: a partial set counts as not scored) and the freeze's
-    `frozen_m` / `llm_calibrated_enabled` when `frozen/rules.json` exists. None when no set is scored (then `battery-ready` says so)."""
+    `frozen_m` / `llm_calibrated_enabled` when `frozen/rules.json` exists, and `exploratory` / `exploratory_label` from the `<set>_score_meta.json`
+    sidecars `score` writes (True when any set was scored with --allow-code-change). None when no set is scored (then `battery-ready` says so)."""
     d = Path(out_dir or OUT)
-    scored, parts = set(), {k: [] for k in SCORE_FILES}
+    scored, parts, expl, labels = set(), {k: [] for k in SCORE_FILES}, False, []
     for prefix in ("lockbox6", "lmhold"):
         names = {k: n.replace("lockbox6", prefix) for k, n in SCORE_FILES.items()}
         if all((d / n).is_file() for n in names.values()):
             scored.add(prefix)
+            if (d / f"{prefix}_score_meta.json").is_file():
+                meta = json.loads((d / f"{prefix}_score_meta.json").read_text())
+                if meta.get("exploratory"):
+                    expl, labels = True, labels + [meta.get("label", "EXPLORATORY")]
             for k, n in names.items():
                 parts[k].append(pd.read_csv(d / n))
     if not scored:
         return None
     out = {k: pd.concat(v, ignore_index=True) for k, v in parts.items()}
-    return {**out, "scored": scored, **_frozen(d)}
+    return {**out, "scored": scored, "exploratory": expl, "exploratory_label": "; ".join(labels), **_frozen(d)}
