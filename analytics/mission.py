@@ -347,7 +347,8 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
     phase is priced with Wi-Fi associated for the whole mission, i.e. `wifi_assoc_delta_W` x the priced non-radio seconds is added
     to the idle group with the radio-idle row's band (lo_W / hi_W minus the idle power) and replaces the "priced with Wi-Fi off"
     flag; no delta (no radio-idle row at the clock, no fan-full idle) leaves the term out and the flag as without it; no radio phase,
-    no term and no Wi-Fi flag."""
+    no term and no Wi-Fi flag. With the term added the result also has `wifi_assoc_J` (its energy, which is in `E_J` but in no phase
+    record, so the phase shares sum to less than 100 %: `lockbox4.explain` footnotes it)."""
     validate_profile(profile)
     tab = _idle_df(profile, idle, offsets)
     groups: dict = {}                     # group key -> [sum of lower deltas, sum of upper deltas]
@@ -359,7 +360,7 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
 
     if peripheral is None and any(x["kind"] in PERIPHERAL_KINDS for x in profile["phases"]):
         peripheral = load_peripheral()
-    phases, flags, total, dur_total, complete = [], [], 0.0, 0.0, True
+    phases, flags, total, dur_total, complete, wifi_J = [], [], 0.0, 0.0, True, None
     for i, ph in enumerate(profile["phases"]):
         k = ph["kind"]
         row = {"i": i, "kind": k, "model": ph.get("model")}
@@ -445,6 +446,7 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
                 if wifi_associated:                # S4 (P7-5): Wi-Fi stays associated for the whole mission: add the measured delta
                     ridle = peripheral_row(peripheral, {"kind": "radio", "mode": "idle"}, profile["cpu_mhz"])
                     total += delta * non_radio
+                    wifi_J = delta * non_radio     # not a phase record: `wifi_assoc_J` lets `explain` say why the shares sum below 100 %
                     add(("idle",), max(0.0, float(ridle["P_W"] - ridle["lo_W"])) * non_radio,
                         max(0.0, float(ridle["hi_W"] - ridle["P_W"])) * non_radio)
                     flags.append(f"Wi-Fi associated for the whole mission: +{delta:.2f} W x {non_radio:.0f} s added (P7-5)")
@@ -457,7 +459,7 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
     if dur_total > deploy.SOAK_RAMP_S:
         flags.append("soak extrapolated" if soak is not None and np.isfinite(soak) else SOAK_NOT_MODELLED)
     return {"E_J": total, "lo_J": lo, "hi_J": hi, "Wh": total / 3600.0, "duration_s": dur_total,
-            "complete": complete, "flags": flags, "phases": phases}
+            "complete": complete, "flags": flags, "phases": phases, **({} if wifi_J is None else {"wifi_assoc_J": wifi_J})}
 
 
 # ------------------------------------------------------------------ run-time profiles (src/mission_profile.py format)
@@ -528,15 +530,16 @@ def expand_profile(src_profile: dict, cpu_mhz, fan_mode: str, rig: str, load_kin
 
 
 def as_analytics_profile(profile: dict, cpu_mhz=None, fan_mode: str = "full", rig: str = "nov2026",
-                         load_kind: str = "swap") -> dict:
+                         load_kind: str = "swap", quant: str | None = None) -> dict:
     """`profile` itself when it is in the analytics format (it names a rig or a clock), else the `expand_profile` of a
     run-time profile (host/missions/*.json) at `cpu_mhz`, `fan_mode` and `rig`. Its in-process loads become `load_kind`,
-    `swap` by default, as R6 reads the holdout missions. A run-time profile without `cpu_mhz` is a ValueError."""
+    `swap` by default, as R6 reads the holdout missions. `quant` (R7) is the LM quant of the run-time profile's generate phases
+    (`expand_profile`). A run-time profile without `cpu_mhz` is a ValueError."""
     if "rig" in profile or "cpu_mhz" in profile:
         return profile
     if cpu_mhz is None:
         raise ValueError("a run-time profile (host/missions format: no rig or clock) needs the clock: pass --cpu-mhz")
-    return expand_profile(profile, cpu_mhz, fan_mode, rig, load_kind)
+    return expand_profile(profile, cpu_mhz, fan_mode, rig, load_kind, quant)
 
 
 # ------------------------------------------------------------------ board label and battery

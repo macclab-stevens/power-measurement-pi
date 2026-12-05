@@ -565,3 +565,445 @@ def test_b1_r6_calibrated_path_is_unchanged_and_never_reads_the_r7_context():
     src = inspect.getsource(calibrated.predict_per_image_calibrated)
     assert "quants" not in src and "r7freeze" not in src and calibrated.load_timing.__defaults__[-1] == ("fp32",)
     assert calibrated.load_timing_by_clock.__defaults__[-1] == ("fp32",)
+
+
+# ------------------------------------------------------------------ Task 8b: one MARGIN, the capped reason, the timing-warning text
+
+def test_one_margin_and_the_context_builder_sets_the_capped_reason():
+    assert r7freeze.MARGIN == tiers.MARGIN                              # Ruling 85: one number, not two that must agree
+    ctx = synth_ctx()
+    capped = r7freeze.tier_context(ctx, rules(P3_b="not met"))
+    assert capped.capped_families and capped.capped_reason == r7freeze.VIT_CAP_REASON
+    free = r7freeze.tier_context(ctx, rules())
+    assert not free.capped_families and free.capped_reason == ""
+
+
+def test_timing_warning_names_the_quants_it_accepts(tmp_path):
+    import json
+    d = {"schema": "r7-timing-1", "model": "resnet50.pt", "task": "image", "imgsz": 224, "quant": "int8-static", "threads": 4, "batch": 1,
+         "cpu_mhz_requested": 2400, "arm_mhz_max": 2400, "refused": False, "latency_ms_per_image": {"mean": 50.0, "median": 50.0, "n": 5},
+         "started_utc": "2026-12-04T10:00:00+00:00", "clock_mhz": 2400}
+    (tmp_path / "t.json").write_text(json.dumps(d))
+    w = []
+    calibrated.load_timing(tmp_path, w)                                  # R6 default: the text it always had
+    assert w and "(fp32 only)" in w[0]
+    w = []
+    calibrated.load_timing(tmp_path, w, quants=("fp32", "int8-dynamic"))
+    assert w and "(fp32, int8-dynamic only)" in w[0] and "fp32 only" not in w[0]
+    w = []
+    assert list(calibrated.load_timing(tmp_path, w, quants=r7freeze.TIMING_QUANTS)) == [("resnet50", 224, "int8-static")] and not w
+
+
+# ------------------------------------------------------------------ Task 8b: R7 training builders (explicit sources)
+
+def _cat(rows):
+    base = dict(task="image", serve_fps=np.nan, soak_minutes=np.nan, concurrent_mode=np.nan, governor="pinned", fan_mode="full",
+                layer_hooks="off", path="", imgsz=224, batch=1, threads=4, rig="nov2026", precision="fp32", quant="fp32", cpu_mhz=2400)
+    return pd.DataFrame([{**base, "variant": r["base_model"], **r} for r in rows])
+
+
+def test_train_idle_table_r7_uses_only_its_sources_and_record_cells():
+    cat = _cat([{"cell_id": "a", "source": "v5", "base_model": "m"}, {"cell_id": "b", "source": "v5", "base_model": "m"},
+                {"cell_id": "c", "source": "v4", "base_model": "m"}, {"cell_id": "d", "source": "v5", "base_model": "m"},
+                {"cell_id": "e", "source": "v5", "base_model": "m"},
+                {"cell_id": "r7q_x", "source": "v7", "base_model": "m"}, {"cell_id": "r7p_duty_y", "source": "v7", "base_model": "m"},
+                {"cell_id": "f", "source": "v5", "base_model": "m", "cpu_mhz": 1500}])
+    der = pd.DataFrame({"cell_id": ["a", "b", "c", "d", "e", "r7q_x", "r7p_duty_y", "f"],
+                        "baseline_W": [2.0, 2.2, 9.0, np.nan, 2.4, 2.4, 9.0, 1.9]})
+    ok = {"a", "b", "c", "d", "r7q_x", "r7p_duty_y", "f"}                # e is not QC-primary, d has no baseline
+    t = r7freeze.train_idle_table_r7(cat, der, ok, sources=("v5", "v7"))
+    hi = t[t["cpu_key"] == "2400"].iloc[0]
+    assert hi["n"] == 3 and hi["P_idle_W"] == pytest.approx(2.2)          # a, b, r7q_x: c (other source), d, e, the duty cell (not record) out
+    assert t[t["cpu_key"] == "1500"].iloc[0]["n"] == 1
+    t4 = r7freeze.train_idle_table_r7(cat, der, ok, sources=("v4",))
+    assert len(t4) == 1 and t4.iloc[0]["P_idle_W"] == 9.0                  # another source, same rule
+    with pytest.raises(lb.LockboxError, match="no QC-primary"):
+        r7freeze.train_idle_table_r7(cat, der, set(), sources=("v5",))
+    # the R6 builders are untouched: lockbox4's filter is r5.TRAIN_SOURCES, so the v7 cells never reach it
+    r5t = lockbox4.train_idle_table(cat, der, ok)
+    assert r5t[r5t["cpu_key"] == "2400"].iloc[0]["n"] == 3 and r5t[r5t["cpu_key"] == "2400"].iloc[0]["P_idle_W"] == pytest.approx(2.2)
+
+
+@pytest.mark.parametrize("bad", ["v1", "v2", "lockbox", "lockbox6", "mission3", "lmhold"])
+def test_r7_builders_refuse_prefix_and_holdout_sources(bad):                   # Ruling 80 / g: the bundle never trains on them
+    cat, der = _cat([{"cell_id": "a", "source": "v5", "base_model": "m"}]), pd.DataFrame({"cell_id": ["a"], "baseline_W": [2.0]})
+    with pytest.raises(lb.LockboxError, match="Ruling 80"):
+        r7freeze.train_idle_table_r7(cat, der, {"a"}, sources=("v5", bad))
+    with pytest.raises(lb.LockboxError, match="Ruling 80"):
+        r7freeze.fit_swap_idle_r7(cat, pd.DataFrame(), {}, sources=("v6", bad))
+    assert not set(r7freeze.R7_MISSION_SOURCES) & (set(r7freeze.PREFIX_SOURCES) | set(r7freeze.FROZEN_HOLDOUTS))
+    assert r7freeze.R7_MISSION_SOURCES == mission.TRAIN_MISSION_SOURCES + ("mission2",)
+
+
+def test_cold_start_model_r7_reads_the_frozen_cells_and_the_table_params(monkeypatch):
+    names = ["yolov8n", "yolov8s", "yolov8m", "yolo11n", "yolo11s"]
+    rows = [{"cell_id": f"c{i}", "source": "v5", "base_model": m} for i, m in enumerate(names)]
+    rows += [{"cell_id": "other", "source": "v6", "base_model": "yolov8n"},          # a source outside FROZEN_SOURCES
+             {"cell_id": "hold", "source": "lockbox5", "base_model": "yolov8l"},       # frozen source, not QC-primary here
+             {"cell_id": "notmodel", "source": "v5", "base_model": "notamodel"}]
+    cat = _cat(rows)
+    params = {m: 2e6 * (i + 1) for i, m in enumerate(names)}
+    table = pd.DataFrame([{"config_key": tables.config_key(r), "params": params[r["base_model"]]} for _, r in cat.iterrows()
+                          if r["base_model"] in params])
+    seen = []
+
+    def fake(path):
+        seen.append(path)
+        return pd.DataFrame({"phase": ["load_weights", "first:forward", "forward"], "E_J": [2.0, 1.0, 50.0], "dur_s": [1.0, 0.5, 9.0]})
+    cat["path"] = cat["cell_id"]
+    monkeypatch.setattr(mission, "cell_phase_energy", fake)
+    ok = set(cat["cell_id"]) - {"hold"}
+    m = r7freeze.cold_start_model_r7(cat, pd.DataFrame(), table, ok)
+    assert sorted(seen) == sorted(f"c{i}" for i in range(5))                           # the other source / the not-ok / the non-model cell never read
+    assert {k[0] for k in m.params} == set(names) and m.params[("yolov8s", 224)] == 4e6   # params from the table, whole-model basis
+    assert isinstance(m, mission.LoadModel) and m.predict("yolov8n", 224, "fp32", 2400).E_J == pytest.approx(3.0, rel=1e-6)
+    assert not hasattr(m, "sources")
+
+
+def test_fit_swap_idle_r7_defaults_to_the_r7_mission_sources_and_the_frozen_params(monkeypatch):
+    got = {}
+    monkeypatch.setattr(lockbox5, "mission_cells", lambda cat, sources: got.setdefault("sources", tuple(sources)) and pd.DataFrame({"cell_id": ["m1"]}))
+    rows = lambda: pd.DataFrame([{"cell_id": "m1", "base_model": m, "imgsz": 224, "params": p, "precision": "fp32", "cpu_mhz": 2400,
+                                  "E_load_J": 2.0 * p / 1e6, "t_load_s": 0.5 * p / 1e6, "first_use": False, "load_idx": i}
+                                 for i, (m, p) in enumerate((("a", 2e6), ("b", 5e6), ("c", 11e6), ("d", 25e6)))])
+    idle_rows = pd.DataFrame([{"cell_id": f"m{j}", "label": f"mission:{j}:idle", "cpu_key": "2400", "t_s": t, "w_s": 0.1, "P_W": 4.9 * (0.9 + 0.1 * np.exp(-t / 20)),
+                               "P0_W": 4.9} for j in range(4) for t in np.arange(0.0, 20.0, 0.1)])
+    seenp = {}
+    monkeypatch.setattr(mission, "swap_rows", lambda mc, params: seenp.setdefault("params", params) and rows())
+    monkeypatch.setattr(mission, "swap_training", lambda r: r)
+    monkeypatch.setattr(mission, "idle_rows", lambda mc, idle: idle_rows)
+    frozen_params = {("a", 224): 2e6}
+    sm, im, mc, sw, ir = r7freeze.fit_swap_idle_r7(pd.DataFrame(), pd.DataFrame(), frozen_params)
+    assert got["sources"] == ("mission", "v6", "mission2") and seenp["params"] is frozen_params
+    assert isinstance(sm, mission.LoadModel) and isinstance(im, mission.IdleModel) and len(sw) == 4
+    monkeypatch.setattr(mission, "swap_rows", lambda mc, params: pd.DataFrame())
+    with pytest.raises(lb.LockboxError, match="no swap or no idle"):
+        r7freeze.fit_swap_idle_r7(pd.DataFrame(), pd.DataFrame(), frozen_params)
+    explicit = r7freeze.fit_swap_idle_r7.__defaults__
+    assert explicit[-1] == r7freeze.R7_MISSION_SOURCES
+
+
+def test_r7_builders_on_the_real_catalogue(frozen_world):
+    """The three builders on the real post-fix data: the idle table and the cold-start rows come from the frozen sources only,
+    the swap / idle models from the R7 mission sources (training, spent)."""
+    import derive
+    t, _, cat = frozen_world
+    der = derive.derive_all(cat, cache=True)
+    ok = r7freeze.frozen_qc_primary(cat, der)
+    idle = r7freeze.train_idle_table_r7(cat, der, ok)
+    assert {"rig", "cpu_key", "fan_mode", "P_idle_W", "n", "iqr_W"} <= set(idle.columns) and np.isfinite(idle["P_idle_W"]).all()
+    assert ((idle["rig"] == "nov2026") & (idle["fan_mode"] == "full") & (idle["cpu_key"] == "2400")).any()
+    cold = r7freeze.cold_start_model_r7(cat, der, t, ok)
+    assert {k[0] for k in cold.params} <= set(r7freeze.FROZEN_MODELS) and len(cold.params) >= 30
+    sm, im, mc, sw, ir = r7freeze.fit_swap_idle_r7(cat, idle, mission.table_params(t))
+    assert set(mc["source"]) <= set(r7freeze.R7_MISSION_SOURCES) and "mission2" in set(mc["source"])
+    assert len(sw) > 0 and len(ir) > 0
+    prefix = cat[cat["source"].isin(r7freeze.PREFIX_SOURCES + r7freeze.FROZEN_HOLDOUTS)]["cell_id"]
+    assert not set(mc["cell_id"]) & set(prefix)
+
+
+# ------------------------------------------------------------------ Task 8b: the R7 bundle (save / load) and the composer
+
+import json  # noqa: E402
+
+import lockbox5  # noqa: E402
+import tables  # noqa: E402
+
+IDLE7 = pd.DataFrame([{"rig": "nov2026", "cpu_key": k, "fan_mode": "full", "P_idle_W": p, "n": 10, "iqr_W": 0.05}
+                      for k, p in (("2400", 4.9), ("2000", 4.4), ("1500", 3.9), ("ondemand", 4.0))])
+R6IDLE = IDLE7.assign(P_idle_W=IDLE7["P_idle_W"] - 0.1)                 # a different table: the Wi-Fi delta is against it
+PERI = pd.DataFrame([
+    {"kind": "radio", "fps": np.nan, "mode": "idle", "mbps": 0.0, "cpu_mhz": 2400, "P_W": 5.4, "lo_W": 5.3, "hi_W": 5.5, "startup_s": 0.0, "startup_J": 0.0},
+    {"kind": "radio", "fps": np.nan, "mode": "tx", "mbps": 5.0, "cpu_mhz": 2400, "P_W": 6.0, "lo_W": 5.9, "hi_W": 6.1, "startup_s": 0.0, "startup_J": 0.0},
+    {"kind": "camera", "fps": 15.0, "mode": np.nan, "mbps": np.nan, "cpu_mhz": 2400, "P_W": 5.2, "lo_W": 5.1, "hi_W": 5.3, "startup_s": 1.0, "startup_J": 6.0}])
+ALL_FIELDS = {"ctx", "load_model", "swap_model", "idle_model", "idle", "offsets", "share", "rules", "calibration", "peak_model", "peripheral", "man"}
+
+
+def _lm_models():
+    rows = [{"base_model": m, "imgsz": 224, "params": p, "precision": "fp32", "cpu_mhz": 2400, "E_load_J": 2.0 * p / 1e6, "t_load_s": 0.5 * p / 1e6}
+            for m, p in (("a", 2e6), ("b", 5e6), ("c", 11e6), ("d", 25e6), ("e", 40e6))]
+    return mission.LoadModel.fit(pd.DataFrame(rows)), mission.LoadModel.fit(pd.DataFrame(rows).assign(E_load_J=lambda d: 0.4 * d["E_load_J"]))
+
+
+def synth_bundle(**status) -> dict:
+    ld, sw = _lm_models()
+    return {"ctx": synth_ctx(), "load_model": ld, "swap_model": sw, "idle_model": mission.IdleModel({"2400": (0.9, 30.0)}, (0.9, 30.0), 0.1, {"2400": 5}),
+            "idle": IDLE7, "offsets": {}, "share": {"nov2026": 0.07}, "rules": rules(**status), "r6_idle": R6IDLE,
+            "peripheral": None, "peak_model": None, "calibration": {"image": dict(CAL), "lm": None}, "man": {}}
+
+
+def _freeze_to(tmp_path, monkeypatch, bundle=None, **extra) -> dict:
+    """save_bundle into tmp_path, write the manifest the freeze would, point MANIFEST at it."""
+    monkeypatch.setenv("ANALYTICS_DATA", str(tmp_path))
+    b = bundle or synth_bundle()
+    man = {**r7freeze.save_bundle(b), **extra}
+    p = tmp_path / "frozen" / "lockbox6_frozen.json"
+    p.parent.mkdir(exist_ok=True)
+    p.write_text(json.dumps(man))
+    monkeypatch.setattr(r7freeze, "MANIFEST", p)
+    return man
+
+
+PROF = {"name": "T", "rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [
+    {"kind": "idle", "duration_s": 10}, {"kind": "swap", "model": "shufv2x05", "imgsz": 224},
+    {"kind": "repeat", "times": 2, "phases": [{"kind": "infer", "model": "shufv2x05", "imgsz": 224, "n_images": 10, "gap_s": 0.5},
+                                              {"kind": "idle", "duration_s": 5}]}]}
+
+
+def test_save_and_load_bundle_round_trip(tmp_path, monkeypatch):
+    b = synth_bundle()
+    man = _freeze_to(tmp_path, monkeypatch, b)
+    assert {"seen_model", "mode_a", "power", "load_model", "swap_model", "idle_model", "bundle", "threshold", "macs_range", "rules",
+            "calibration"} <= set(man)
+    recs = [r for g in ("seen_model", "mode_a") for r in man[g].values()] + [man[k] for k in ("power", "load_model", "swap_model", "idle_model", "bundle")]
+    assert all(Path(r["path"]).is_file() and len(r["sha256"]) == 64 and "lockbox6_r7" in r["path"] for r in recs)
+    assert all({"qcf", "qcf_physics", "macs_range"} <= set(r) for r in man["seen_model"].values())
+    json.dumps(man)                                                      # the records are JSON
+    out = r7freeze.load_bundle()
+    assert ALL_FIELDS <= set(out) and out["rules"] == b["rules"] and out["man"]["threshold"] == man["threshold"]
+    ref = r7freeze.predict_mission(PROF, b)
+    got = r7freeze.predict_mission(PROF, out)
+    for k in ("E_J", "lo_J", "hi_J", "duration_s", "board_J", "complete", "mission_tier", "group", "flags"):
+        assert got[k] == ref[k], k
+    assert got["per_image"] == ref["per_image"] and got["tiers"] == ref["tiers"]
+    c0, c1 = b["ctx"], out["ctx"]
+    assert c1.threshold == c0.threshold and c1.macs_range == c0.macs_range and c1.train_models == c0.train_models
+    assert c1.seen["energy_mJ"]["qcf_physics"] == 0.30 and c1.calibration == c0.calibration and c1.rig == c0.rig
+    assert out["idle"].equals(b["idle"]) and out["share"] == b["share"]
+
+
+def test_load_bundle_refuses_a_changed_pickle_and_a_missing_manifest(tmp_path, monkeypatch):
+    man = _freeze_to(tmp_path, monkeypatch)
+    for grp, key in (("seen_model", "energy_mJ/AUTO_R6"), ("mode_a", "latency_ms/AUTO_R6")):
+        p = Path(man[grp][key]["path"])
+        orig = p.read_bytes()
+        p.write_bytes(orig + b"x")
+        with pytest.raises(lb.LockboxError, match="changed since the freeze"):
+            r7freeze.load_bundle()
+        p.write_bytes(orig)
+    Path(man["power"]["path"]).write_bytes(b"junk")
+    with pytest.raises(lb.LockboxError, match="changed since the freeze"):
+        r7freeze.load_bundle()
+    monkeypatch.setattr(r7freeze, "MANIFEST", tmp_path / "nope.json")
+    with pytest.raises(lb.LockboxError, match=r"R7 bundle not frozen: run lockbox6\.py freeze"):
+        r7freeze.load_bundle()
+    assert r7freeze.MANIFEST.name == "nope.json" and r7freeze.OUT_FROZEN / "lockbox6_frozen.json" != r7freeze.MANIFEST
+
+
+def test_load_bundle_default_manifest_is_resolved_at_call_time_and_needs_rules(tmp_path, monkeypatch):
+    assert r7freeze.MANIFEST == r7freeze.OUT_FROZEN / "lockbox6_frozen.json"
+    man = _freeze_to(tmp_path, monkeypatch)
+    p = r7freeze.MANIFEST
+    p.write_text(json.dumps({k: v for k, v in man.items() if k != "rules"}))
+    with pytest.raises(lb.LockboxError, match="no rules"):
+        r7freeze.load_bundle(p)
+    p.write_text(json.dumps({**man, "peak_model": {"path": str(tmp_path / "gone.csv"), "sha256": "0" * 64}}))
+    with pytest.raises(lb.LockboxError, match="changed since the freeze"):
+        r7freeze.load_bundle()
+
+
+def _hand_compose(b, prof_phases=None):
+    """mission.compose of PROF through the pieces, written out (no predict_mission): the R7 per-image quote, the swap model with the
+    feature rows' params and weight_bytes, the idle table and idle-decay model."""
+    ctx, rl = b["ctx"], b["rules"]
+    prof = {**PROF, "phases": mission.expand_repeats(PROF["phases"])}
+    q, feats, tier, _ = r7freeze.predict_per_image(ctx, [("shufv2x05", 224, "fp32")], 2400, rl)
+    r = feats.iloc[0]
+    sw = b["swap_model"].predict("shufv2x05", 224, "fp32", 2400, params=float(r["params"]), weight_bytes=float(r["weight_bytes"]))
+    idle = lockbox4.idle_for(b["idle"], prof)
+    return mission.compose(prof, {("shufv2x05", 224): q[("shufv2x05", 224, "fp32")]}, {}, idle, None, swaps={("shufv2x05", 224): sw},
+                           idle_model=b["idle_model"])
+
+
+def test_predict_mission_equals_the_hand_composition():
+    b = synth_bundle()
+    ref, res = _hand_compose(b), r7freeze.predict_mission(PROF, b)
+    for k in ("E_J", "lo_J", "hi_J", "Wh", "duration_s", "complete"):
+        assert res[k] == pytest.approx(ref[k], rel=1e-12), k
+    assert [p["E_J"] for p in res["phases"]] == pytest.approx([p["E_J"] for p in ref["phases"]])
+    assert res["complete"] and res["group"] == "core" and res["mission_tier"] == tiers.BLIND
+    assert set(res["tiers"]) == {1, 2, 4} and all(t["tier"] == tiers.BLIND for t in res["tiers"].values())    # the swap and both infers
+    assert res["board_J"] == pytest.approx(res["E_J"] * (1 - 0.07)) and res["harness_share"] == 0.07
+    assert ("shufv2x05", 224) in res["per_image"] and res["profile"]["phases"][1]["kind"] == "swap"
+    assert "wifi_assoc_J" not in res
+    with pytest.raises(ValueError, match="request"):
+        r7freeze.predict_mission(PROF, b, request="x")
+
+
+def _p(*phases, mhz=2400):
+    return {"name": "P", "rig": "nov2026", "cpu_mhz": mhz, "fan_mode": "full", "phases": list(phases)}
+
+
+def test_predict_mission_int8_follows_the_rules():
+    ph = [{"kind": "swap", "model": "shufv2x05", "imgsz": 224, "quant": "int8"},
+          {"kind": "infer", "model": "shufv2x05", "imgsz": 224, "quant": "int8", "n_images": 5}]
+    on = r7freeze.predict_mission(_p(*ph), synth_bundle())
+    assert on["complete"] and ("shufv2x05", 224, "int8") in on["per_image"] and on["mission_tier"] == tiers.BLIND
+    off = r7freeze.predict_mission(_p(*ph), synth_bundle(P3_a="not met"))
+    assert not off["complete"] and off["mission_tier"] == tiers.REFUSE and off["E_J"] == 0.0
+    assert [off["tiers"][i]["tier"] for i in (0, 1)] == [tiers.REFUSE] * 2 and "not a training precision" in off["tiers"][0]["reason"]
+    assert off["phases"][0]["E_J"] is None and "not a training precision" in off["phases"][0]["reason"]
+    fp16 = r7freeze.predict_mission(_p({"kind": "infer", "model": "shufv2x05", "imgsz": 224, "quant": "fp16", "n_images": 3}), synth_bundle())
+    assert not fp16["complete"] and fp16["tiers"][0]["tier"] == tiers.REFUSE
+    thr = r7freeze.predict_mission(_p({"kind": "swap", "model": "shufv2x05", "imgsz": 224},
+                                      {"kind": "infer", "model": "shufv2x05", "imgsz": 224, "n_images": 3, "batch": 2}), synth_bundle())
+    assert not thr["complete"] and "batch" in thr["tiers"][1]["reason"] and thr["tiers"][0]["tier"] == tiers.BLIND
+
+
+def test_predict_mission_wide_phases_are_widened_and_set_the_mission_tier():
+    M = 0.25
+    ph = [{"kind": "swap", "model": "vitl32", "imgsz": 224}, {"kind": "infer", "model": "vitl32", "imgsz": 224, "n_images": 5}]
+    capped = r7freeze.predict_mission(_p(*ph), synth_bundle(P3_b="not met"))
+    assert capped["complete"] and capped["mission_tier"] == tiers.WIDE and capped["group"] == "vit"
+    t = capped["tiers"][1]
+    assert t["tier"] == tiers.WIDE and t["reason"] == r7freeze.VIT_CAP_REASON
+    pi = capped["per_image"][("vitl32", 224)]
+    assert pi.e_hi_mJ >= pi.e_mJ * (1 + M) - 1e-9 and pi.e_lo_mJ <= pi.e_mJ / (1 + M) + 1e-9 and pi.t_hi_ms >= pi.t_ms * (1 + M) - 1e-9
+    free = r7freeze.predict_mission(_p(*ph), synth_bundle())
+    assert free["mission_tier"] == tiers.BLIND and free["per_image"][("vitl32", 224)].e_hi_mJ < pi.e_hi_mJ
+    assert capped["E_J"] == pytest.approx(free["E_J"]) and capped["hi_J"] > free["hi_J"] and capped["lo_J"] < free["lo_J"]
+    assert r7freeze.WIDE_FLAG in capped["flags"] and r7freeze.WIDE_FLAG not in free["flags"]
+    mixed = r7freeze.predict_mission(_p(*ph, {"kind": "swap", "model": "shufv2x05", "imgsz": 224},
+                                        {"kind": "infer", "model": "shufv2x05", "imgsz": 224, "n_images": 5}), synth_bundle(P3_b="not met"))
+    assert mixed["mission_tier"] == tiers.WIDE and mixed["tiers"][3]["tier"] == tiers.BLIND          # the lowest phase tier
+    unseen = r7freeze.predict_mission(_p({"kind": "swap", "model": "alexnet", "imgsz": 224}), synth_bundle())
+    assert unseen["mission_tier"] == tiers.WIDE and "family alexnet" in unseen["tiers"][0]["reason"]
+
+
+def test_predict_mission_timed_request_calibrates_the_timed_model_only():
+    ph = [{"kind": "swap", "model": "shufv2x05", "imgsz": 224}, {"kind": "infer", "model": "shufv2x05", "imgsz": 224, "n_images": 5},
+          {"kind": "swap", "model": "googlenet", "imgsz": 224}, {"kind": "infer", "model": "googlenet", "imgsz": 224, "n_images": 5}]
+    t = {("shufv2x05", 224, "fp32"): rec("shufv2x05", mean=80.0)}
+    b = synth_bundle()
+    timed = r7freeze.predict_mission(_p(*ph), b, timings=t, request="timed")
+    assert timed["tiers"][1]["tier"] == tiers.CALIBRATED and timed["tiers"][3]["tier"] == tiers.BLIND
+    assert timed["per_image"][("shufv2x05", 224)].tier == "calibrated" and timed["per_image"][("shufv2x05", 224)].t_ms == pytest.approx(80.0)
+    assert timed["mission_tier"] == tiers.BLIND                                                   # calibrated > blind: the lowest wins
+    spec = r7freeze.predict_mission(_p(*ph), b, timings=t, request="spec")
+    assert spec["per_image"][("shufv2x05", 224)].tier == "blind" and spec["tiers"][1]["tier"] == tiers.BLIND
+    only = r7freeze.predict_mission(_p(*ph[:2]), b, timings=t, request="timed")
+    assert only["mission_tier"] == tiers.CALIBRATED
+
+
+def test_predict_mission_wifi_term_only_for_a_radio_profile():
+    radio = _p({"kind": "idle", "duration_s": 60}, {"kind": "radio", "mode": "tx", "mbps": 5.0, "duration_s": 30},
+               {"kind": "radio", "mode": "idle", "duration_s": 20}, {"kind": "idle", "duration_s": 40})
+    plain = _p({"kind": "idle", "duration_s": 60}, {"kind": "camera", "fps": 15, "duration_s": 30})
+    b = {**synth_bundle(), "peripheral": PERI}
+    res, ref = r7freeze.predict_mission(radio, b), None
+    delta = 5.4 - (4.9 - 0.1)                                                  # radio idle - the R6 frozen fan-full idle (r6_idle, not the R7 table)
+    assert any("Wi-Fi associated for the whole mission" in f for f in res["flags"]) and not any("priced with Wi-Fi off" in f for f in res["flags"])
+    assert res["wifi_assoc_J"] == pytest.approx(delta * 100.0)                 # the non-radio seconds: 60 + 40
+    off = mission.compose({**radio, "phases": mission.expand_repeats(radio["phases"])}, {}, {}, lockbox4.idle_for(IDLE7, radio), None,
+                          idle_model=b["idle_model"], peripheral=PERI, wifi_idle_W=4.8)
+    assert res["E_J"] == pytest.approx(off["E_J"] + delta * 100.0) and res["duration_s"] == pytest.approx(off["duration_s"])
+    cam = r7freeze.predict_mission(plain, b)
+    assert not any("Wi-Fi" in f for f in cam["flags"]) and "wifi_assoc_J" not in cam
+    nor6 = r7freeze.predict_mission(radio, {**b, "r6_idle": None})              # no R6 idle: the term is not computed, and says so
+    assert any("not computed" in f for f in nor6["flags"]) and "wifi_assoc_J" not in nor6
+    assert res["mission_tier"] is None or res["mission_tier"] in (tiers.BLIND, tiers.CALIBRATED)
+
+
+def test_explain_footnotes_the_wifi_term(tmp_path):
+    radio = _p({"kind": "idle", "duration_s": 60}, {"kind": "radio", "mode": "tx", "mbps": 5.0, "duration_s": 30})
+    res = r7freeze.predict_mission(radio, {**synth_bundle(), "peripheral": PERI})
+    shares = sum(p["share_pct"] for p in res["phases"])
+    assert shares < 100.0 - 1.0 and res["wifi_assoc_J"] > 0
+    text = lockbox4.explain(res)
+    assert "Wi-Fi association term" in text and f"{res['wifi_assoc_J']:.2f} J" in text and "not a phase" in text
+    plain = lockbox4.explain(r7freeze.predict_mission(_p({"kind": "idle", "duration_s": 60}), synth_bundle()))
+    assert "Wi-Fi association term" not in plain
+
+
+# ---- generate phases: the quote path and the llm_blind_candidate path
+
+def _gen(**kw):
+    return {"kind": "generate", "model": "hf-config:smollm2-135m", "quant": "fp32", "prompt_tokens": 128, "new_tokens": 32, **kw}
+
+
+@pytest.fixture
+def lm_env(tmp_path, monkeypatch):
+    from test_lockbox4 import _lm_json
+    return _lm_json(tmp_path, monkeypatch)
+
+
+def test_generate_without_rates_is_refused_on_the_quote_path_and_blind_priced_as_a_candidate(lm_env):
+    b, prof = synth_bundle(), _p({"kind": "idle", "duration_s": 5}, _gen())
+    r = r7freeze.predict_mission(prof, b, lm=lm_env)
+    assert not r["complete"] and r["tiers"][1]["tier"] == tiers.REFUSE and r["tiers"][1]["reason"] == tiers.LLM_BLIND_REFUSE
+    assert r["mission_tier"] == tiers.REFUSE and r["group"] == "llm"
+    c = r7freeze.predict_mission(prof, b, lm=lm_env, llm_blind_candidate=True)
+    assert c["complete"] and c["tiers"][1]["tier"] == tiers.BLIND and c["phases"][1]["tier"] == "blind" and c["mission_tier"] == tiers.BLIND
+    assert c["phases"][1]["E_J"] > 0 and c["group"] == "llm" and not any("timing" in f for f in c["flags"])
+    pre, dec = lm_env.predict("smollm2-135m", "fp32", 128, 2400), lm_env.predict("smollm2-135m", "fp32", 128 + 16, 2400)
+    assert c["phases"][1]["E_J"] == pytest.approx((128 * pre["prefill_mJ_per_token"] + 32 * dec["decode_mJ_per_token"]) / 1000.0)
+    assert "tokens_per_s" not in c["profile"]["phases"][1]                      # with_lm_rates never touched it (and never raised)
+    # without an LM model there is nothing to price with: refused whatever the flag says
+    nolm = r7freeze.predict_mission(prof, b, lm=None, llm_blind_candidate=True)
+    assert not nolm["complete"] and "no LM training data" in nolm["tiers"][1]["reason"]
+
+
+def test_llm_blind_candidate_takes_its_tier_from_the_support_rule(lm_env):
+    b = synth_bundle()
+    wide = r7freeze.predict_mission(_p(_gen(model="hf-config:qwen3-0.6b")), b, lm=lm_env, llm_blind_candidate=True)
+    assert wide["complete"] and wide["tiers"][0]["tier"] == tiers.WIDE and "model_type" in wide["tiers"][0]["reason"]
+    assert wide["mission_tier"] == tiers.WIDE
+    seq = r7freeze.predict_mission(_p(_gen(prompt_tokens=1024)), b, lm=lm_env, llm_blind_candidate=True)
+    assert seq["tiers"][0]["tier"] == tiers.WIDE and "seq 1024" in seq["tiers"][0]["reason"]
+    for kw, why in (({"quant": "bf16"}, "bf16"), ({"threads": 8}, "threads")):
+        r = r7freeze.predict_mission(_p(_gen(**kw)), b, lm=lm_env, llm_blind_candidate=True)
+        assert not r["complete"] and r["tiers"][0]["tier"] == tiers.REFUSE and why in r["tiers"][0]["reason"]
+    od = r7freeze.predict_mission(_p(_gen(), mhz="ondemand"), b, lm=lm_env, llm_blind_candidate=True)   # no pinned clock: refused, not a crash
+    assert not od["complete"] and "pinned" in od["tiers"][0]["reason"]
+    one = r7freeze.predict_mission(_p(_gen(tokens_per_s=25.0)), b, lm=lm_env, llm_blind_candidate=True)  # a half-rated phase stays refused
+    assert not one["complete"] and "both from one source" in one["tiers"][0]["reason"]
+    both = r7freeze.predict_mission(_p(_gen(tokens_per_s=25.0, prefill_tokens_per_s=500.0)), b, lm=lm_env, llm_blind_candidate=True)
+    assert both["complete"] and both["tiers"][0]["tier"] == tiers.CALIBRATED and both["phases"][0]["tier"] == "calibrated"
+
+
+def _lm_cal_file(tmp_path, scale=2.0):
+    p = tmp_path / "lm_cal.json"
+    mode = {"scale": scale, "offset_ms": 0.0, "rel": 0.1, "n": 30}
+    p.write_text(json.dumps({"schema": lm.LM_CAL_SCHEMA, "modes": {"prefill": mode, "decode": mode}}))
+    return p
+
+
+def test_timed_generate_uses_the_calibration_of_the_bundle(lm_env, tmp_path, monkeypatch):
+    from test_lockbox4 import _lm_timing_dir
+    d = _lm_timing_dir(tmp_path)
+    calp = _lm_cal_file(tmp_path)
+    rec_ = {"path": str(calp), "sha256": lm.load_lm_timing_calibration(calp)["sha256"]}
+    b = {**synth_bundle(), "calibration": {"image": dict(CAL), "lm": rec_}}
+    prof = _p({"kind": "idle", "duration_s": 5}, _gen())
+    raw = r7freeze.predict_mission(prof, b, lm=lm_env, lm_timings=lm.load_lm_timing(d), request="timed")
+    assert raw["complete"] and any(f.startswith("LM timing scale uncalibrated") for f in raw["flags"])
+    notes: list = []
+    lmt = r7freeze.load_lm_timings(d, notes, b)
+    assert next(iter(lmt.values())).calibrated and next(iter(lmt.values())).calibration_sha256 == rec_["sha256"]
+    cal = r7freeze.predict_mission(prof, b, lm=lm_env, lm_timings=lmt, request="timed")
+    assert cal["complete"] and cal["tiers"][1]["tier"] == tiers.CALIBRATED and cal["mission_tier"] == tiers.CALIBRATED
+    assert any(f == f"LM timing calibrated ({rec_['sha256'][:12]})" for f in cal["flags"]) and not any("uncalibrated" in f for f in cal["flags"])
+    assert cal["phases"][1]["duration_s"] == pytest.approx(2.0 * raw["phases"][1]["duration_s"])     # the affine scale (2.0) reached the rates
+    spec = r7freeze.predict_mission(prof, b, lm=lm_env, lm_timings=lmt, request="spec")             # a spec request never uses timing records
+    assert not spec["complete"] and spec["tiers"][1]["reason"] == tiers.LLM_BLIND_REFUSE
+    both = r7freeze.predict_mission(prof, b, lm=lm_env, lm_timings=lmt, request="timed", llm_blind_candidate=True)
+    assert both["tiers"][1]["tier"] == tiers.CALIBRATED                                              # a record outranks the blind candidate
+    # the frozen file is the one: a changed or missing calibration is refused, never silently replaced by raw timing
+    calp.write_text(calp.read_text().replace("2.0", "2.5"))
+    with pytest.raises(lb.LockboxError, match="differs from the frozen"):
+        r7freeze.lm_calibration(b)
+    calp.unlink()
+    with pytest.raises(lb.LockboxError, match="unreadable or invalid"):
+        r7freeze.lm_calibration(b)
+    monkeypatch.setattr(lm, "LM_TIMING_CALIBRATION", tmp_path / "default_missing.json")
+    with pytest.raises(lb.LockboxError, match="unreadable or invalid"):
+        r7freeze.lm_calibration(synth_bundle())                                                      # no record in the bundle: the default path
+    over = _lm_cal_file(tmp_path, 1.5)
+    assert r7freeze.lm_calibration(synth_bundle(), over)["modes"]["decode"]["scale"] == 1.5           # an explicit path where nothing is frozen
+
+
+def test_the_composer_reuses_the_tiers_lm_context_and_the_one_tier_path():
+    import inspect
+    src = inspect.getsource(r7freeze.predict_mission)
+    assert "tiers.lm_context(" in src and "lm_has_data" not in src.replace("tctx.lm_has_data", "")        # X3: no second copy of the LM-side fields
+    assert "tiers.refused_phases(" in src and "tiers.with_lm_rates(" in src and "tiers.llm_blind_support(" in src

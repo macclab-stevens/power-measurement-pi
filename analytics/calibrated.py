@@ -126,7 +126,7 @@ def load_timing_by_clock(paths, warnings: list | None = None, quants=("fp32",)) 
                             "threads 4, batch 1 only)")
             continue
         if r.quant not in quants:   # Ruling 34: the tier label (tiers.tier_of) and the quote path agree: an untrained precision is refused
-            warnings.append(f"{p}: quant {r.quant} timings are not used yet (fp32 only); {r.model} stays blind")
+            warnings.append(f"{p}: quant {r.quant} timings are not used yet ({', '.join(quants)} only); {r.model} stays blind")
             continue
         k = ((r.model, r.imgsz, r.quant), r.clock_mhz)
         if k not in best or _when(r) > _when(best[k]):

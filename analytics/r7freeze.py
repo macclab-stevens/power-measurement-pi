@@ -13,12 +13,18 @@ what the freeze does; this module holds the pieces that are rules rather than fi
   r7_feature_rows   the one builder of R7 prediction rows (lockbox 6, mission phases): the frozen static table, else the lockbox-6
                     static files, through the same `tables.add_derived_columns` the table uses
   R7Ctx, predict_per_image, predict_per_image_calibrated_r7   the R7 per-image quotes, blind and calibrated, int8-aware
+  train_idle_table_r7, cold_start_model_r7, fit_swap_idle_r7   the R7 training builders of the mission-side models, with explicit sources (S5)
+  save_bundle, load_bundle, predict_mission, lm_calibration, load_lm_timings   the R7 bundle (B2): persisted under derived/models/lockbox6_r7,
+                    checked by sha on load, composed with `mission.compose` for the freeze, the scorer and `cli.py mission-predict --bundle r7`
 Later Phase 7 tasks add the freeze commands here.
 """
 from __future__ import annotations
 
 import dataclasses
+import hashlib
+import json
 import math
+import pickle
 import sys
 from pathlib import Path
 
@@ -48,7 +54,7 @@ PLAN = HERE.parent / "docs" / "superpowers" / "plans" / "2026-12-04-r7-phase7.md
 PREREG_COMMIT = "2852555457d39d77853e3e071fb1389ca639de7b"          # plan rev 1
 PREREG_HEADING = "### Pre-registered Phase 7 protocol"
 N_MIN = 3                                                           # rows a gate needs to be evaluable
-MARGIN = 0.25                                                       # M, the default margin of the gates (the freeze records its own)
+MARGIN = tiers.MARGIN                                              # M, the default margin of the gates (the freeze records its own): one number (Ruling 85)
 VIT_FAMILIES = r7.VIT_FAMILIES
 OUT_FROZEN = r7.OUT / "frozen"
 OUT_FROZEN_LLM = r7.OUT / "frozen_llm"
@@ -534,3 +540,261 @@ def predict_per_image(ctx: R7Ctx, keys, cpu_mhz, rules: dict, timings: dict | No
         if t.tier != tiers.REFUSE:
             out[k] = widen(pi, rules["margin"]) if t.tier == tiers.WIDE else pi
     return out, feats, tier_of, unrestricted
+
+
+# ------------------------------------------------------------------ Task 8b: R7 training builders (S5), explicit sources
+
+R7_MISSION_SOURCES = mission.TRAIN_MISSION_SOURCES + (lockbox5.MISSION_SOURCE,)     # P7-3: the swap / idle-decay fit adds mission 2 (spent, now training)
+MANIFEST = OUT_FROZEN / "lockbox6_frozen.json"          # `load_bundle`'s default, read at call time (a test points it at a tmp dir)
+
+
+def _check_sources(sources, what: str) -> None:
+    """LockboxError when `sources` holds a pre-fix source (`PREFIX_SOURCES`) or a holdout (`FROZEN_HOLDOUTS`): Ruling 80, so the R7 bundle's
+    mission-side models cannot be fitted on the cells the user ruled out, whatever the caller passes."""
+    bad = sorted(set(sources) & (set(PREFIX_SOURCES) | set(FROZEN_HOLDOUTS)))
+    if bad:
+        raise lb.LockboxError(f"{what}: sources {bad} are pre-fix or holdout data and never train the R7 bundle (Ruling 80)")
+
+
+def train_idle_table_r7(cat: pd.DataFrame, der: pd.DataFrame, ok: set, sources=FROZEN_SOURCES) -> pd.DataFrame:
+    """`lockbox4.train_idle_table`'s rule over `sources` (default `FROZEN_SOURCES`): the QC-primary cells (`ok`, `frozen_qc_primary(cat,
+    der)`) with a finite `baseline_W`, one baseline per cell whatever its workload, `deploy._idle_aggregate` by (rig, cpu_key, fan_mode).
+    A v7 cell counts only when it is a P0 record cell (`r7.record_status`: not excluded, not exploratory). Only `sources` are read: a cell of
+    another source is ignored. LockboxError for a Ruling 80 source or an empty table."""
+    _check_sources(sources, "train_idle_table_r7")
+    base = der.drop_duplicates("cell_id")[["cell_id", "baseline_W"]]
+    c = cat[cat["source"].isin(sources) & cat["cell_id"].isin(ok)]
+    v7 = c[c["source"] == r7.SOURCE]
+    if len(v7):
+        st = r7.record_status(r7.v7_cells(v7), r7.load_exclusions())               # v7_cells adds the LM cells' stem and seq
+        c = c[~c["cell_id"].isin(set(v7["cell_id"]) - set(st.loc[st["status"] == "record", "cell_id"]))]
+    c = c.merge(base, on="cell_id")
+    c = c[np.isfinite(c["baseline_W"].astype(float))].copy()
+    if c.empty:
+        raise lb.LockboxError(f"no QC-primary cell of {tuple(sources)} has a baseline: the idle table is empty")
+    c["cpu_key"] = [deploy.cpu_key(r) for _, r in c.iterrows()]
+    return deploy._idle_aggregate(c)
+
+
+def cold_start_model_r7(cat: pd.DataFrame, der: pd.DataFrame, table: pd.DataFrame, ok: set) -> mission.LoadModel:
+    """`lockbox4.train_load_rows`' rule on the frozen table's cells: every cell of `r7.deploy_cells(cat, sources=FROZEN_SOURCES,
+    models=FROZEN_MODELS)` that is in `ok`, its `load_weights` and `first:forward` trace phases (`mission.load_rows`), the parameter count
+    of its configuration from the frozen `table` (whole-model basis; a configuration with none is dropped), then `mission.LoadModel.fit`.
+    `der` is not read: `ok` is already derived from it (the argument keeps the builders' signature uniform)."""
+    cells = r7.deploy_cells(cat, sources=FROZEN_SOURCES, models=FROZEN_MODELS)
+    cells = cells[cells["cell_id"].isin(ok)].reset_index(drop=True)
+    tab = table.drop_duplicates("config_key").set_index("config_key")
+    keys = [tables.config_key(r) for _, r in cells.iterrows()]
+    pe = {c: mission.cell_phase_energy(p) for c, p in zip(cells["cell_id"], cells["path"])}
+    params = {c: float(tab.loc[k, "params"]) if k in tab.index else float("nan") for c, k in zip(cells["cell_id"], keys)}
+    lr = mission.load_rows(cells, pe, params)
+    if lr.empty:
+        raise lb.LockboxError("cold_start_model_r7: no cell of the frozen sources has load_weights phases")
+    return mission.LoadModel.fit(lr[np.isfinite(lr["params"])].reset_index(drop=True))
+
+
+def fit_swap_idle_r7(cat: pd.DataFrame, idle: pd.DataFrame, params: dict, sources=R7_MISSION_SOURCES) -> tuple:
+    """`lockbox5.fit_swap_idle`'s body over the aligned mission cells of `sources` (`lockbox5.mission_cells`): (swap model, idle-decay model,
+    mission cells used, swap rows, idle rows). `params` = `mission.table_params(frozen table)`, `idle` the R7 idle table. LockboxError for a
+    Ruling 80 source or when there are no swap or no idle phases."""
+    _check_sources(sources, "fit_swap_idle_r7")
+    mc = lockbox5.mission_cells(cat, sources)
+    sw, ir = mission.swap_rows(mc, params), mission.idle_rows(mc, idle)
+    if sw.empty or ir.empty:
+        raise lb.LockboxError("the mission cells of the R7 mission sources have no swap or no idle phases to fit the swap and idle models on")
+    return mission.LoadModel.fit(mission.swap_training(sw)), mission.IdleModel.fit(ir), mc, sw, ir
+
+
+# ------------------------------------------------------------------ Task 8b: the R7 bundle (B2): save / load
+
+BUNDLE_DIR = "lockbox6_r7"
+PRIMARY = lockbox5.PRIMARY                                                # AUTO_R6: the predictor of record of both regimes
+NO_BUNDLE = "R7 bundle not frozen: run lockbox6.py freeze"
+
+
+def _pickle(obj, name: str) -> dict:
+    """{"path", "sha256"} of `obj` pickled under `settings.derived_dir() / "models" / "lockbox6_r7"` (as `lockbox5._pickle`)."""
+    d = settings.derived_dir() / "models" / BUNDLE_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / f"{name}.pkl"
+    p.write_bytes(pickle.dumps(obj))
+    return {"path": str(p), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
+
+
+def save_bundle(bundle: dict) -> dict:
+    """Pickle every part of a fitted R7 bundle and return the manifest records the freeze writes into `lockbox6_frozen.json`.
+    `bundle`: ctx (R7Ctx), load_model, swap_model, idle_model, idle, offsets, share, rules and, optional, r6_idle (the R6 frozen idle table the
+    Wi-Fi association delta is defined against), calibration {"image": the timing calibration of the ctx, "lm": {path, sha256} of the LM
+    timing calibration file, or None}. Records: seen_model / mode_a ({target/AUTO_R6: path, sha256, qcf, qcf_physics, macs_range}), power
+    (M4Physics mean_P_W with its qcf), load_model, swap_model, idle_model, bundle (train models, descriptor, static table, idle table,
+    offsets, harness share, trained classes, op-graph folders, R6 idle table), threshold, macs_range, rules, calibration, rig. The peak
+    model and the peripheral table are files the freeze records itself (`peak_model`, `peripheral`: {path, sha256})."""
+    ctx = bundle["ctx"]
+    out: dict = {"threshold": float(ctx.threshold), "macs_range": [float(x) for x in ctx.macs_range], "rig": ctx.rig, "rules": bundle["rules"]}
+    for grp, sel in (("seen_model", ctx.seen), ("mode_a", ctx.new)):
+        out[grp] = {f"{t}/{PRIMARY}": {**_pickle(v["model"], f"{grp}_{t}"), "qcf": float(v["qcf"]),
+                                       "qcf_physics": float(v.get("qcf_physics", v["qcf"])), "macs_range": out["macs_range"]}
+                    for t, v in sel.items()}
+    pmodel, qp = ctx.power
+    out["power"] = {**_pickle(pmodel, "power_mean_P_W"), "qcf": float(qp)}
+    for k in ("load_model", "swap_model", "idle_model"):
+        out[k] = _pickle(bundle[k], k)
+    parts = {"train_models": list(ctx.train_models), "desc_train": ctx.desc_train, "static_table": ctx.static_table,
+             "trained_classes": frozenset(ctx.trained_classes), "op_graph_dirs": [str(d) for d in ctx.op_graph_dirs],
+             "idle": bundle["idle"], "offsets": bundle["offsets"], "harness_share": bundle["share"], "r6_idle": bundle.get("r6_idle")}
+    out["bundle"] = _pickle(parts, "bundle")
+    out["calibration"] = {"image": dict(ctx.calibration), "lm": (bundle.get("calibration") or {}).get("lm")}
+    return out
+
+
+def _bundle_records(man: dict) -> list:
+    """Every file record (path, sha256) of a manifest, in the order they are loaded."""
+    recs = [r for g in ("seen_model", "mode_a") for r in man.get(g, {}).values()]
+    recs += [man[k] for k in ("power", "load_model", "swap_model", "idle_model", "bundle") if k in man]
+    recs += [r for r in (man.get("peak_model"), man.get("peripheral"), (man.get("calibration") or {}).get("lm")) if r]
+    return recs
+
+
+def load_bundle(manifest=None) -> dict:
+    """The frozen R7 bundle: {"ctx": R7Ctx, "load_model", "swap_model", "idle_model", "idle", "offsets", "share", "rules", "calibration",
+    "peak_model", "peripheral", "r6_idle", "man"} from `manifest` (default `MANIFEST`, resolved now: reports/r7/frozen/lockbox6_frozen.json).
+    Every record's sha256 is checked (`lockbox4._check_sha`) before anything is unpickled. `peak_model` is the peak-model frame and
+    `peripheral` the peripheral table (None when the manifest has none). LockboxError: "R7 bundle not frozen: run lockbox6.py freeze"
+    without the manifest, "no rules" for one that lacks them, "changed since the freeze" for a missing or changed file."""
+    mp = Path(manifest or MANIFEST)
+    if not mp.is_file():
+        raise lb.LockboxError(f"{NO_BUNDLE} ({mp} does not exist)")
+    man = json.loads(mp.read_text())
+    if "rules" not in man or "bundle" not in man:
+        raise lb.LockboxError(f"{mp} has no rules or no bundle record: not a complete R7 freeze")
+    for rec in _bundle_records(man):
+        lockbox4._check_sha(rec)
+    b = lockbox4._load_pickle(man["bundle"])
+    pick = lambda grp: {t: {"model": lockbox4._load_pickle(man[grp][f"{t}/{PRIMARY}"]), "qcf": man[grp][f"{t}/{PRIMARY}"]["qcf"],   # noqa: E731
+                            "qcf_physics": man[grp][f"{t}/{PRIMARY}"]["qcf_physics"]} for t in lockbox4.MISSION_TARGETS}
+    cal = man.get("calibration") or {}
+    ctx = R7Ctx(pick("seen_model"), pick("mode_a"), b["train_models"], b["desc_train"], man["threshold"], tuple(man["macs_range"]),
+                dict(cal["image"]), (lockbox4._load_pickle(man["power"]), man["power"]["qcf"]), static_table=b["static_table"],
+                trained_classes=frozenset(b["trained_classes"]), op_graph_dirs=tuple(b["op_graph_dirs"]), rig=man.get("rig", RIG))
+    peak = None
+    if man.get("peak_model"):
+        import peaks
+        peak = peaks.load_peak_model(man["peak_model"]["path"], explicit=True)
+    peri = pd.read_csv(man["peripheral"]["path"]) if man.get("peripheral") else None
+    return {"ctx": ctx, "load_model": lockbox4._load_pickle(man["load_model"]), "swap_model": lockbox4._load_pickle(man["swap_model"]),
+            "idle_model": lockbox4._load_pickle(man["idle_model"]), "idle": b["idle"], "offsets": b["offsets"], "share": b["harness_share"],
+            "rules": man["rules"], "calibration": {"image": ctx.calibration, "lm": cal.get("lm")}, "peak_model": peak, "peripheral": peri,
+            "r6_idle": b.get("r6_idle"), "man": man}
+
+
+# ------------------------------------------------------------------ Task 8b: the LM timing calibration of the bundle
+
+def lm_calibration(bundle: dict, path=None) -> dict:
+    """The LM timing calibration (`lm.load_lm_timing_calibration`) of a bundle: the file the freeze recorded (`bundle["calibration"]["lm"]`:
+    path, sha256), or `path` when given, or the default reports/r7/p7/lm_timing_calibration.json where the bundle records none. The
+    policy is explicit: a missing or invalid file raises LockboxError (no silent fall back to raw timings), and a file whose sha256 is not
+    the frozen one raises "differs from the frozen" (the quote must be the one that was scored)."""
+    rec = (bundle.get("calibration") or {}).get("lm")
+    cal = lm.load_lm_timing_calibration(path if path is not None else (rec["path"] if rec else None))
+    if rec and cal["sha256"] != rec["sha256"]:
+        raise lb.LockboxError(f"LM timing calibration {cal['path']} differs from the frozen one (sha256 {cal['sha256'][:12]} vs "
+                              f"{rec['sha256'][:12]} at the freeze)")
+    return cal
+
+
+def load_lm_timings(paths, notes: list | None, bundle: dict, calibration_path=None) -> dict:
+    """`lm.load_lm_timing(paths, notes, calibration=lm_calibration(bundle))`: the one place the LM timing records of an R7 quote are built,
+    so the freeze, the scorer and the CLI map them through the same calibration and the records say so (`LMTiming.calibrated`)."""
+    return lm.load_lm_timing(paths, notes, calibration=lm_calibration(bundle, calibration_path))
+
+
+# ------------------------------------------------------------------ Task 8b: the R7 mission composer (B2)
+
+def _q7(ph: dict) -> tuple:
+    """The R7 per-image key (model, imgsz, quant) of a model phase: a bare phase quant `int8` is int8-static, a missing one fp32."""
+    return _key((ph["model"], ph["imgsz"], ph.get("quant") or "fp32"))
+
+
+def predict_mission(profile: dict, bundle: dict, timings: dict | None = None, request: str = "spec", lm=None, lm_timings: dict | None = None,
+                    llm_blind_candidate: bool = False) -> dict:
+    """The R7 equivalent of `lockbox5.predict_mission`: `mission.compose` of `profile` (analytics format; repeats expanded and validated,
+    fan offsets checked) with the R7 bundle `bundle` (`load_bundle`, or the same keys in memory). `request` "spec" quotes blind;
+    "timed" uses `timings` (`calibrated.load_timing(quants=TIMING_QUANTS)`) for the image phases and `lm_timings` (`load_lm_timings`) for the
+    generate phases, a model phase being calibrated where it has a record. Refusals and tiers follow the frozen rules (P7-4, P7-5): the
+    Context is `tier_context(ctx, rules)` plus the LM side from `tiers.lm_context`; per-image quotes are `predict_per_image` (a refused
+    key is not quoted, a wide one widened); load and swap energies come from the bundle's load and swap models with the R7 feature rows'
+    `params` and `weight_bytes`; a generate phase is tiered by `tiers.tier_of` and priced with `lm` (`tiers.with_lm_rates` fills its rates
+    from a record). A profile with a radio phase is composed with Wi-Fi associated for its whole duration (`wifi_associated`, P7-5), the
+    delta taken against the R6 frozen idle table `bundle["r6_idle"]` (none: not computed, and flagged). `llm_blind_candidate` (the freeze's spec
+    request of G1-G3 only; the CLI never sets it): a generate phase with no profile rates and no timing record is priced blind, with its tier
+    from `tiers.llm_blind_support` (refused for threads, batch, quant; wide or blind-supported otherwise), where the quote path refuses it
+    (Ruling 33); it bypasses `tiers.refused_phases`' generate rule and `with_lm_rates`' raise for exactly those phases and no others.
+    The result is `compose`'s plus profile (expanded, with the filled rates), per_image ({phase key: PerImage}), tiers ({phase index:
+    {tier, reason, unchecked}}), mission_tier (`mission_tier`, None for a mission with no model or generate phase), group, harness_share,
+    board_J; `wifi_assoc_J` when the Wi-Fi term was added."""
+    if request not in ("spec", "timed"):
+        raise ValueError(f"request must be 'spec' or 'timed', got {request!r}")
+    ctx, rl = bundle["ctx"], bundle["rules"]
+    prof = {**profile, "phases": mission.expand_repeats(profile["phases"])}
+    mission.validate_profile(prof)
+    offsets = bundle.get("offsets")
+    lockbox4.check_offsets(prof, offsets)
+    phases, mhz = prof["phases"], prof["cpu_mhz"]
+    recs, lmt = (dict(timings or {}), dict(lm_timings or {})) if request == "timed" else ({}, {})
+    tctx = dataclasses.replace(tier_context(ctx, rl, recs), **tiers.lm_context(lm, lmt, mhz), **(lm_support_fields() if llm_blind_candidate else {}))
+    refuse = tiers.refused_phases(phases, set(rl["train_precisions"]))                  # the precision rule; generate phases are tiered below
+    mph = [i for i, p in enumerate(phases) if p["kind"] in mission.MODEL_KINDS and i not in refuse]
+    keys = sorted({_q7(phases[i]) for i in mph})
+    quoted, feats, tier_of, _ = predict_per_image(ctx, keys, mhz, rl, recs, request) if keys else ({}, pd.DataFrame(), {}, {})
+    quote, blind = {}, set()
+    for i in mph:
+        ph = phases[i]
+        odd = int(ph.get("threads", 4)) != 4 or int(ph.get("batch", 1)) != 1           # the quote tiers a key at threads 4, batch 1: a phase that differs refuses
+        quote[i] = tiers.tier_of(tiers.request_of(ph), tctx) if odd else tier_of[_q7(ph)]
+    for i, ph in enumerate(phases):
+        if ph["kind"] != "generate":
+            continue
+        req = tiers.request_of(ph)
+        # X4: the blind candidate is exactly a rate-less, record-less generate phase of an LM that is there and a pinned clock; everything else
+        # (profile rates, a record, no LM, ondemand) takes the quote path's rule, so a candidate can never lift a refusal that is not the blind one
+        if (llm_blind_candidate and tctx.lm_has_data and tctx.lm_pinned and req.profile_rates == 0
+                and (req.model, req.seq, req.quant) not in tctx.lm_timings):
+            quote[i] = tiers.llm_blind_support(req.model, req.quant, req.seq, mhz, tctx, req.threads, req.batch)
+            if quote[i].tier != tiers.REFUSE:
+                blind.add(i)
+        else:
+            quote[i] = tiers.tier_of(req, tctx)
+    phase_tiers, refuse = tiers.tier_records(refuse, quote)
+    live = [(i, p) for i, p in enumerate(phases) if i not in refuse]
+    skip = {**refuse, **{i: "blind candidate" for i in blind}}                         # with_lm_rates raises on a rate-less phase: skip the blind ones
+    rated, lm_flags = tiers.with_lm_rates(phases, tctx, skip)
+    prof = {**prof, "phases": rated}
+    info = {_row_key(r): r for r in feats.itertuples()}
+    pimg = {mission.phase_key(p): quoted[_q7(p)] for i, p in live if p["kind"] in mission.MODEL_KINDS and _q7(p) in quoted}
+
+    def priced(kinds, mdl):
+        out = {}
+        for _, p in live:
+            if p["kind"] in kinds:
+                r = info[_q7(p)]
+                out[mission.phase_key(p)] = mdl.predict(p["model"], int(p["imgsz"]), r.precision, mhz, params=float(r.params),
+                                                        weight_bytes=float(r.weight_bytes))
+        return out
+    import peripheral                      # lazy: peripheral imports lockbox4 / lockbox5 in its function bodies
+    r6_idle = bundle.get("r6_idle")
+    res = mission.compose(prof, pimg, priced(mission.LOAD_KINDS, bundle["load_model"]), lockbox4.idle_for(bundle["idle"], prof, offsets),
+                          offsets if prof["fan_mode"] != "full" else None, swaps=priced(("swap",), bundle["swap_model"]),
+                          idle_model=bundle["idle_model"], lm=lm, peripheral=bundle.get("peripheral"), refuse=refuse,
+                          wifi_idle_W=peripheral.r6_idle_full_W(r6_idle, mhz) if r6_idle is not None else float("nan"),
+                          wifi_associated=any(p["kind"] == "radio" for p in phases))
+    res["flags"] += lm_flags
+    if recs and any(k in recs for k in keys):
+        res["flags"] += [f for f in predict_per_image_calibrated_r7(ctx, keys, mhz, recs)[1]["flags"] if f not in res["flags"]]
+    if any(t.tier == tiers.WIDE for i, t in phase_tiers.items() if prof["phases"][i]["kind"] in mission.MODEL_KINDS and i not in refuse):
+        res["flags"].append(WIDE_FLAG)
+    sh = (bundle.get("share") or {}).get(prof["rig"])
+    tiered = {i: t for i, t in phase_tiers.items() if prof["phases"][i]["kind"] in mission.MODEL_KINDS or prof["phases"][i]["kind"] == "generate"}
+    res.update({"profile": prof, "per_image": pimg, "tiers": tiers.tiers_result(phase_tiers),
+                "mission_tier": mission_tier(tiered, res["complete"]) if tiered else None, "group": mission_group(prof["phases"]),
+                "harness_share": sh, "board_J": mission.board(res["E_J"], sh) if sh is not None else None})
+    return res

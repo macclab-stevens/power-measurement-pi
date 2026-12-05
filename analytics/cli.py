@@ -322,11 +322,68 @@ def _lm_quote(args, bundle, prof, timings=None) -> tuple:
     return lm_model, tiers.quote_context(bundle, timings=timings, lm_model=lm_model, lm_timings=lmt, cpu_mhz=prof["cpu_mhz"])
 
 
+def _battery_block(args, res: dict):
+    """The battery sizing of a composed mission from the --battery-wh / --mah / --volts options (None without any)."""
+    import mission
+    if args.battery_wh is None and args.mah is None and args.volts is None:
+        return None
+    sh = res["harness_share"]          # Ruling 15: the board upper band; without a share the Monsoon one (explain says so)
+    return mission.battery(res["board_J"] if sh is not None else res["E_J"], args.battery_wh, args.mah, args.volts,
+                           args.conv_eff, args.usable, hi_board_J=mission.board(res["hi_J"], sh) if sh is not None else res["hi_J"],
+                           margin=args.margin)
+
+
+def _mission_predict_r7(args) -> int:
+    """`mission-predict --bundle r7`: the R7 bundle (`r7freeze.load_bundle`, "R7 bundle not frozen" and exit 1 without a manifest) composed by
+    `r7freeze.predict_mission`. `--timing` reads the image records with the quants the frozen rules enable (int8 only when P3-a is met), and
+    `--lm-timing` the LM records through the bundle's LM timing calibration (`r7freeze.load_lm_timings`: a missing or changed calibration
+    file is an error, never a silent fall back to raw timings); either makes the request "timed". Prints `lockbox4.explain` with the
+    bundle's peak model (`--peaks` overrides it)."""
+    import calibrated
+    import json
+    import lm
+    import lockbox4
+    import mission
+    import peaks
+    import r7freeze
+    try:
+        b = r7freeze.load_bundle()
+        prof = mission.as_analytics_profile(json.loads(Path(args.profile).read_text()), cpu_mhz=args.cpu_mhz, fan_mode=args.fan,
+                                            rig=args.rig, load_kind=args.load_kind, quant=args.quant)
+        tim, lmt = {}, {}
+        if args.timing:
+            warns: list = []
+            quants = r7freeze.TIMING_QUANTS if b["rules"]["int8_enabled"] else ("fp32",)
+            tim = calibrated.load_timing(args.timing, warns, prefer_mhz=prof["cpu_mhz"], quants=quants)
+            for w in warns:
+                print(f"warning: {w}", file=sys.stderr)
+        if args.lm_timing:
+            warns = []
+            lmt = r7freeze.load_lm_timings(args.lm_timing, warns, b, args.lm_calibration)
+            for w in warns:
+                print(f"warning: {w}", file=sys.stderr)
+        lm_model = lm.load_r7_lm() if any(ph["kind"] == "generate" for ph in mission.expand_repeats(prof["phases"])) else None
+        res = r7freeze.predict_mission(prof, b, timings=tim, request="timed" if (tim or lmt) else "spec", lm=lm_model, lm_timings=lmt)
+        bat = _battery_block(args, res)
+        pm = peaks.load_peak_model(args.peaks, explicit=True) if args.peaks is not None else b["peak_model"]
+        pk = mission.mission_peaks(res, pm)
+    except (lockbox4.lb.LockboxError, ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(lockbox4.explain(res, bat, pk, show_peaks=True))
+    return 0
+
+
 def cmd_mission_predict(args) -> int:
     import json
     import lockbox4
     import lockbox5
     import mission
+    if args.bundle == "r7":
+        return _mission_predict_r7(args)
+    if args.lm_calibration is not None or args.quant is not None:
+        print("error: --lm-calibration and --quant belong to the R7 bundle: add --bundle r7", file=sys.stderr)
+        return 1
     try:
         prof = mission.as_analytics_profile(json.loads(Path(args.profile).read_text()), cpu_mhz=args.cpu_mhz,
                                             fan_mode=args.fan, rig=args.rig, load_kind=args.load_kind)
@@ -356,12 +413,7 @@ def cmd_mission_predict(args) -> int:
             lm_model, tctx = _lm_quote(args, b, prof)
             res = lockbox4.predict_mission(prof, b["ctx"], b["load_model"], b["idle"], b["offsets"], b["share"], lm=lm_model,
                                            tier_ctx=tctx)
-        bat = None
-        if args.battery_wh is not None or args.mah is not None or args.volts is not None:
-            sh = res["harness_share"]          # Ruling 15: the board upper band; without a share the Monsoon one (explain says so)
-            bat = mission.battery(res["board_J"] if sh is not None else res["E_J"], args.battery_wh, args.mah, args.volts,
-                                  args.conv_eff, args.usable, hi_board_J=mission.board(res["hi_J"], sh) if sh is not None else res["hi_J"],
-                                  margin=args.margin)
+        bat = _battery_block(args, res)
         import peaks
         pm = peaks.load_peak_model(args.peaks, explicit=args.peaks is not None)
         pk = mission.mission_peaks(res, pm)
@@ -557,6 +609,11 @@ def _clock(v: str):
     return v if v == "ondemand" else int(v)
 
 
+def mission_quants() -> tuple:
+    import mission
+    return mission.GENERATE_QUANTS
+
+
 def add_mission_predict_args(p) -> None:
     p.add_argument("profile", help="mission profile JSON: the analytics format (rig, cpu_mhz, fan_mode, phases; see "
                                    "mission.validate_profile) or the run-time format of host/missions/*.json (needs --cpu-mhz)")
@@ -572,6 +629,13 @@ def add_mission_predict_args(p) -> None:
                    help="R7 calibrated LLM tier: an r7-timing-1 file from src/timing.py --task lm, or a folder of them (repeatable); a generate "
                         "phase needs a record at the mission clock with both prefill and decode (or both rates in the profile), "
                         "and P4-c met in lm_model.json; blind LLM quotes stay refused")
+    p.add_argument("--bundle", choices=["r6", "r7"], default="r6",
+                   help="r6 (default): the newest frozen R6 / R5 bundle; r7: the Phase 7 freeze (reports/r7/frozen/lockbox6_frozen.json), "
+                        "with its rules (int8 and ViT support), tiers, Wi-Fi-associated radio missions and calibrated LLM timings")
+    p.add_argument("--quant", choices=list(mission_quants()), help="--bundle r7: the LM quant of a run-time profile's generate phases "
+                   "(the cell's --quant; fp32 when absent)")
+    p.add_argument("--lm-calibration", metavar="JSON", help="--bundle r7: the LM timing calibration for --lm-timing (default: the file "
+                   "the freeze recorded, else reports/r7/p7/lm_timing_calibration.json; a file that is not the frozen one is an error)")
     p.add_argument("--battery-wh", type=float, help="battery capacity in Wh (or --mah and --volts)")
     p.add_argument("--mah", type=float, help="battery capacity in mAh (with --volts)")
     p.add_argument("--volts", type=float, help="battery nominal voltage (with --mah)")
@@ -724,8 +788,8 @@ COMMANDS = {
                          "composer and held-out predictions -> reports/r5/mission_validate{,_summary}.csv",
                          cmd_mission_validate, add_mission_args),
     "mission-predict": ("energy of a mission profile (idle, cold_start / load, swap, infer phases) from the newest frozen bundle (R6 "
-                        "if lockbox5.py froze one, else R5): per-phase table, total with 90 % band, board energy and an optional "
-                        "battery block; run lockbox5.py (or lockbox4.py) freeze first",
+                        "if lockbox5.py froze one, else R5; --bundle r7: the Phase 7 freeze): per-phase table, total with 90 % band, board "
+                        "energy and an optional battery block; run lockbox5.py (or lockbox4.py, lockbox6.py) freeze first",
                         cmd_mission_predict, add_mission_predict_args),
     "peak-model": ("peak / mean power ratios per (family, kind) over the R6 training cells of threads 4, batch 1 (reads their 5 kHz traces; slow) "
                    "-> reports/r7/peak_model.csv, used by mission-predict for peak power and current",

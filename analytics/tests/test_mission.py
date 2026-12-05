@@ -559,6 +559,7 @@ def test_wifi_associated_adds_delta_x_non_radio_time_with_the_radio_idle_band_an
     assert on["E_J"] == pytest.approx(63.0) and on["duration_s"] == off["duration_s"]
     assert on["lo_J"] == pytest.approx(63.0 - np.hypot(1.0, 0.4)) and on["hi_J"] == pytest.approx(63.0 + np.hypot(1.0, 0.4))
     assert on["Wh"] == pytest.approx(63.0 / 3600)
+    assert on["wifi_assoc_J"] == pytest.approx(5.0) and "wifi_assoc_J" not in off       # Task 8b: the term is in the total but in no phase record
     assert not any("priced with Wi-Fi off" in f for f in on["flags"])
     assert [f for f in on["flags"] if "Wi-Fi" in f] == ["Wi-Fi associated for the whole mission: +0.50 W x 10 s added (P7-5)"]
     assert len(calls) == 2 and calls[1][1:] == (2400, 4.0)

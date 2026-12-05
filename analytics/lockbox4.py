@@ -363,6 +363,9 @@ def explain(res: dict, bat: dict | None = None, pk: dict | None = None, show_pea
     if res.get("board_J") is not None:
         L.append(f"board energy {res['board_J']:.2f} J = Monsoon x (1 - {res['harness_share']:.3f}); "
                  f"{mission.HARNESS_ASSUMPTION}")
+    if res.get("wifi_assoc_J"):       # Task 8 minor: the Wi-Fi term is in the total but is no phase, so say where the missing share is
+        L.append(f"phase shares are of the total; the Wi-Fi association term ({res['wifi_assoc_J']:.2f} J, "
+                 f"{100.0 * res['wifi_assoc_J'] / res['E_J']:.1f} %) is not a phase")
     L.append("for this Pi 5 unit: a quote for one board, not a model-wide guarantee")      # M5: every quote carries the label
     L += [f"flag: {f}" for f in res["flags"]]
     unpriced = [p for p in res["phases"] if p.get("E_J") is None]
