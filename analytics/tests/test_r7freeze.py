@@ -749,7 +749,7 @@ def _freeze_to(tmp_path, monkeypatch, bundle=None, **extra) -> dict:
     b = {**b, "ctx": dataclasses.replace(b["ctx"], calibration=cal),
          "peak_model_file": rec("peak_model_r7.csv", "family,kind,r_p99_10ms,r_max_1ms,n_cells\n"),
          "peripheral_file": rec("peripheral_power.csv", "kind,fps,mode,mbps,cpu_mhz,P_W\nradio,,idle,0,2400,5.4\n"),
-         "inputs": {"lm_table": rec("lm_table.csv", "x\n")},
+         "inputs": {k: rec(k.replace("/", "_") + ".dat", "x\n") for k in ("lm_model", "lm_table", "static_flops_l6", "static_params_l6", "hf_config/a")},
          "calibration": {"image_file": cf, "lm": (b.get("calibration") or {}).get("lm") or rec("lm_cal.json", "{}")}}
     man = {**r7freeze.save_bundle(b), **extra}
     p = d / "lockbox6_frozen.json"
@@ -1211,3 +1211,23 @@ def test_load_bundle_raises_for_a_tampered_pinned_file(tmp_path, monkeypatch):
     r7freeze.MANIFEST.write_text(json.dumps(bad))
     with pytest.raises(lb.LockboxError, match="image calibration"):
         r7freeze.load_bundle()
+
+
+def test_load_bundle_needs_the_fixed_input_records_and_two_real_calibration_shas(tmp_path, monkeypatch):
+    man = _freeze_to(tmp_path, monkeypatch)
+    for k in ("lm_model", "lm_table", "static_flops_l6", "static_params_l6", "hf_config/a"):
+        r7freeze.MANIFEST.write_text(json.dumps({**man, "inputs": {i: v for i, v in man["inputs"].items() if i != k}}))
+        with pytest.raises(lb.LockboxError, match="inputs"):
+            r7freeze.load_bundle()
+    for img in (None, ""):                                  # both sides None / empty must not compare equal
+        cal = {**man["calibration"], "image": {**man["calibration"]["image"], "sha256": img}, "image_file": {**man["calibration"]["image_file"], "sha256": img}}
+        r7freeze.MANIFEST.write_text(json.dumps({**man, "calibration": cal}))
+        with pytest.raises(lb.LockboxError, match="image calibration"):
+            r7freeze.load_bundle()
+
+
+def test_save_bundle_can_write_its_pickles_under_another_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANALYTICS_DATA", str(tmp_path / "root"))
+    man = r7freeze.save_bundle(synth_bundle(), models_dir=tmp_path / "dry")
+    recs = [r for g in ("seen_model", "mode_a") for r in man[g].values()] + [man[k] for k in ("power", "load_model", "swap_model", "idle_model", "bundle")]
+    assert all(Path(r["path"]).parent == tmp_path / "dry" for r in recs) and not (tmp_path / "root").exists()

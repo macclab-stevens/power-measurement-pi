@@ -194,6 +194,50 @@ def test_freeze_refuses_when_protocol_already_has_the_amendment(env):
     assert not (env.tmp / "frozen" / "lockbox6_predictions.csv").exists()
 
 
+def test_freeze_validates_the_sealed_sha_of_a_dict_amendment(env):
+    for bad in ("", r7freeze.SEALED_PLACEHOLDER, "zz", "AB" * 32):
+        with pytest.raises(lb.LockboxError, match="sealed"):
+            env(amendment={**AMEND, "sealed_sha": bad})
+    with pytest.raises(lb.LockboxError, match="sealed"):
+        env(amendment={k: v for k, v in AMEND.items() if k != "sealed_sha"})
+    assert not (env.tmp / "frozen").exists()
+
+
+@pytest.mark.parametrize("seam", ["predict_missions", "predict_lockbox", "predict_peaks", "input_records"])
+def test_a_failure_in_the_prediction_step_leaves_nothing_written(env, monkeypatch, seam):
+    def boom(*a, **k):
+        raise lb.LockboxError(f"{seam} refused")
+    monkeypatch.setattr(lockbox6, seam, boom)
+    with pytest.raises(lb.LockboxError, match="refused"):
+        env()
+    assert not (env.tmp / "frozen").exists() and list(env.root.rglob("*.pkl")) == [] and env.proto.read_text() == PROTO0 and env.log == []
+
+
+def test_prepare_freeze_writes_nothing_and_write_freeze_does_everything(env):
+    prep = lockbox6.prepare_freeze(7, amendment=dict(AMEND), out=env.tmp / "frozen")
+    assert not (env.tmp / "frozen").exists() and list(env.root.rglob("*.pkl")) == [] and env.proto.read_text() == PROTO0
+    res = lockbox6.write_freeze(prep)
+    assert (env.tmp / "frozen" / "lockbox6_frozen.json").is_file() and res["pred"] is prep["pred"] and "R7 final form (Phase 7" in env.proto.read_text()
+
+
+def test_dry_run_writes_only_under_the_out_root(env, monkeypatch, tmp_path):
+    real_out, real_proto = tmp_path / "real_frozen", env.proto
+    monkeypatch.setattr(lockbox6, "OUT", real_out)
+    a = tmp_path / "amend.json"
+    a.write_text(json.dumps(AMEND))
+    exits().to_csv(env.tmp / "exit_checks.csv", index=False)
+    monkeypatch.setattr(r7freeze, "EXIT_CHECKS", env.tmp / "exit_checks.csv")
+    dry = tmp_path / "dry"
+    assert lockbox6.main(["freeze", "--n-jobs", "1", "--out-root", str(dry), "--amendment-input", str(a)]) == 0
+    assert not real_out.exists() and real_proto.read_text() == PROTO0 and list(env.root.rglob("*.pkl")) == [] and env.log == []
+    names = {p.name for p in dry.iterdir()}
+    assert set(lockbox6.FILES.values()) <= names and "models" in names
+    man = json.loads((dry / "lockbox6_frozen.json").read_text())
+    assert all(str(dry) in man[k]["path"] for k in ("power", "bundle", "load_model", "peak_model")) and man["dry_run"] is True
+    r7freeze.load_bundle(dry / "lockbox6_frozen.json")
+    assert lockbox6.main(["freeze", "--out-root", str(dry), "--amendment-input", str(a)]) == 1          # a second dry run into the same folder refuses
+
+
 def test_leak_and_family_checks(monkeypatch):
     t = pd.DataFrame({"base_model": ["resnet18", "regnetx400", "mbv2", "yolov8n", "swint", "vitb16", "maxvitt"], "imgsz": [224] * 7,
                       "precision": ["fp32"] * 7})
@@ -208,6 +252,15 @@ def test_leak_and_family_checks(monkeypatch):
         lockbox6.check_leaks_and_families(t[t["base_model"] != "swint"])
     monkeypatch.setattr(r7freeze, "SEEN_FAMILY_PREREG", {**r7freeze.SEEN_FAMILY_PREREG, "L11": True})           # a changed pre-registration disagrees
     with pytest.raises(lb.LockboxError, match="family labels differ"):
+        lockbox6.check_leaks_and_families(t)
+
+
+def test_a_substitute_does_not_mask_a_wrong_primary_label(monkeypatch):
+    t = pd.DataFrame({"base_model": ["resnet18", "regnetx400", "mbv2", "yolov8n", "swint", "vitb16", "maxvitt"], "imgsz": [224] * 7,
+                      "precision": ["fp32"] * 7})
+    fam = mm.family_of
+    monkeypatch.setattr(lockbox6.mm, "family_of", lambda m: "other" if m == "resnext101" else fam(m))     # only the primary L07 is unseen
+    with pytest.raises(lb.LockboxError, match="L07"):
         lockbox6.check_leaks_and_families(t)
 
 
@@ -268,23 +321,79 @@ def test_fit_all_runs_the_pre_registered_jobs(world, monkeypatch):
 
 # ------------------------------------------------------------------ changes, configurations
 
-def test_parse_changes_and_configurations(tmp_path):
+CHANGES_MD = """# Holdout changes (Task 15)
+
+Task 14 ran on Dec 4; the three configurations below could not be built or timed. Prose that mentions no id is ignored.
+
+- **Substitute L07 by resnext101_64x4d** \u2014 OOM on the Pi (Task 14: killed at load)
+* drop L12 \u2014 cannot build the dynamic int8 vgg11
+
+| change | reason |
+|---|---|
+| No timing file for L11 | throttled twice |
+| `substitute L08 by shufflenet_v2_x1_5` | build error |
+
+   no timing file for L13 \u2014 refused twice
+"""
+
+
+def test_parse_changes_per_line_keeps_the_whole_line(tmp_path):
     p = tmp_path / "c.md"
-    p.write_text("# changes\n\nprose about L03 that is not a change\n- substitute L07: OOM on the Pi\n* drop L12 (cannot build)\n- No timing file for L11\n")
+    p.write_text(CHANGES_MD)
     ch = lockbox6.parse_changes(p)
-    assert ch["listed"] == {"L07", "L12", "L11"} and ch["substitute"] == {"L07"} and ch["drop"] == {"L12"} and len(ch["lines"]) == 3
-    cfg = {c["id"]: c for c in lockbox6.lockbox_configs(ch)}
+    assert ch["substitute"] == {"L07", "L08"} and ch["drop"] == {"L12"} and ch["no_timing"] == {"L11", "L13"}
+    assert ch["lines"] == ["Substitute L07 by resnext101_64x4d \u2014 OOM on the Pi (Task 14: killed at load)",
+                           "drop L12 \u2014 cannot build the dynamic int8 vgg11",
+                           "No timing file for L11 | throttled twice",
+                           "substitute L08 by shufflenet_v2_x1_5 | build error",
+                           "no timing file for L13 \u2014 refused twice"]
+    assert all("\n" not in x and x == x.strip() and not x.startswith(("|", "-", "*")) for x in ch["lines"])
+    assert lockbox6.parse_changes(tmp_path / "none.md")["lines"] == []
+
+
+def test_a_line_without_a_lockbox_id_is_prose(tmp_path):
+    p = tmp_path / "c.md"
+    p.write_text("# changes\n\nL21 was never a lockbox id; drop the idea. Substitute teachers.\n")
+    assert lockbox6.parse_changes(p)["lines"] == []
+
+
+@pytest.mark.parametrize("line", ["- substitute L07: OOM", "- dropped L13 (cannot build)", "L14 dropped", "- substitute L07 resnext", "- drop L21 \u2014 x",
+                                  "drop L00", "- skip L05 because slow", "no timing L11"])
+def test_parse_changes_raises_on_an_unrecognised_line_that_mentions_an_id(tmp_path, line):
+    p = tmp_path / "c.md"
+    p.write_text(f"# changes\n\n{line}\n")
+    with pytest.raises(lb.LockboxError, match="holdout_changes.md line"):
+        lockbox6.parse_changes(p)
+
+
+def test_configurations_follow_the_changes(tmp_path):
+    p = tmp_path / "c.md"
+    p.write_text(CHANGES_MD)
+    cfg = {c["id"]: c for c in lockbox6.lockbox_configs(lockbox6.parse_changes(p))}
     assert "L12" not in cfg and len(cfg) == 19
     assert (cfg["L07"]["model"], cfg["L07"]["quant"], cfg["L07"]["change"]) == ("resnext101x64", "int8-static", "substitute L07")
-    assert cfg["L01"]["key"] == ("resnet101", 224, "fp32") and cfg["L01"]["change"] == ""
-    assert lockbox6.parse_changes(tmp_path / "none.md")["listed"] == set()
+    assert cfg["L08"]["model"] == "shufv2x15" and cfg["L01"]["key"] == ("resnet101", 224, "fp32") and cfg["L01"]["change"] == ""
     with pytest.raises(lb.LockboxError, match="no pre-registered substitute"):
-        lockbox6.lockbox_configs({"substitute": {"L01"}, "drop": set()})
+        lockbox6.lockbox_configs({"substitute": {"L01"}, "drop": set(), "no_timing": set()})
     assert len(lockbox6.all_candidate_configs()) == 24
 
 
-def test_mission_clocks_match_matrix_v8():
+def test_a_substituted_configuration_without_a_timing_file_refuses_unless_no_timing_is_listed():
+    cfgs = lockbox6.lockbox_configs({"substitute": {"L07"}, "drop": set(), "no_timing": set()})
+    ch = {"substitute": {"L07"}, "drop": set(), "no_timing": set()}
+    with pytest.raises(lb.LockboxError, match="L07.*does not list"):
+        lockbox6.usable_timings([c for c in cfgs if c["id"] == "L07"], {}, ch)
+    assert lockbox6.usable_timings([c for c in cfgs if c["id"] == "L07"], {}, {**ch, "no_timing": {"L07"}}) == {}
+
+
+def test_mission_clocks_match_matrix_v8_and_an_import_error_is_not_swallowed(monkeypatch):
     assert lockbox6.mission_clocks() == lockbox6.MISSION_MHZ == {"M3A": 2400, "M3B": 2000, "M3C": 1500}
+
+    def boom():
+        raise ImportError("matrix_v8 is broken")
+    monkeypatch.setattr(lockbox6, "_host", boom)
+    with pytest.raises(ImportError, match="broken"):
+        lockbox6.mission_clocks()
 
 
 # ------------------------------------------------------------------ the whole freeze on the real inputs, fake fits
@@ -375,17 +484,42 @@ def test_load_bundle_reads_the_written_manifest_and_reproduces_the_frozen_missio
     assert "wifi_assoc_J" in got                                       # r6_idle is in the bundle: the Wi-Fi term is priced
 
 
-def test_frozen_bundle_refuses_a_changed_input_file(frozen_runs):
+def test_frozen_bundle_refuses_a_changed_input_file(frozen_runs, tmp_path):
     res, tmp = frozen_runs["met"]
     man = json.loads((tmp / "frozen" / "lockbox6_frozen.json").read_text())
-    p = Path(man["inputs"]["static_flops_l6"]["path"])
-    orig = p.read_bytes()
-    try:
-        p.write_bytes(orig + b"\n")
-        with pytest.raises(lb.LockboxError, match="changed since the freeze"):
-            r7freeze.load_bundle(tmp / "frozen" / "lockbox6_frozen.json")
-    finally:
-        p.write_bytes(orig)
+    copy = tmp_path / "static_flops_l6.csv"                      # a tmp copy: the tracked frozen input is never touched
+    shutil.copyfile(man["inputs"]["static_flops_l6"]["path"], copy)
+    man["inputs"]["static_flops_l6"]["path"] = str(copy)
+    mp = tmp_path / "manifest.json"
+    mp.write_text(json.dumps(man))
+    r7freeze.load_bundle(mp)
+    copy.write_bytes(copy.read_bytes() + b"\n")
+    with pytest.raises(lb.LockboxError, match="changed since the freeze"):
+        r7freeze.load_bundle(mp)
+
+
+def test_reloaded_bundle_reproduces_every_frozen_row_exactly(frozen_runs):
+    """M5: the quote path on the bundle loaded from the written manifest equals the frozen lockbox-6 and mission-3 rows."""
+    res, tmp = frozen_runs["met"]
+    b = r7freeze.load_bundle(tmp / "frozen" / "lockbox6_frozen.json")
+    man = b["man"]
+    img = calibrated.load_timing(man["timing"]["images"]["dir"], [], quants=r7freeze.TIMING_QUANTS)
+    mis = calibrated.load_timing(man["timing"]["missions"]["dir"], [], quants=r7freeze.TIMING_QUANTS)
+    configs = [{**c, "key": (c["model"], c["imgsz"], c["quant"])} for c in man["configs"]]
+    timed = lockbox6.usable_timings(configs, img, {"listed": set(), "no_timing": set(), "substitute": set(), "drop": set()})
+    seen = man["seen_family"]
+    again = lockbox6.predict_lockbox(b, configs, timed, seen, man["p7_2_status"])
+    frozen = pd.read_csv(tmp / "frozen" / "lockbox6_predictions.csv")
+    cols = ["id", "request", "tier", "role", "reason", "pred", "lo", "hi", "latency_ms", "pred_unrestricted", "lo_unrestricted", "hi_unrestricted"]
+    key = ["id", "request"]
+    a, f = again.sort_values(key).reset_index(drop=True)[cols], frozen.sort_values(key).reset_index(drop=True)[cols]
+    pd.testing.assert_frame_equal(a, f.astype({c: a[c].dtype for c in cols}), check_exact=False, rtol=1e-12)
+    profiles = {n: lockbox6.load_profile_file(n, lockbox6.MISSION_MHZ[n])[0] for n in lockbox6.MISSIONS}
+    m2, _ = lockbox6.predict_missions(b, profiles, mis, man["p7_2_status"])
+    fm = pd.read_csv(tmp / "frozen" / "mission3_predictions.csv")
+    for col in ("E_J", "lo_J", "hi_J", "duration_s"):
+        assert np.allclose(m2[col].astype(float), fm[col].astype(float), rtol=1e-12, equal_nan=True), col
+    assert list(m2["tier"]) == list(fm["tier"]) and list(m2["role"]) == list(fm["role"])
 
 
 def test_runlog_line_and_row_counts(frozen_runs):
