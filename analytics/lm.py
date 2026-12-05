@@ -543,6 +543,8 @@ class LMTiming:
     decode_ms_per_token: float | None
     sources: tuple
     started_utc: str
+    calibrated: bool = False                       # every mode present was mapped through an LM timing calibration (Task 8)
+    calibration_sha256: str | None = None          # sha256 of that calibration file
 
     @property
     def complete(self) -> bool:
@@ -555,11 +557,46 @@ def _utc(text: str) -> dt.datetime:
     return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
 
 
-def load_lm_timing(paths, notes: list | None = None) -> dict:
+LM_CAL_SCHEMA = "r7-lm-timing-cal-1"
+LM_TIMING_CALIBRATION = settings.HERE / "reports" / "r7" / "p7" / "lm_timing_calibration.json"
+LM_CAL_MODES = ("prefill", "decode")
+
+
+def load_lm_timing_calibration(path=None) -> dict:
+    """{"modes": {mode: {scale, offset_ms, rel, n} or None}, "sha256", "path"} of an `lm-calibrated-check` file (default
+    `LM_TIMING_CALIBRATION`). The affine map takes a timing FRAME time (ms) to the trace's frame latency; a mode with fewer than
+    10 configurations is None (no calibration for it). LockboxError for a missing or foreign file, a non-finite or non-positive
+    scale, a non-finite offset or a `rel` outside [0, 1)."""
+    import lockbox
+    p = Path(LM_TIMING_CALIBRATION if path is None else path)
+    try:
+        raw = p.read_bytes()
+        d = json.loads(raw)
+        if not isinstance(d, dict) or d.get("schema") != LM_CAL_SCHEMA:
+            raise ValueError(f"schema is not {LM_CAL_SCHEMA}")
+        modes = {}
+        for m in LM_CAL_MODES:
+            v = (d.get("modes") or {}).get(m)
+            if v is None:
+                modes[m] = None
+                continue
+            scale, off, rel = float(v["scale"]), float(v["offset_ms"]), float(v["rel"])
+            if not (math.isfinite(scale) and scale > 0 and math.isfinite(off) and math.isfinite(rel) and 0 <= rel < 1):
+                raise ValueError(f"{m}: need a finite scale > 0, a finite offset_ms and rel in [0, 1), got {scale}, {off}, {rel}")
+            modes[m] = {"scale": scale, "offset_ms": off, "rel": rel, "n": int(v.get("n", 0))}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise lockbox.LockboxError(f"LM timing calibration {p} is unreadable or invalid: {exc}") from None
+    return {"modes": modes, "sha256": hashlib.sha256(raw).hexdigest(), "path": str(p)}
+
+
+def load_lm_timing(paths, notes: list | None = None, calibration: dict | None = None) -> dict:
     """{(model, seq, quant, clock_mhz): LMTiming} from LM `r7-timing-1` files (a path, a directory of *.json or a list). The
     latest `started_utc` wins per key and mode; prefill and decode of a key are paired. A missing path raises LockboxError (as
     `--timing` does). Skipped with a line in `notes`: unreadable files, other schemas and image tasks, refused runs, threads
-    != 4 or batch != 1, a quant outside GATED_QUANTS, an unknown mode, a non-positive latency."""
+    != 4 or batch != 1, a quant outside GATED_QUANTS, an unknown mode, a non-positive latency. `calibration` (a
+    `load_lm_timing_calibration` dict): each mode's frame time goes through its affine map (scale x frame + offset_ms) before the
+    per-token division (prefill: calibrated frame / seq); a mode whose calibration is None stays raw. A record is `calibrated`
+    (with the file's sha256) when every mode it has was mapped."""
     import calibrated                                    # lazy: calibrated imports mission, which imports this module
     notes = [] if notes is None else notes
     best: dict = {}                                       # (model, seq, quant, clock, mode) -> (when, ms per token, path, started)
@@ -588,18 +625,25 @@ def load_lm_timing(paths, notes: list | None = None) -> dict:
             seq, mean = int(d["seq"]), float(d["latency_ms_per_frame"]["mean"])
             if not math.isfinite(mean) or mean <= 0 or seq < 1:
                 raise ValueError(f"latency mean {mean!r} / seq {seq} is not usable")
+            cm = (calibration or {}).get("modes", {}).get(mode)
+            if cm is not None:
+                mean = cm["scale"] * mean + cm["offset_ms"]
+                if not math.isfinite(mean) or mean <= 0:
+                    raise ValueError(f"calibrated latency {mean!r} is not usable")
             when, key = _utc(d["started_utc"]), (bare_name(d["model"]), seq, quant, calibrated.record_clock(d), mode)
         except (ValueError, KeyError, TypeError, OSError, json.JSONDecodeError) as exc:
             notes.append(f"skipped timing file {p}: {exc}")
             continue
         per_token = mean / seq if mode == "prefill" else mean
         if key not in best or when > best[key][0]:
-            best[key] = (when, per_token, str(p), str(d["started_utc"]))
+            best[key] = (when, per_token, str(p), str(d["started_utc"]), cm is not None)
     out = {}
     for (model, seq, quant, clock, mode) in sorted(best):
         k = (model, seq, quant, clock)
         pre, dec = best.get((*k, "prefill")), best.get((*k, "decode"))
         used = [x for x in (pre, dec) if x is not None]
+        cal = bool(calibration) and all(x[4] for x in used)
         out[k] = LMTiming(model, seq, quant, clock, pre[1] if pre else None, dec[1] if dec else None,
-                          tuple(x[2] for x in used), max(used, key=lambda x: x[0])[3])
+                          tuple(x[2] for x in used), max(used, key=lambda x: x[0])[3], cal,
+                          calibration["sha256"] if cal else None)
     return out

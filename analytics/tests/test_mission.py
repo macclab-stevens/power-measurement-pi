@@ -538,3 +538,74 @@ def test_wifi_delta_uses_the_given_fan_full_idle_not_the_fan_offset_idle():
     full = mission.compose(_prof({"kind": "idle", "duration_s": 10}, {"kind": "radio", "duration_s": 4, "mode": "idle"}), {}, {},
                            FLAT_IDLE, peripheral=_periph())
     assert any("add about 0.50 W x 10 s" in f for f in full["flags"])       # fan full, not given: idle.P_W, as before
+
+
+# ------------------------------------------------------------------ Phase 7 Task 8 (S4): the Wi-Fi-associated term
+
+def _wifi_prof():
+    return _prof({"kind": "idle", "duration_s": 10}, {"kind": "radio", "duration_s": 4, "mode": "idle"})
+
+
+def test_wifi_associated_adds_delta_x_non_radio_time_with_the_radio_idle_band_and_replaces_the_flag(monkeypatch):
+    """S4: radio profile + wifi_associated=True: +delta x non-radio s in the idle group (band = radio idle lo/hi - idle power), the
+    ingest 'priced with Wi-Fi off' flag replaced by the associated-for-the-whole-mission line; delta from peripheral, never re-derived."""
+    import peripheral
+    calls = []
+    real = peripheral.wifi_assoc_delta_W
+    monkeypatch.setattr(peripheral, "wifi_assoc_delta_W", lambda *a, **k: calls.append(a) or real(*a, **k))
+    off = mission.compose(_wifi_prof(), {}, {}, FLAT_IDLE, peripheral=_periph())
+    on = mission.compose(_wifi_prof(), {}, {}, FLAT_IDLE, peripheral=_periph(), wifi_associated=True)
+    assert on["E_J"] == pytest.approx(off["E_J"] + 0.5 * 10)                   # 4.5 - 4.0 W over the 10 s of non-radio time
+    assert on["E_J"] == pytest.approx(63.0) and on["duration_s"] == off["duration_s"]
+    assert on["lo_J"] == pytest.approx(63.0 - np.hypot(1.0, 0.4)) and on["hi_J"] == pytest.approx(63.0 + np.hypot(1.0, 0.4))
+    assert on["Wh"] == pytest.approx(63.0 / 3600)
+    assert not any("priced with Wi-Fi off" in f for f in on["flags"])
+    assert [f for f in on["flags"] if "Wi-Fi" in f] == ["Wi-Fi associated for the whole mission: +0.50 W x 10 s added (P7-5)"]
+    assert len(calls) == 2 and calls[1][1:] == (2400, 4.0)
+
+
+def test_wifi_associated_false_keeps_the_ingest_flag_and_prices_unchanged():
+    base = mission.compose(_wifi_prof(), {}, {}, FLAT_IDLE, peripheral=_periph())
+    r = mission.compose(_wifi_prof(), {}, {}, FLAT_IDLE, peripheral=_periph(), wifi_associated=False)
+    assert r == base and r["E_J"] == pytest.approx(58.0)
+    assert any("non-radio phases priced with Wi-Fi off" in f for f in r["flags"]) and not any("associated for the whole" in f for f in r["flags"])
+
+
+def test_wifi_associated_without_a_radio_idle_row_keeps_the_ingest_flag_or_none(monkeypatch):
+    import peripheral
+    t = _periph()
+    no_idle = t[~((t["kind"] == "radio") & (t["mode"] == "idle"))]
+    tx = _prof({"kind": "idle", "duration_s": 10}, {"kind": "radio", "duration_s": 4, "mode": "tx", "mbps": 2, "target": "h:9"})
+    r = mission.compose(tx, {}, {}, FLAT_IDLE, peripheral=no_idle, wifi_associated=True)       # delta None: nothing added
+    assert r["E_J"] == pytest.approx(40.0 + 4 * 6.0) and not any("Wi-Fi" in f for f in r["flags"])
+    monkeypatch.setattr(peripheral, "wifi_assoc_delta_W", lambda *a, **k: None)
+    r = mission.compose(_wifi_prof(), {}, {}, FLAT_IDLE, peripheral=_periph(), wifi_associated=True)
+    assert r["E_J"] == pytest.approx(58.0) and not any("associated for the whole" in f for f in r["flags"])
+
+
+def test_wifi_associated_without_a_radio_phase_adds_nothing_and_never_flags(monkeypatch):
+    import peripheral
+    monkeypatch.setattr(peripheral, "wifi_assoc_delta_W", lambda *a, **k: pytest.fail("called without a radio phase"))
+    for p in (_prof({"kind": "idle", "duration_s": 10}), _prof({"kind": "camera", "duration_s": 10, "fps": 5})):
+        r = mission.compose(p, {}, {}, FLAT_IDLE, peripheral=_periph(), wifi_associated=True)
+        assert not any("Wi-Fi" in f for f in r["flags"]) and r == mission.compose(p, {}, {}, FLAT_IDLE, peripheral=_periph())
+
+
+def test_wifi_associated_with_no_non_radio_time_adds_nothing():
+    r = mission.compose(_prof({"kind": "radio", "duration_s": 4, "mode": "idle"}), {}, {}, FLAT_IDLE, peripheral=_periph(),
+                        wifi_associated=True)
+    assert r["E_J"] == pytest.approx(18.0) and not any("Wi-Fi" in f for f in r["flags"])
+
+
+def test_expand_profile_gives_generate_phases_the_cell_quant_and_keeps_the_hf_config_model():
+    """Task 8: a run-time generate phase carries no quant (it is the cell's --quant); expand_profile(quant=...) sets it, model unchanged."""
+    src = {"phases": [{"kind": "idle", "duration_s": 5},
+                      {"kind": "generate", "model": "hf-config:qwen3-0.6b", "prompt_tokens": 32, "new_tokens": 16, "gap_s": 1.0}]}
+    base = mission.expand_profile(src, 2400, "full", "nov2026")
+    assert "quant" not in base["phases"][1]
+    q = mission.expand_profile(src, 2400, "full", "nov2026", quant="int8-dynamic")
+    g = q["phases"][1]
+    assert g["quant"] == "int8-dynamic" and g["model"] == "hf-config:qwen3-0.6b" and "quant" not in q["phases"][0]
+    assert [x for x in q["phases"] if x["kind"] != "generate"] == [x for x in base["phases"] if x["kind"] != "generate"]
+    assert "quant" not in src["phases"][1]                                   # the source profile is not mutated
+    assert mission.expand_profile(src, 2400, "full", "nov2026", quant="fp32")["phases"][1]["quant"] == "fp32"

@@ -327,7 +327,7 @@ def _reproducible(prow) -> bool:
 def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: dict | None = None,
             soak: float | None = None, swaps: dict | None = None, idle_model: "IdleModel | None" = None,
             lm=None, peripheral: pd.DataFrame | None = None, refuse: dict | None = None,
-            wifi_idle_W: float | None = None) -> dict:
+            wifi_idle_W: float | None = None, wifi_associated: bool = False) -> dict:
     """Energy of the mission `profile` (see the module docstring for the interval rule).
 
     per_image {(model, imgsz): PerImage}, loads {(model, imgsz): LoadPred} for `cold_start` (and `load`) phases and swaps
@@ -343,7 +343,11 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
     measured at fan full: a mission at another fan mode prices them unchanged and says so in a flag. `wifi_idle_W` is the idle the
     Wi-Fi flag's delta is taken against, `peripheral.wifi_assoc_delta_W`'s definition (the R6 frozen idle, nov2026, fan full): the
     caller passes it (NaN: not available, as on the R5 bundle). None: `idle.P_W` at fan full, and no delta at another fan mode,
-    where `idle.P_W` carries the fan offset."""
+    where `idle.P_W` carries the fan offset. `wifi_associated` (R7 composer, P7-5; the R6 paths never pass it): a profile with a radio
+    phase is priced with Wi-Fi associated for the whole mission, i.e. `wifi_assoc_delta_W` x the priced non-radio seconds is added
+    to the idle group with the radio-idle row's band (lo_W / hi_W minus the idle power) and replaces the "priced with Wi-Fi off"
+    flag; no delta (no radio-idle row at the clock, no fan-full idle) leaves the term out and the flag as without it; no radio phase,
+    no term and no Wi-Fi flag."""
     validate_profile(profile)
     tab = _idle_df(profile, idle, offsets)
     groups: dict = {}                     # group key -> [sum of lower deltas, sum of upper deltas]
@@ -428,10 +432,6 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
         total += e
         dur_total += d
         phases.append({**row, "E_J": e, "lo_J": e - dlo, "hi_J": e + dhi, "duration_s": d})
-    for p in phases:
-        p["share_pct"] = 100.0 * p["E_J"] / total if p["E_J"] is not None and total > 0 else (None if p["E_J"] is None else 0.0)
-    lo = total - math.sqrt(sum(g[0] ** 2 for g in groups.values()))
-    hi = total + math.sqrt(sum(g[1] ** 2 for g in groups.values()))
     if peripheral is not None and any(x["kind"] == "radio" for x in profile["phases"]):
         import peripheral as _periph               # lazy, as in `peripheral.py` (which imports `mission` lazily too)
         base = idle.P_W if wifi_idle_W is None and profile["fan_mode"] == "full" else wifi_idle_W
@@ -440,7 +440,18 @@ def compose(profile: dict, per_image: dict, loads: dict, idle: Idle, offsets: di
         elif (delta := _periph.wifi_assoc_delta_W(peripheral, profile["cpu_mhz"], base)) is not None:   # the one definition (Ruling S3)
             non_radio = sum(p["duration_s"] for p in phases if p["kind"] != "radio" and p["E_J"] is not None)
             if non_radio > 0:                      # M1: with no priced non-radio time there is nothing under-quoted
-                flags.append(f"non-radio phases priced with Wi-Fi off: if Wi-Fi stays associated add about {delta:.2f} W x {non_radio:.0f} s")
+                if wifi_associated:                # S4 (P7-5): Wi-Fi stays associated for the whole mission: add the measured delta
+                    ridle = peripheral_row(peripheral, {"kind": "radio", "mode": "idle"}, profile["cpu_mhz"])
+                    total += delta * non_radio
+                    add(("idle",), max(0.0, float(ridle["P_W"] - ridle["lo_W"])) * non_radio,
+                        max(0.0, float(ridle["hi_W"] - ridle["P_W"])) * non_radio)
+                    flags.append(f"Wi-Fi associated for the whole mission: +{delta:.2f} W x {non_radio:.0f} s added (P7-5)")
+                else:
+                    flags.append(f"non-radio phases priced with Wi-Fi off: if Wi-Fi stays associated add about {delta:.2f} W x {non_radio:.0f} s")
+    for p in phases:
+        p["share_pct"] = 100.0 * p["E_J"] / total if p["E_J"] is not None and total > 0 else (None if p["E_J"] is None else 0.0)
+    lo = total - math.sqrt(sum(g[0] ** 2 for g in groups.values()))
+    hi = total + math.sqrt(sum(g[1] ** 2 for g in groups.values()))
     if dur_total > deploy.SOAK_RAMP_S:
         flags.append("soak extrapolated" if soak is not None and np.isfinite(soak) else SOAK_NOT_MODELLED)
     return {"E_J": total, "lo_J": lo, "hi_J": hi, "Wh": total / 3600.0, "duration_s": dur_total,
@@ -483,17 +494,22 @@ def expand_repeats(phases: list) -> list:
     return out
 
 
-def expand_profile(src_profile: dict, cpu_mhz, fan_mode: str, rig: str, load_kind: str = "load") -> dict:
+def expand_profile(src_profile: dict, cpu_mhz, fan_mode: str, rig: str, load_kind: str = "load", quant: str | None = None) -> dict:
     """Analytics profile of a run-time profile (host/missions/P*.json, src/mission_profile.py): repeats expanded, model strings
     mapped to analytics names, an infer phase given the imgsz of its model's latest load phase. Phase `i` is the index in
     the expanded list and `label` = `mission:<i>:<kind>` of the run-time kind, the marker run.py writes into the trace for that
     phase. The run-time `load` (a model reloaded inside the running process) becomes the analytics kind `load_kind`: `load`
-    (the R5 default, an alias of `cold_start`), `cold_start` or, as R6 does, `swap`."""
+    (the R5 default, an alias of `cold_start`), `cold_start` or, as R6 does, `swap`. `quant` (R7, the cell's `--quant`): given, every
+    `generate` phase gets it as its `quant` (a run-time generate phase has none; `model` keeps its `hf-config:` string, which
+    `lm.bare_name` strips); None leaves generate phases as they were (fp32 downstream)."""
     if load_kind not in LOAD_KINDS + ("swap",):
         raise ValueError(f"load_kind must be one of {LOAD_KINDS + ('swap',)}, got {load_kind!r}")
+    gen_quant = quant                  # `quant` below is the per-model precision of the latest load
     items, imgsz, quant = expand_repeats(src_profile["phases"]), {}, {}
     for i, it in enumerate(items):
         it["i"], it["label"] = i, f"mission:{i}:{it['kind']}"
+        if it["kind"] == "generate" and gen_quant is not None:
+            it["quant"] = gen_quant
         if it["kind"] in ("load", "infer"):
             raw = it["model"]
             if it["kind"] == "load":

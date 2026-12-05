@@ -588,3 +588,17 @@ def test_llm_quote_path_still_refuses_a_blind_llm():
     ctx = dataclasses.replace(_lm_ctx(), lm_quants=frozenset({"fp32", "int8-dynamic"}))
     t = tiers.tier_of(Request("llama-160m", llm=True, seq=128, quant="fp32"), ctx)
     assert t.tier == "refuse" and t.reason == tiers.LLM_BLIND_REFUSE
+
+
+def test_with_lm_rates_calibrated_record_drops_the_uncalibrated_flag_and_names_the_file_sha():
+    """Task 8: a record calibrated by `lm-calibrated-check` carries its file sha; the 'scale uncalibrated' flag goes, 'LM timing
+    calibrated (<sha>)' comes, once; an uncalibrated record in the same quote keeps the old flag."""
+    import lm
+    gen = {"kind": "generate", "model": "smollm2-135m", "prompt_tokens": 128, "new_tokens": 32}
+    sha = "ab12cd34ef56" + "0" * 52
+    rec = lm.LMTiming("smollm2-135m", 128, "fp32", 2400, 2.0, 40.0, (), "x", calibrated=True, calibration_sha256=sha)
+    out, flags = tiers.with_lm_rates([gen, {**gen}], _lmctx(rec), {})
+    assert flags == [f"LM timing calibrated ({sha[:12]})"] and out[0]["tokens_per_s"] == pytest.approx(25.0)
+    plain = lm.LMTiming("smollm2-135m", 128, "fp32", 2400, 2.0, 40.0, (), "x")
+    assert not plain.calibrated and plain.calibration_sha256 is None
+    assert tiers.with_lm_rates([gen], _lmctx(plain), {})[1] == [tiers.LM_SCALE_FLAG]

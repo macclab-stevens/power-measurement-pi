@@ -144,7 +144,8 @@ def with_lm_rates(phases, ctx: Context, refuse) -> tuple:
     """(copies of `phases`, flags): an unrefused `generate` phase without profile rates gets `tokens_per_s` and
     `prefill_tokens_per_s` from its LM timing record (1000 / ms per token); one with both profile rates stays as is. Never divides
     by None: a record lacking a mode, no record, or one profile rate reaching here unrefused raises ValueError (`refused_phases`
-    prevents it)."""
+    prevents it). A record from a calibrated `lm.load_lm_timing` gives the flag "LM timing calibrated (<file sha, 12 hex>)" in place
+    of `LM_SCALE_FLAG`."""
     out, flags = [], []
     for i, p in enumerate(phases):
         p = dict(p)
@@ -166,8 +167,10 @@ def with_lm_rates(phases, ctx: Context, refuse) -> tuple:
                     raise ValueError(f"{name}: no usable LM timing record, missing {', '.join(miss) if rec is not None else 'prefill, decode'}")
                 p["tokens_per_s"] = 1000.0 / rec.decode_ms_per_token
                 p["prefill_tokens_per_s"] = 1000.0 / rec.prefill_ms_per_token
-                if LM_SCALE_FLAG not in flags:
-                    flags.append(LM_SCALE_FLAG)
+                sha = getattr(rec, "calibration_sha256", None)       # Task 8: a calibrated record says so, with its file's sha
+                flag = f"LM timing calibrated ({sha[:12]})" if getattr(rec, "calibrated", False) and sha else LM_SCALE_FLAG
+                if flag not in flags:
+                    flags.append(flag)
         out.append(p)
     return out, flags
 

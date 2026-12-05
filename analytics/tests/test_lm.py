@@ -598,3 +598,50 @@ def test_committed_r7_lm_predictions_are_pinned_and_come_from_the_stored_coeffic
         for k, v in want.items():
             assert got[k] == pytest.approx(v, rel=1e-9), (cfg, k)
     assert m.decode_coef_.tolist() == meta["coefficients"]["decode_coef"]
+
+
+# ------------------------------------------------------------------ Phase 7 Task 8: the LM timing calibration
+
+def _lm_cal(tmp_path, pre=(1.5, 10.0, 0.1, 5), dec=(2.0, 3.0, 0.1, 5)):
+    """A calibration file: per mode (scale, offset_ms, rel, n); None for a null mode."""
+    modes = {m: None if v is None else {"scale": v[0], "offset_ms": v[1], "rel": v[2], "n": v[3]} for m, v in (("prefill", pre), ("decode", dec))}
+    p = tmp_path / "lmcal.json"
+    p.write_text(json.dumps({"schema": lm.LM_CAL_SCHEMA, "method": "affine-lolo", "modes": modes}))
+    return p
+
+
+def test_load_lm_timing_applies_the_calibration_per_mode(tmp_path):
+    _timing(tmp_path, "d.json", "decode", mean=50.0)
+    _timing(tmp_path, "p.json", "prefill", mean=1280.0)                    # frame 1280 ms, seq 128
+    cal = lm.load_lm_timing_calibration(_lm_cal(tmp_path))
+    r = lm.load_lm_timing(tmp_path, calibration=cal)[("smollm2-135m", 128, "fp32", 2400)]
+    assert r.prefill_ms_per_token == pytest.approx((1.5 * 1280.0 + 10.0) / 128)      # calibrated frame time / seq
+    assert r.decode_ms_per_token == pytest.approx(2.0 * 50.0 + 3.0)
+    assert r.calibrated and r.calibration_sha256 == cal["sha256"] and len(cal["sha256"]) == 64
+    raw = lm.load_lm_timing(tmp_path)[("smollm2-135m", 128, "fp32", 2400)]
+    assert (raw.prefill_ms_per_token, raw.decode_ms_per_token, raw.calibrated, raw.calibration_sha256) == (10.0, 50.0, False, None)
+
+
+def test_load_lm_timing_null_mode_stays_raw_and_the_record_is_not_calibrated(tmp_path):
+    _timing(tmp_path, "d.json", "decode", mean=50.0)
+    _timing(tmp_path, "p.json", "prefill", mean=1280.0)
+    cal = lm.load_lm_timing_calibration(_lm_cal(tmp_path, pre=None))
+    r = lm.load_lm_timing(tmp_path, calibration=cal)[("smollm2-135m", 128, "fp32", 2400)]
+    assert r.prefill_ms_per_token == 10.0 and r.decode_ms_per_token == pytest.approx(103.0) and not r.calibrated
+    only = tmp_path / "o"
+    only.mkdir()
+    _timing(only, "d.json", "decode", mean=50.0)                           # a decode-only record: calibrated when its one mode is
+    assert lm.load_lm_timing(only, calibration=cal)[("smollm2-135m", 128, "fp32", 2400)].calibrated
+
+
+def test_load_lm_timing_calibration_validates(tmp_path):
+    import lockbox
+    for bad in (dict(pre=(0.0, 1.0, 0.1, 5)), dict(pre=(float("nan"), 1.0, 0.1, 5)), dict(dec=(1.0, 1.0, 1.0, 5)), dict(dec=(1.0, float("inf"), 0.1, 5))):
+        with pytest.raises(lockbox.LockboxError):
+            lm.load_lm_timing_calibration(_lm_cal(tmp_path, **bad))
+    p = tmp_path / "x.json"
+    p.write_text(json.dumps({"schema": "nope", "modes": {}}))
+    with pytest.raises(lockbox.LockboxError, match="schema"):
+        lm.load_lm_timing_calibration(p)
+    with pytest.raises(lockbox.LockboxError):
+        lm.load_lm_timing_calibration(tmp_path / "missing.json")
