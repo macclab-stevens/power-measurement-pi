@@ -1007,3 +1007,159 @@ def test_the_composer_reuses_the_tiers_lm_context_and_the_one_tier_path():
     src = inspect.getsource(r7freeze.predict_mission)
     assert "tiers.lm_context(" in src and "lm_has_data" not in src.replace("tctx.lm_has_data", "")        # X3: no second copy of the LM-side fields
     assert "tiers.refused_phases(" in src and "tiers.with_lm_rates(" in src and "tiers.llm_blind_support(" in src
+
+
+# ------------------------------------------------------------------ PROTOCOL final amendment (Task 9)
+
+SHA = {"table_sha": "ab" * 32, "exit_sha": "cd" * 32}
+MAN = {"date": "2026-12-05", "prereg_commit": "2852555457d39d77853e3e071fb1389ca639de7b", "table_file": "frozen/table.parquet",
+       **SHA, "n_configs": 321, "n_models": 17, "changes": "none",
+       "timing_day": {"start": "2026-12-04T21:37", "end": "2026-12-05T03:10"},
+       "cross_day": {"d1": "2026-12-02", "d2": "2026-12-04"},
+       "p7_2": [{"holdout": "lockbox6", "timing_end": "2026-12-04T23:50", "monsoon_start": "2026-12-05T01:05", "monsoon_end": "2026-12-05T20:00"},
+                {"holdout": "lmhold", "timing_end": "2026-12-05T03:10", "monsoon_start": "2026-12-05T21:00", "monsoon_end": "2026-12-06T06:00"},
+                {"holdout": "mission3", "timing_end": "2026-12-04T23:50", "monsoon_start": "2026-12-05T01:05", "monsoon_end": "2026-12-05T20:00"},
+                {"holdout": "lmgen", "timing_end": "2026-12-05T03:10", "monsoon_start": "2026-12-05T21:00", "monsoon_end": "2026-12-06T06:00"}]}
+GOOD_P72 = [{"holdout": h, "timing_end": "2026-12-04T10:00", "monsoon_start": "2026-12-06T09:00", "monsoon_end": "2026-12-06T20:00"}
+            for h in ("lockbox6", "mission3", "lmhold", "lmgen")]
+NOT_MET = {c: "not met" for c in ("P3_a", "P3_b", "P4_a", "P4_b", "P4_c")}
+
+
+def amend(rules=None, **man):
+    return r7freeze.protocol_amendment(rules or r7freeze.freeze_rules(exits(), PERIPHERAL, 0.25), {**MAN, **man})
+
+
+def flat(t):
+    return " ".join(t.split())
+
+
+def test_amendment_fields_filled_and_no_braces():
+    t = amend()
+    assert "{" not in t and "}" not in t
+    for v in ("2026-12-05", MAN["prereg_commit"], "frozen/table.parquet", "ab" * 32, "cd" * 32, "321 configurations", "17 base models"):
+        assert v in t
+    assert "M = 25 % (the default; Ruling 58)" in t and "`--bundle r7` selects R7" in t and t.startswith("- **2026-12-05, R7 final form")
+    assert "Changes before the freeze: none." in t
+
+
+def test_amendment_margin_label_only_for_the_default():
+    t = amend(r7freeze.freeze_rules(exits(), PERIPHERAL, 0.30))
+    assert "M = 30 %" in t and "Ruling 58" not in t.split("M = 30 %")[1][:40]
+
+
+def test_amendment_all_met_wording():
+    t = flat(amend())
+    assert "int8 enabled (P3-a met)" in t and "follow the general rules (P3-b met)" in t
+    assert "gated candidates" in t and "calibrated LLM enabled (P4-c met)" in t
+    assert "BATTERY_READY_VIT has no gated rows" not in t and "int8 rows" not in t
+
+
+def test_amendment_all_not_met_wording_and_consequences():
+    t = flat(amend(r7freeze.freeze_rules(exits(**NOT_MET), PERIPHERAL, 0.25)))
+    assert "int8 refused (P3-a not met)" in t and "capped at wide (P3-b not met)" in t
+    assert "exploratory (P4-a not met, P4-b not met)" in t and "calibrated LLM refused (P4-c not met)" in t
+    assert "enabled (P3-a" not in t
+    assert "are scored for refusal correctness and are exploratory" in t
+    assert "BATTERY_READY_VIT is not evaluable" in t and "BATTERY_READY_LLM is not evaluable" in t
+    assert "timed LLM requests are refused" in t
+
+
+def test_amendment_not_evaluable_and_deferred_statuses_print():
+    t = flat(amend(r7freeze.freeze_rules(exits(P3_a="not evaluable", P4_c="deferred"), PERIPHERAL, 0.25)))
+    assert "int8 refused (P3-a not evaluable)" in t and "calibrated LLM refused (P4-c deferred)" in t
+
+
+def test_amendment_real_outcome_combination():
+    """The committed exit_checks.csv: int8 and ViT not met, P4-a not met with P4-b met, P4-c met."""
+    r = r7freeze.freeze_rules(r7freeze.load_exit_checks(), None, 0.25)
+    t = flat(amend(r))
+    assert "int8 refused (P3-a not met)" in t and "capped at wide (P3-b not met)" in t
+    assert "blind LLM exploratory (P4-a not met, P4-b met)" in t and "calibrated LLM enabled (P4-c met)" in t
+    assert "BATTERY_READY_VIT is not evaluable" in t and "BATTERY_READY_LLM is not evaluable" in t
+    assert "scores blind candidates" not in t and "no LLM blind candidate" in t
+
+
+def test_amendment_blind_candidates_wording_follows_rules():
+    assert "the LLM holdout scores blind candidates under the LLM support rule" in flat(amend())
+
+
+def test_amendment_peripheral_units_listed():
+    r = r7freeze.freeze_rules(exits(), PERIPHERAL, 0.25)
+    r["peripheral_reproducible"] = {"camera:a": False, "radio:b": False, "radio:c": True}
+    assert "not reproducible: camera:a, radio:b." in flat(amend(r))
+    r["peripheral_reproducible"] = {"radio:b": True}
+    t = flat(amend(r))
+    assert "not reproducible: none." in t and "every peripheral unit it uses is reproducible" in t
+
+
+def test_amendment_changes_list():
+    assert "Changes before the freeze: A; B." in flat(amend(changes=["A", "B"]))
+
+
+def test_amendment_sealing_procedure_exact():
+    t = flat(amend())
+    for s in ("stays on the EliteBook in runs/p7", "until both tags exist", "orchestrator pass/fail/stage lines", "re-run failures",
+              "sha256 manifest of runs/p7", "recorded in the freeze commit message and in PROTOCOL.md",
+              "requires a ruling made without reading cell data", "replaces freeze-before-measure for this round only", "Ruling 82",
+              "for this Pi 5 unit", "the M3A radio block", "G1-G3", "the freeze fills this field"):
+        assert s in t, s
+    assert "was not read" not in t and "every P7-2 condition held" not in t
+    assert "ef" * 32 in amend(sealed_sha="ef" * 32) and "the freeze fills this field" not in amend(sealed_sha="ef" * 32)
+
+
+def test_p7_2_status_per_holdout_and_times():
+    t = flat(amend())
+    assert "timing day 2026-12-04T21:37 to 2026-12-05T03:10" in t and "d1 2026-12-02, d2 2026-12-04" in t
+    assert "lockbox6: nominal" in t and "timing ended 2026-12-04T23:50, Monsoon cells 2026-12-05T01:05 to 2026-12-05T20:00" in t
+    assert "lmhold: not met" in t and "same calendar day" in t
+    assert "optimistic relative to the pre-registered design" in t and "flagged" in t
+
+
+def test_p7_2_met_has_no_consequence_sentence():
+    t = flat(amend(p7_2=GOOD_P72))
+    assert "lockbox6: met" in t and "optimistic" not in t
+
+
+def test_p7_2_classifier():
+    f = r7freeze.p7_2_status
+    assert f("2026-12-04T10:00", "2026-12-06T09:00", "2026-12-06T20:00") == "met"
+    assert f("2026-12-04T23:50", "2026-12-05T01:05", "2026-12-05T20:00") == "nominal"
+    assert f("2026-12-05T03:10", "2026-12-05T21:00", "2026-12-06T06:00") == "not met"
+    assert f("2026-12-04T10:00", "2026-12-04T08:00", "2026-12-04T20:00") == "not met"
+
+
+def test_p7_2_after_session_start_and_tz_guard():
+    f = r7freeze.p7_2_status
+    assert f("2026-12-07T10:00", "2026-12-05T01:00", "2026-12-05T20:00") == "not met"      # timing ended after the session
+    assert f("2026-12-04T10:00", "2026-12-05T01:00", "2026-12-05T20:00") == "nominal"      # 15 h before
+    assert f("2026-12-04T10:00+00:00", "2026-12-06T01:00+00:00", "2026-12-06T20:00+00:00") == "met"
+    with pytest.raises(ValueError):
+        f("2026-12-04T10:00", "2026-12-06T01:00+00:00", "2026-12-06T20:00+00:00")
+
+
+def test_amendment_requires_every_holdout_and_states_the_day_move():
+    assert "The timing day moved from Dec 6 to Dec 4 (Ruling 81)" in flat(amend())
+    with pytest.raises(ValueError, match="lmgen"):
+        amend(p7_2=[r for r in MAN["p7_2"] if r["holdout"] != "lmgen"])
+
+
+def test_amendment_rejects_bad_inputs():
+    with pytest.raises(ValueError):
+        amend(table_sha="")
+    with pytest.raises(ValueError):
+        amend(exit_sha="xyz")
+    with pytest.raises(ValueError):
+        amend(sealed_sha="short")
+    with pytest.raises(KeyError):
+        r7freeze.protocol_amendment(r7freeze.freeze_rules(exits(), PERIPHERAL, 0.25), {k: v for k, v in MAN.items() if k != "p7_2"})
+
+
+def test_docs_battery_ready_r7_section():
+    t = flat((REPO / "docs" / "battery-ready.md").read_text())
+    sec = t[t.index("## R7 final form"):]
+    for s in ("for this Pi 5 unit", "stays on the EliteBook in runs/p7", "orchestrator pass/fail/stage lines",
+              "requires a ruling made without reading cell data", "recorded in the freeze commit message and in PROTOCOL.md",
+              "measured before the freeze", "not evaluable"):
+        assert s in sec, s
+    assert "tier_of` is not wired into `mission-predict` yet" not in t and "In the R6 default" not in t
+    assert "the R7 quote path added by Task 8b" in sec

@@ -130,4 +130,31 @@ Language models (Pi-only timing smoke runs, no energy yet): smollm2-135m decode 
   G-band and G-peak use calibrated rows only; without it they pool all rows and the output says "pooled across tiers".
 - **NaN.** A NaN (or a missing column) in ape, covered or half_width_rel fails that gate for that group, with a reason; it never passes.
 - **Static-MAC share.** The 99 % criterion uses the op graph's flops column; flops = 2 x MACs, so the share is the static-MAC share.
-- **Follow-up.** `tier_of` is not wired into `mission-predict` yet.
+- **Follow-up.** `mission-predict` applies `tiers.quote_context` and `tiers.quote_tiers` (`cli.py`, `lockbox5.py`); printing the full tier per quote stays a follow-up.
+
+## R7 final form (Phase 7; `docs/superpowers/plans/2026-12-04-r7-phase7.md`)
+
+The R7 quote is finished by the Phase 7 freeze. Its rules are fixed in the plan's pre-registered section and recorded in
+`reports/r7/frozen/rules.json` and the PROTOCOL.md final amendment (`r7freeze.protocol_amendment` renders it from the freeze outcome).
+
+- **What the quote does (P7-5).** The tier order is refuse, ViT cap, calibrated, blind-supported, wide. Wide quotes carry a band of at
+  least +-M and never enter a gate. int8 is quoted only when exit P3-a is met; ViT families are capped at wide unless P3-b is met;
+  blind LLM quotes stay refused (Ruling 33) whatever P4-a / P4-b say; a timed LLM needs P4-c; fp16 stays refused. The R7 bundle is
+  selected with `mission-predict --bundle r7`, the R7 quote path added by Task 8b; the default stays R6, so the R6 quote and `battery-ready --round r6` are unchanged.
+- **Flags (P7-6).** `BATTERY_READY_CALIBRATED`, `_CORE`, `_VIT` and `_LLM` come from `cli.py battery-ready --round r7`, in the margin
+  M = 25 % unless the freeze recorded another value: calibrated worst energy error <= M/2, blind-supported worst <= M, mission
+  band coverage >= 80 % with median half-width <= M/3, peak-envelope coverage >= 90 %, at least 3 rows per gate (fewer: not
+  evaluable, which counts as not met). Spent holdouts (lockboxes 1-5, missions P1-P3 and Q1-Q3) never feed a flag.
+- **Refusals have consequences.** With P3-a not met, int8 rows are exploratory (scored for refusal correctness only); with P3-b not
+  met, ViT rows are capped at wide and exploratory, so `BATTERY_READY_VIT` is not evaluable (counts as not met); with P4-a / P4-b not
+  met, blind LLM rows are exploratory and `BATTERY_READY_LLM` is not evaluable; P5-a applies per peripheral unit; fp16 stays
+  refused (Ruling 34). The quotes and the frozen fit hold for this Pi 5 unit.
+- **How it was frozen.** Training uses post-fix data only (v3 onward; v1, v2 and lockbox 1 excluded, files kept). The Phase 7
+  holdouts were measured before the freeze with the data sealed (the user's decision, Ruling 82); this replaces
+  freeze-before-measure for this round only. The data stays on the EliteBook in runs/p7; nothing is packaged, copied, derived, QC'd
+  or aligned by the controller or any agent until both tags exist; the controller reads only orchestrator pass/fail/stage lines, as
+  needed to re-run failures; a sha256 manifest of runs/p7 is taken before unsealing and recorded in the freeze commit message and in
+  PROTOCOL.md; any choice change after cells started requires a ruling made without reading cell data.
+- **Timing day (Ruling 91).** The amendment prints the actual timing and Monsoon timestamps and the P7-2 status per holdout (met /
+  nominal / not met). Calibrated-tier results of a holdout whose timing was not on a clearly different day from its Monsoon session
+  are optimistic relative to the pre-registered design and are flagged.
