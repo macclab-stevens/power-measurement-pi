@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -127,7 +128,7 @@ def _make_synth_env(
         )
     )
 
-    # 3 rail checks (including one == 0.25 at threshold), 2 groups, one -> fail line
+    # 3 rail checks (including one == 0.25 at threshold), 2 groups, one -> fail line per group
     (rerun / "chain_log.txt").write_text(
         "2026-12-06T00:31:56-05:00 chain: 3V3_SYS median 0.15000000 A (before g1)\n"
         "[matrix] 2 cells pending in 1 rounds\n"
@@ -135,9 +136,10 @@ def _make_synth_env(
         "[cell] cell_b -> fail stage=timeout\n"
         "2026-12-06T00:34:53-05:00 chain: g1 rc=1 2026-12-06 00:34:53,513 [matrix] done: {'cells': 2, 'ok': 1, 'aborted': None}\n"
         "2026-12-06T00:35:03-05:00 chain: 3V3_SYS median 0.25000000 A (before g2)\n"
-        "[matrix] 1 cells pending in 1 rounds\n"
+        "[matrix] 2 cells pending in 1 rounds\n"
         "[cell] cell_c -> ok in 12.0 s\n"
-        "2026-12-06T00:36:00-05:00 chain: g2 rc=0 2026-12-06 00:36:00,100 [matrix] done: {'cells': 1, 'ok': 1, 'aborted': None}\n"
+        "[cell] cell_d -> fail stage=oom\n"
+        "2026-12-06T00:36:00-05:00 chain: g2 rc=1 2026-12-06 00:36:00,100 [matrix] done: {'cells': 2, 'ok': 1, 'aborted': None}\n"
         "2026-12-06T00:37:00-05:00 chain: 3V3_SYS median 0.14500000 A (after the last group)\n"
         "2026-12-06T00:37:00-05:00 chain: all done\n"
     )
@@ -322,11 +324,13 @@ def test_rail_table_and_group_outcomes(tmp_path: Path):
     text = out.read_text()
 
     # Rail checks: 0.15 -> yes, 0.25 (at threshold!) -> no, 0.145 -> yes
-    assert "0.15000000" in text and "| yes |" in text
-    assert "0.25000000 | no |" in text
-    # Group outcomes: g1 has 2 cells, 1 ok, 1 failed; g2 has 1 cell, 1 ok, 0 failed
+    assert "| before g1 | 0.15000000 | yes |" in text
+    assert "| before g2 | 0.25000000 | no |" in text
+    assert "| after the last group | 0.14500000 | yes |" in text
+    # Group outcomes: g1 has 2 cells, 1 ok, 1 failed; g2 has 2 cells, 1 ok, 1 failed
     assert "| g1 | 2 | 1 | 1 |" in text
-    assert "| g2 | 1 | 1 | 0 |" in text
+    assert "| g2 | 2 | 1 | 1 |" in text
+    assert "Failed cells outside any group" not in text
 
 
 def test_camcheck_sentence_equivalent_and_non_equivalent(tmp_path: Path):
@@ -392,9 +396,9 @@ def test_missions_fault_mapping_and_missing_first_run(tmp_path: Path):
     mod.generate_report(reports, out, exp_py, first_run_fn=_fake_first_run)
     text = out.read_text()
     # M3A has no F cells -> — for F
-    assert "| mission3 | M3A | — |" in text
+    assert "| mission3 | M3A | spec | — | — → 0.0 | — → 100.0 |" in text
     # M3B maps _m2_r00 -> _r00: truth 12000 -> 10200 (-15.00%), ape 16.7 -> 2.0, cov 100.0 -> 100.0
-    assert "| mission3 | M3B | -15.00 | 16.7 → 2.0 | 100.0 → 100.0 |" in text
+    assert "| mission3 | M3B | spec | -15.00 | 16.7 → 2.0 | 100.0 → 100.0 |" in text
 
 
 def test_peak_misses_only_gated_uncovered_and_over_pct(tmp_path: Path):
@@ -465,8 +469,205 @@ def test_missing_column_exits_1_with_error_and_no_output(tmp_path: Path):
     assert proc.returncode == 1
     combined = (proc.stderr + proc.stdout).strip()
     assert "error:" in combined
-    assert "ape" in combined
+    assert "lockbox6_energy.csv" in combined
+    assert "missing required column(s): ape" in combined
     assert not out.exists()
+
+
+def test_missing_input_file_exits_1_with_error_and_no_output(tmp_path: Path):
+    reports, exp_py = _make_synth_env(tmp_path)
+    missing_path = reports / "rerun" / "camcheck.json"
+    missing_path.unlink()
+
+    out = tmp_path / "should_not_exist.md"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT_PATH),
+            "--reports",
+            str(reports),
+            "--out",
+            str(out),
+            "--host-experiment",
+            str(exp_py),
+        ],
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 1
+    combined = (proc.stderr + proc.stdout).strip()
+    assert "error:" in combined
+    assert "camcheck.json" in combined
+    assert not out.exists()
+
+
+def test_ungrouped_fail_lines_reported(tmp_path: Path):
+    mod = load_phase7_report()
+    reports, exp_py = _make_synth_env(tmp_path)
+    (reports / "rerun" / "chain_log.txt").write_text(
+        "[cell] orphan_before -> fail stage=boot\n"
+        "2026-12-06T00:31:56-05:00 chain: 3V3_SYS median 0.15000000 A (before g1)\n"
+        "[cell] cell_a -> ok in 10.0 s\n"
+        "[cell] cell_b -> fail stage=timeout\n"
+        "2026-12-06T00:34:53-05:00 chain: g1 rc=1 2026-12-06 00:34:53,513 [matrix] done: {'cells': 2, 'ok': 1, 'aborted': None}\n"
+        "[cell] orphan_between -> fail stage=cleanup\n"
+        "2026-12-06T00:35:03-05:00 chain: 3V3_SYS median 0.14500000 A (before g2)\n"
+        "[cell] cell_c -> ok in 12.0 s\n"
+        "2026-12-06T00:36:00-05:00 chain: g2 rc=0 2026-12-06 00:36:00,100 [matrix] done: {'cells': 1, 'ok': 1, 'aborted': None}\n"
+        "2026-12-06T00:37:00-05:00 chain: all done\n"
+    )
+    out = tmp_path / "out.md"
+    mod.generate_report(reports, out, exp_py, first_run_fn=_fake_first_run)
+    text = out.read_text()
+    rules_sec = text.split("### Group outcomes")[1].split("### Camcheck")[0]
+    assert "| g1 | 2 | 1 | 1 |" in rules_sec
+    assert "| g2 | 1 | 1 | 0 |" in rules_sec
+    assert "Failed cells outside any group: 2 (orphan_before, orphan_between)" in rules_sec
+
+
+def test_section_11a_lmhold_split_by_phase(tmp_path: Path):
+    mod = load_phase7_report()
+    reports, exp_py = _make_synth_env(tmp_path)
+    out = tmp_path / "out.md"
+    mod.generate_report(reports, out, exp_py, first_run_fn=_fake_first_run)
+    text = out.read_text()
+    sec11_energy = text.split("## The camera fault: first run vs re-measurement (exploratory)")[1].split("### Missions")[0]
+    # lmhold timed/calibrated has separate decode and prefill rows (1 gated each)
+    assert "| lmhold | timed | calibrated | decode | 1 | 15.0 → 1.1 | 15.0 → 1.1 | 100.0 → 100.0 |" in sec11_energy
+    assert "| lmhold | timed | calibrated | prefill | 1 | 15.0 → 3.1 | 15.0 → 3.1 | 100.0 → 100.0 |" in sec11_energy
+
+
+def test_section_11b_per_request_mission_fault_rows(tmp_path: Path):
+    mod = load_phase7_report()
+    reports, exp_py = _make_synth_env(tmp_path)
+    c_lm_mis = [
+        ("lmgen", "G1", "lmgen_G1_2400_m2_r00", "llm", "spec", "blind-supported", "refuse", "exploratory", 2100.0, 1800.0, 2400.0, 2000.0, 0.05, True, 0.12, True, "", "not applicable"),
+        ("lmgen", "G1", "lmgen_G1_2400_m2_r00", "llm", "timed", "calibrated", "calibrated", "gated", 2000.0, 1800.0, 2200.0, 2000.0, 0.0, True, 0.10, True, "", "nominal"),
+    ]
+    f_lm_mis = [
+        ("lmgen", "G1", "lmgen_G1_2400_r00", "llm", "spec", "blind-supported", "refuse", "exploratory", 2100.0, 1800.0, 2400.0, 2200.0, 0.04545, True, 0.12, True, "", "not applicable"),
+        ("lmgen", "G1", "lmgen_G1_2400_r00", "llm", "timed", "calibrated", "calibrated", "gated", 2000.0, 1800.0, 2200.0, 2200.0, 0.0909, False, 0.10, True, "", "nominal"),
+    ]
+    pd.DataFrame(c_lm_mis, columns=MISSION_COLS).to_csv(reports / "rerun" / "lmhold_missions.csv", index=False)
+    pd.DataFrame(f_lm_mis, columns=MISSION_COLS).to_csv(reports / "lmhold_missions.csv", index=False)
+
+    out = tmp_path / "out.md"
+    mod.generate_report(reports, out, exp_py, first_run_fn=_fake_first_run)
+    text = out.read_text()
+    mis11 = text.split("## The camera fault: first run vs re-measurement (exploratory)")[1].split("### Missions")[1].split("### Peaks")[0]
+    # spec: F covered=True (100.0) -> C covered=True (100.0); timed: F covered=False (0.0) -> C covered=True (100.0)
+    assert "| lmgen | G1 | spec | -9.09 | 4.5 → 5.0 | 100.0 → 100.0 |" in mis11
+    assert "| lmgen | G1 | timed | -9.09 | 9.1 → 0.0 | 0.0 → 100.0 |" in mis11
+
+
+def test_section_11c_peaks_fault_counts_and_unmatched_dash(tmp_path: Path):
+    mod = load_phase7_report()
+    reports, exp_py = _make_synth_env(tmp_path)
+    c_l6_peaks = [
+        # lockbox6 spec: 2 gated rows (1 matched with F miss -> C miss, 1 unmatched), plus 1 exploratory matched
+        ("lockbox6", "lockbox6_L02_2400_m2_r00", "L02", "core", "spec", "blind-supported", "gated", 10.000, 11.250, False, ""),
+        ("lockbox6", "lockbox6_L03_1500_m2_r00", "L03", "core", "spec", "blind-supported", "gated", 9.000, 8.500, True, ""),
+        ("lockbox6", "lockbox6_L11_1500_m2_r00", "L11", "core", "spec", "wide", "exploratory", 10.000, 11.700, False, ""),
+        # mission3 spec: 1 gated row with NO F match at all -> all F-dependent cells must print —
+        ("mission3", "mission3_M3A_2400_m2_r00", "M3A", "core", "spec", "blind-supported", "gated", 9.000, 8.000, True, ""),
+    ]
+    f_l6_peaks = [
+        # L02 matched: F=12.500 -> C=11.250 (-10.00%), F covered=False -> C covered=False (1 -> 1)
+        ("lockbox6", "lockbox6_L02_2400_r00", "L02", "core", "spec", "blind-supported", "gated", 10.000, 12.500, False, ""),
+        # L11 matched (exploratory): F=13.000 -> C=11.700 (-10.00%)
+        ("lockbox6", "lockbox6_L11_1500_r00", "L11", "core", "spec", "wide", "exploratory", 10.000, 13.000, False, ""),
+    ]
+    pd.DataFrame(c_l6_peaks, columns=PEAK_COLS).to_csv(reports / "rerun" / "lockbox6_peaks.csv", index=False)
+    pd.DataFrame(f_l6_peaks, columns=PEAK_COLS).to_csv(reports / "lockbox6_peaks.csv", index=False)
+
+    out = tmp_path / "out.md"
+    mod.generate_report(reports, out, exp_py, first_run_fn=_fake_first_run)
+    text = out.read_text()
+    peaks11 = text.split("## The camera fault: first run vs re-measurement (exploratory)")[1].split("### Peaks")[1].split("## Open items")[0]
+    assert "| holdout | request | gated rows (C) | with a first-run match | misses F → C (matched) | median peak change (%, matched) | min peak change (%, matched) | max peak change (%, matched) |" in peaks11
+    assert "| lockbox6 | spec | 2 | 1 | 1 → 1 | -10.00 | -10.00 | -10.00 |" in peaks11
+    assert "| mission3 | spec | 1 | 0 | — | — | — | — |" in peaks11
+
+
+def test_non_empty_refusals_summary(tmp_path: Path):
+    mod = load_phase7_report()
+    reports, exp_py = _make_synth_env(tmp_path)
+    pd.DataFrame(
+        [
+            ("energy", "lockbox6", "L07", "", "spec", "refuse", "int8-static", 400.0, 440.0, 0.10),
+            ("energy", "lockbox6", "L08", "", "spec", "refuse", "int8-static", 300.0, 360.0, 0.20),
+            ("energy", "lockbox6", "L10", "", "spec", "refuse", "int8-dynamic", 500.0, 700.0, 0.40),
+            ("energy", "lockbox6", "L07", "", "timed", "refuse", "int8-static", 400.0, 420.0, 0.05),
+            ("energy", "lockbox6", "L08", "", "timed", "refuse", "int8-static", 300.0, 345.0, 0.15),
+        ],
+        columns=REFUSAL_COLS,
+    ).to_csv(reports / "rerun" / "lockbox6_refusals.csv", index=False)
+
+    out = tmp_path / "out.md"
+    mod.generate_report(reports, out, exp_py, first_run_fn=_fake_first_run)
+    text = out.read_text()
+    ref_sec = text.split("## Refusals and what they avoided (exploratory)")[1].split("## Wide-band")[0]
+    # spec: [0.10, 0.20, 0.40] -> median 20.0, max 40.0; timed: [0.05, 0.15] -> median 10.0, max 15.0
+    assert "| spec | 3 | 20.0 | 40.0 |" in ref_sec
+    assert "| timed | 2 | 10.0 | 15.0 |" in ref_sec
+
+
+def test_atomic_write_keeps_existing_out_and_leaves_no_temp_file(tmp_path: Path, monkeypatch):
+    mod = load_phase7_report()
+    reports, exp_py = _make_synth_env(tmp_path)
+    out_dir = tmp_path / "out_dir"
+    out_dir.mkdir()
+    out = out_dir / "existing.md"
+    out.write_text("prior report content\n", encoding="utf-8")
+
+    # Failure 1: missing input column before write
+    l6_path = reports / "rerun" / "lockbox6_energy.csv"
+    pd.read_csv(l6_path).drop(columns=["ape"]).to_csv(l6_path, index=False)
+    with pytest.raises(mod.ReportError):
+        mod.generate_report(reports, out, exp_py, first_run_fn=_fake_first_run)
+    assert out.read_text(encoding="utf-8") == "prior report content\n"
+    assert [p.name for p in out_dir.iterdir()] == ["existing.md"]
+
+    # Failure 2: os.replace fails mid-atomic-write -> existing out untouched and temp file cleaned up
+    reports2, exp_py2 = _make_synth_env(tmp_path / "ok_case")
+    def _boom_replace(_src, _dst):
+        raise OSError("simulated replace failure")
+    monkeypatch.setattr(os, "replace", _boom_replace)
+    with pytest.raises(OSError, match="simulated replace failure"):
+        mod.generate_report(reports2, out, exp_py2, first_run_fn=_fake_first_run)
+    assert out.read_text(encoding="utf-8") == "prior report content\n"
+    assert [p.name for p in out_dir.iterdir()] == ["existing.md"]
+
+
+def test_main_unexpected_exception_prints_error_and_exits_1(tmp_path: Path, monkeypatch, capsys):
+    mod = load_phase7_report()
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("unexpected boom")
+    monkeypatch.setattr(mod, "generate_report", _boom)
+    rc = mod.main(["--reports", str(tmp_path), "--out", str(tmp_path / "o.md"), "--host-experiment", str(tmp_path / "e.py")])
+    assert rc == 1
+    captured = capsys.readouterr()
+    assert captured.err.strip() == "error: RuntimeError: unexpected boom"
+
+
+def test_tier_and_role_uniqueness_sorted_slash_joined(tmp_path: Path):
+    mod = load_phase7_report()
+    reports, exp_py = _make_synth_env(tmp_path)
+    # Add two rows for M3A spec with different tiers and roles (in unsorted order)
+    c_l6_mis = [
+        ("mission3", "M3A", "mission3_M3A_2400_m2_r00", "core", "spec", "wide", "wide", "gated", 2700.0, 2500.0, 2900.0, 2700.0, 0.0, True, 0.05, True, "", ""),
+        ("mission3", "M3A", "mission3_M3A_2400_m2_r01", "core", "spec", "blind-supported", "blind-supported", "exploratory", 2700.0, 2500.0, 2900.0, 2700.0, 0.0, True, 0.05, True, "", ""),
+    ]
+    pd.DataFrame(c_l6_mis, columns=MISSION_COLS).to_csv(reports / "rerun" / "lockbox6_missions.csv", index=False)
+
+    out = tmp_path / "out.md"
+    mod.generate_report(reports, out, exp_py, first_run_fn=_fake_first_run)
+    text = out.read_text()
+    comp_mis = text.split("### Missions")[1].split("## Energy accuracy")[0]
+    acc_mis = text.split("## Energy accuracy (confirmatory)")[1].split("### Missions")[1].split("## Peaks")[0]
+    assert "| mission3 | M3A | 2 | blind-supported / wide | exploratory / gated |" in comp_mis
+    assert "| mission3 | M3A | spec | blind-supported / wide | exploratory / gated | 2 |" in acc_mis
 
 
 def test_real_files_read_only_to_tmp_path(tmp_path: Path):

@@ -5,9 +5,11 @@ import argparse
 import ast
 import json
 import math
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -56,7 +58,7 @@ RAIL_CONST_RE = re.compile(r"^RAIL_3V3_MAX_A\s*=\s*([0-9.]+)", re.MULTILINE)
 RAIL_LOG_RE = re.compile(
     r"^(\S+)\s+chain:\s+3V3_SYS\s+median\s+([0-9.]+)\s+A\s+\(([^)]+)\)\s*$"
 )
-CELL_FAIL_RE = re.compile(r"^\[cell\]\s+\S+\s+->\s+fail\b")
+CELL_FAIL_RE = re.compile(r"^\[cell\]\s+(\S+)\s+->\s+fail\b")
 MATRIX_DONE_RE = re.compile(r"\[matrix\]\s+done:\s*(\{.*\})\s*$")
 GROUP_DONE_RE = re.compile(r"^\S+\s+chain:\s+(\S+)\s+rc=(\d+)\b(.*)$")
 GATE_LINE_RE = re.compile(r"^\s*(\S+)\s+(PASS|FAIL)\s+(.*?)\s+\[([A-Z0-9_]+)\]\s*$")
@@ -169,11 +171,13 @@ def parse_chain_log(
     text: str,
     rail_threshold: float,
     source_name: str = "chain_log.txt",
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Parse rail checks and per-group cell outcomes from chain_log.txt."""
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+    """Parse rail checks, per-group cell outcomes, and ungrouped fail cell IDs from chain_log.txt."""
     rail_checks: list[dict[str, Any]] = []
     group_outcomes: list[dict[str, Any]] = []
-    fail_count = 0
+    ungrouped_fails: list[str] = []
+    pending_fails: list[str] = []
+    in_group = False
     last_matrix_done: dict[str, Any] | None = None
 
     for line in text.splitlines():
@@ -182,6 +186,9 @@ def parse_chain_log(
             continue
         rail_match = RAIL_LOG_RE.match(stripped)
         if rail_match:
+            if pending_fails:
+                ungrouped_fails.extend(pending_fails)
+                pending_fails = []
             current_str = rail_match.group(2)
             current_val = float(current_str)
             rail_checks.append(
@@ -193,12 +200,17 @@ def parse_chain_log(
                     "below_threshold": current_val < rail_threshold,
                 }
             )
-            fail_count = 0
+            in_group = True
             last_matrix_done = None
             continue
 
-        if CELL_FAIL_RE.match(stripped):
-            fail_count += 1
+        fail_match = CELL_FAIL_RE.match(stripped)
+        if fail_match:
+            cell_id = fail_match.group(1)
+            if in_group:
+                pending_fails.append(cell_id)
+            else:
+                ungrouped_fails.append(cell_id)
             continue
 
         done_only = MATRIX_DONE_RE.match(stripped)
@@ -233,13 +245,17 @@ def parse_chain_log(
                     "group": group_name,
                     "cells": int(done_dict["cells"]),
                     "ok": int(done_dict["ok"]),
-                    "failed": fail_count,
+                    "failed": len(pending_fails),
                 }
             )
-            fail_count = 0
+            in_group = False
+            pending_fails = []
             last_matrix_done = None
 
-    return rail_checks, group_outcomes
+    if pending_fails:
+        ungrouped_fails.extend(pending_fails)
+
+    return rail_checks, group_outcomes, ungrouped_fails
 
 
 def parse_battery_ready(text: str) -> list[dict[str, str]]:
@@ -304,6 +320,7 @@ def render_rules_section(
     group_outcomes: list[dict[str, Any]],
     camcheck: dict[str, Any],
     rail_threshold_str: str,
+    ungrouped_fails: Iterable[str] = (),
 ) -> list[str]:
     """Render Section 2: Rules outcome (Ruling 109)."""
     lines: list[str] = [
@@ -320,6 +337,9 @@ def render_rules_section(
     lines.extend(["", "### Group outcomes", ""])
     group_rows = [[g["group"], g["cells"], g["ok"], g["failed"]] for g in group_outcomes]
     lines.extend(_md_table(["group", "cells", "ok", "failed"], group_rows))
+    ungrouped = list(ungrouped_fails)
+    if ungrouped:
+        lines.extend(["", f"Failed cells outside any group: {len(ungrouped)} ({', '.join(ungrouped)})"])
 
     lines.extend(["", "### Camcheck", ""])
     cam_rows: list[list[Any]] = []
@@ -384,6 +404,12 @@ def render_battery_ready_section(
     return lines
 
 
+def _join_distinct(series: pd.Series) -> str:
+    """Return sorted distinct non-empty string values joined by ' / '."""
+    vals = sorted({str(v) for v in series.dropna() if str(v) != ""})
+    return " / ".join(vals)
+
+
 def render_composition_section(
     l6_energy: pd.DataFrame,
     lm_energy: pd.DataFrame,
@@ -397,7 +423,7 @@ def render_composition_section(
     l6_dedup_records: list[dict[str, Any]] = []
     for cfg_id, g in l6_infer.groupby("id", sort=True):
         first = g.iloc[0]
-        tiers = {str(r["request"]): str(r["tier"]) for _, r in g.iterrows()}
+        tiers = {str(req): _join_distinct(sub["tier"]) for req, sub in g.groupby("request", sort=False)}
         l6_dedup_records.append(
             {
                 "id": cfg_id,
@@ -460,7 +486,10 @@ def render_composition_section(
     lm_rows: list[list[Any]] = []
     for cfg_id, g in lm_energy.groupby("id", sort=True):
         first = g.iloc[0]
-        tiers = {(str(r["request"]), str(r["phase"])): str(r["tier"]) for _, r in g.iterrows()}
+        tiers = {
+            (str(req), str(ph)): _join_distinct(sub["tier"])
+            for (req, ph), sub in g.groupby(["request", "phase"], sort=False)
+        }
         lm_rows.append(
             [
                 cfg_id,
@@ -486,11 +515,10 @@ def render_composition_section(
     mis_rows: list[list[Any]] = []
     for (holdout, mission), g in missions.groupby(["holdout", "mission"], sort=True):
         cells_n = int(g["cell_id"].dropna().astype(str).loc[lambda s: s != ""].nunique())
-        by_req = {str(r["request"]): r for _, r in g.iterrows()}
         tail: list[Any] = []
         for req in mis_reqs:
-            row = by_req.get(req)
-            tail.extend([str(row["tier"]), str(row["role"])] if row is not None else ["", ""])
+            sub = g[g["request"].astype(str) == req]
+            tail.extend([_join_distinct(sub["tier"]), _join_distinct(sub["role"])] if not sub.empty else ["", ""])
         mis_rows.append([holdout, mission, cells_n, *tail])
     mis_headers = ["holdout", "mission", "cells"]
     for req in mis_reqs:
@@ -579,12 +607,11 @@ def render_energy_accuracy_section(
     lines.extend(["", "### Missions", ""])
     mis_rows: list[list[Any]] = []
     for (holdout, mission, req), g in missions.groupby(["holdout", "mission", "request"], sort=True):
-        first = g.iloc[0]
         cells_n = int(g["cell_id"].dropna().astype(str).loc[lambda s: s != ""].nunique())
         med_s, max_s, cov_s = _energy_stats(g)
         hw = g["half_width_rel"].dropna()
         hw_s = _fmt_pct1(hw.median()) if not hw.empty else ""
-        mis_rows.append([holdout, mission, req, first["tier"], first["role"], cells_n, med_s, max_s, cov_s, hw_s])
+        mis_rows.append([holdout, mission, req, _join_distinct(g["tier"]), _join_distinct(g["role"]), cells_n, med_s, max_s, cov_s, hw_s])
     lines.extend(
         _md_table(
             [
@@ -829,7 +856,7 @@ def render_camera_fault_section(
             truth_rows.append([name, len(valid_t), _fmt_pct2(chg.median()), _fmt_pct2(chg.min()), _fmt_pct2(chg.max())])
 
         gated_c = joined[joined["role_c"] == "gated"]
-        for (req, tier), g in gated_c.groupby(["request", "tier_c"], sort=True):
+        for (req, tier, phase), g in gated_c.groupby(["request", "tier_c", "phase"], sort=True):
             ape_f = g["ape_f"].dropna()
             ape_c = g["ape_c"].dropna()
             med_f = _fmt_pct1(ape_f.median()) if not ape_f.empty else ""
@@ -841,7 +868,7 @@ def render_camera_fault_section(
             cov_f = _fmt_pct1(cov_f_s.astype(float).mean()) if not cov_f_s.empty else ""
             cov_c = _fmt_pct1(cov_c_s.astype(float).mean()) if not cov_c_s.empty else ""
             gated_rows.append(
-                [name, req, tier, len(g), f"{med_f} → {med_c}", f"{max_f} → {max_c}", f"{cov_f} → {cov_c}"]
+                [name, req, tier, phase, len(g), f"{med_f} → {med_c}", f"{max_f} → {max_c}", f"{cov_f} → {cov_c}"]
             )
 
     lines.extend(
@@ -853,7 +880,7 @@ def render_camera_fault_section(
     lines.append("")
     lines.extend(
         _md_table(
-            ["holdout", "request", "tier", "gated in C", "median APE F → C (%)", "max APE F → C (%)", "coverage F → C (%)"],
+            ["holdout", "request", "tier", "phase", "gated in C", "median APE F → C (%)", "max APE F → C (%)", "coverage F → C (%)"],
             gated_rows,
         )
     )
@@ -871,14 +898,14 @@ def render_camera_fault_section(
         suffixes=("_c", "_f"),
     )
     mis_rows: list[list[Any]] = []
-    for (holdout, mission), g in m_joined.groupby(["holdout_c", "mission_c"], sort=True):
+    for (holdout, mission, req), g in m_joined.groupby(["holdout_c", "mission_c", "request"], sort=True):
         valid_f = g[g["truth_J_f"].notna()]
         c_ape = g["ape_c"].dropna()
         c_med = _fmt_pct1(c_ape.median()) if not c_ape.empty else ""
         c_cov_b = _to_bool_series(g.loc[c_ape.index, "covered_c"]).dropna() if not c_ape.empty else pd.Series(dtype=float)
         c_cov = _fmt_pct1(c_cov_b.astype(float).mean()) if not c_cov_b.empty else ""
         if valid_f.empty:
-            mis_rows.append([holdout, mission, "—", f"— → {c_med}", f"— → {c_cov}"])
+            mis_rows.append([holdout, mission, req, "—", f"— → {c_med}", f"— → {c_cov}"])
         else:
             cells = valid_f.drop_duplicates(subset=["cell_id_c"])
             valid_t = cells[(cells["truth_J_f"] != 0) & (cells["truth_J_c"].notna())]
@@ -891,10 +918,10 @@ def render_camera_fault_section(
             vc_med = _fmt_pct1(vc_ape.median()) if not vc_ape.empty else ""
             vc_cov_b = _to_bool_series(valid_f.loc[vc_ape.index, "covered_c"]).dropna() if not vc_ape.empty else pd.Series(dtype=float)
             vc_cov = _fmt_pct1(vc_cov_b.astype(float).mean()) if not vc_cov_b.empty else ""
-            mis_rows.append([holdout, mission, tchg_s, f"{f_med} → {vc_med}", f"{f_cov} → {vc_cov}"])
+            mis_rows.append([holdout, mission, req, tchg_s, f"{f_med} → {vc_med}", f"{f_cov} → {vc_cov}"])
     lines.extend(
         _md_table(
-            ["holdout", "mission", "truth change (%)", "APE median F → C (%)", "covered F → C (%)"],
+            ["holdout", "mission", "request", "truth change (%)", "APE median F → C (%)", "covered F → C (%)"],
             mis_rows,
         )
     )
@@ -908,37 +935,41 @@ def render_camera_fault_section(
         f_pk_valid,
         left_on=["f_cell_id", "request"],
         right_on=["cell_id", "request"],
-        how="inner",
+        how="left",
         suffixes=("_c", "_f"),
     )
     pk_rows: list[list[Any]] = []
-    for holdout, g in pk_joined.groupby("holdout_c", sort=True):
+    for (holdout, req), g in pk_joined.groupby(["holdout_c", "request"], sort=True):
         gated = g[g["role_c"] == "gated"]
-        cov_f = _to_bool_series(gated["covered_f"]).dropna()
-        cov_c = _to_bool_series(gated["covered_c"]).dropna()
-        misses_f = int((cov_f == False).sum())
-        misses_c = int((cov_c == False).sum())
-        cells = g.drop_duplicates(subset=["cell_id_c"])
-        valid_p = cells[(cells["meas_peak_W_f"] != 0) & (cells["meas_peak_W_f"].notna()) & (cells["meas_peak_W_c"].notna())]
+        gated_matched = gated[gated["cell_id_f"].notna()]
+        if gated_matched.empty:
+            misses_s = "—"
+        else:
+            cov_f = _to_bool_series(gated_matched["covered_f"]).dropna()
+            cov_c = _to_bool_series(gated_matched["covered_c"]).dropna()
+            misses_f = int((cov_f == False).sum())
+            misses_c = int((cov_c == False).sum())
+            misses_s = f"{misses_f} → {misses_c}"
+        matched = g[g["cell_id_f"].notna()]
+        cells = matched.drop_duplicates(subset=["cell_id_c"])
+        valid_p = cells[
+            (cells["meas_peak_W_f"] != 0)
+            & (cells["meas_peak_W_f"].notna())
+            & (cells["meas_peak_W_c"].notna())
+        ]
         if valid_p.empty:
-            pk_rows.append([holdout, len(gated), f"{misses_f} → {misses_c}", "", "", ""])
+            med_s = min_s = max_s = "—"
         else:
             chg = valid_p["meas_peak_W_c"] / valid_p["meas_peak_W_f"] - 1.0
-            pk_rows.append(
-                [
-                    holdout,
-                    len(gated),
-                    f"{misses_f} → {misses_c}",
-                    _fmt_pct2(chg.median()),
-                    _fmt_pct2(chg.min()),
-                    _fmt_pct2(chg.max()),
-                ]
-            )
+            med_s = _fmt_pct2(chg.median())
+            min_s = _fmt_pct2(chg.min())
+            max_s = _fmt_pct2(chg.max())
+        pk_rows.append([holdout, req, len(gated), len(gated_matched), misses_s, med_s, min_s, max_s])
     lines.extend(
         _md_table(
             [
-                "holdout", "gated rows", "misses F → C",
-                "median peak change (%)", "min peak change (%)", "max peak change (%)",
+                "holdout", "request", "gated rows (C)", "with a first-run match", "misses F → C (matched)",
+                "median peak change (%, matched)", "min peak change (%, matched)", "max peak change (%, matched)",
             ],
             pk_rows,
         )
@@ -993,7 +1024,7 @@ def generate_report(
     host_experiment: Path,
     first_run_fn: Callable[[Path], tuple[list[dict[str, str]] | None, str | None]] = run_first_run_battery_ready,
 ) -> str:
-    """Read all inputs, validate, render all 12 sections, and write out_path atomically."""
+    """Read all inputs, validate, render all 12 sections, write to a temporary file in out_path's directory, and os.replace it onto out_path; on any failure, leave an existing out_path untouched and leave no temporary file behind."""
     r_dir = Path(reports_dir)
     c_dir = r_dir / "rerun"
     f_dir = r_dir
@@ -1018,7 +1049,7 @@ def generate_report(
 
     chain_path = c_dir / "chain_log.txt"
     chain_text = _read_text_required(chain_path)
-    rail_checks, group_outcomes = parse_chain_log(chain_text, rail_threshold, str(chain_path))
+    rail_checks, group_outcomes, ungrouped_fails = parse_chain_log(chain_text, rail_threshold, str(chain_path))
 
     c_l6_energy = _read_csv_required(c_dir / "lockbox6_energy.csv", L6_ENERGY_COLS)
     f_l6_energy = _read_csv_required(f_dir / "lockbox6_energy.csv", L6_ENERGY_COLS)
@@ -1060,7 +1091,7 @@ def generate_report(
 
     sections = [
         render_header_section(header_line, str(l6_meta["label"]), str(lm_meta["label"])),
-        render_rules_section(rail_checks, group_outcomes, camcheck, rail_threshold_str),
+        render_rules_section(rail_checks, group_outcomes, camcheck, rail_threshold_str, ungrouped_fails),
         render_battery_ready_section(conf_battery, first_battery, first_err),
         render_composition_section(c_l6_energy, c_lm_energy, c_missions),
         render_energy_accuracy_section(c_l6_energy, c_lm_energy, c_missions),
@@ -1081,7 +1112,24 @@ def generate_report(
     report_text = "\n\n".join("\n".join(sec) for sec in sections) + "\n"
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(report_text, encoding="utf-8")
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(out.parent),
+        prefix=f".{out.name}.",
+        suffix=".tmp",
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        try:
+            fh = os.fdopen(fd, "w", encoding="utf-8")
+        except BaseException:
+            os.close(fd)
+            raise
+        with fh:
+            fh.write(report_text)
+        os.replace(tmp_path, out)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
     return report_text
 
 
@@ -1117,6 +1165,10 @@ def main(argv: list[str] | None = None) -> int:
     except (ReportError, OSError, ValueError) as exc:
         msg = " ".join(str(exc).splitlines()).strip()
         print(f"error: {msg}", file=sys.stderr)
+        return 1
+    except Exception as exc:
+        msg = " ".join(str(exc).splitlines()).strip()
+        print(f"error: {type(exc).__name__}: {msg}", file=sys.stderr)
         return 1
 
 
