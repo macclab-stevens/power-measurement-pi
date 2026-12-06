@@ -49,6 +49,7 @@ def default_rules():
     (rc, out), a callable(cmd) -> (rc, out), or a list of those used one after another."""
     return [
         (lambda c: c == "true", (0, "")),
+        ("vcgencmd pmic_read_adc", (0, "   3V3_SYS_A current(1)=0.14541360A\n   3V3_SYS_V volt(9)=3.32209700V\n")),
         ("vcgencmd", (0, "temp=42.0'C\nthrottled=0x0")),
         ("df -Pk", (0, "Filesystem 1024-blocks Used Available Capacity Mounted on\n"
                        "/dev/sda2 500000000 1000 400000000 1% /home")),
@@ -271,6 +272,26 @@ def test_run_failure_prints_stage_help_and_exits_1(capsys):
     _no_power_commands(sh)
 
 
+def test_rig_fault_prints_stage_help_and_exits_1(capsys):
+    sh = ScriptedShell([("vcgencmd pmic_read_adc", (0, "   3V3_SYS_A current(1)=0.40305910A\n"))])
+    assert _run(["run", "yolo11n", "lm64"], sh) == 1
+    out = capsys.readouterr().out
+    assert "RUN FAILED at 'rig_fault'" in out and "What to do" in out
+    assert "Not starting the remaining presets after a 'rig_fault' failure" in out
+    for text in lab.STAGE_HELP["rig_fault"]:
+        assert text in out
+    assert ex.load_jsonl(lab.LOCAL_LAB / "results.jsonl")[0]["stage"] == "rig_fault"
+    assert not [c for _, c, _ in sh.cmds if c.startswith("cd ") and "src/run.py" in c]
+    _no_power_commands(sh)
+
+
+def test_rail_and_rig_fault_stages_have_help_and_stop_next_preset():
+    for stage in ("rail", "rig_fault"):
+        what, cause, todo = lab.STAGE_HELP[stage]
+        assert what and cause and todo
+        assert stage in lab.STOP_STAGES
+
+
 def test_pi_crash_points_to_readme_and_never_switches_power(capsys):
     up = [(0, ""), (0, ""), (255, "down")]    # pre-flight and pre-run checks fine, then gone
     sh = ScriptedShell([(_run_py_cmd, (255, "")), (lambda c: c == "true", up)])
@@ -316,9 +337,9 @@ def test_preflight_failure_stops_before_the_run(capsys):
 
 
 def test_no_thermal_gate_skips_the_wait():
-    sh = ScriptedShell([("vcgencmd", (0, "temp=70.0'C\nthrottled=0x0"))])
+    sh = ScriptedShell([("vcgencmd measure_temp", (0, "temp=70.0'C\nthrottled=0x0"))])
     assert _run(["run", "yolo11n", "--no-thermal-gate"], sh) == 0
-    assert len(sh.sent("vcgencmd")) == 1           # only the pre-flight reading
+    assert len(sh.sent("vcgencmd measure_temp")) == 1           # only the pre-flight reading
 
 
 def test_ctrl_c_reports_remote_state_and_exits_130(capsys):

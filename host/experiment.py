@@ -25,6 +25,7 @@ a leftover run.py would corrupt the next cell). When the cell's ssh times out (r
 run.py gets SIGINT and up to 60 s to exit (its finally restores the fan and stops perf); the cell
 ends at stage "timeout" and says whether it exited. If `dmesg -W` of the cell shows "Undervoltage
 detected" the cell fails at stage "undervoltage" (retried like any failure, matrix goes on).
+3V3_SYS rail gate: before a cell, `vcgencmd pmic_read_adc` idle current must be < 0.25 A (stages "rail" / "rig_fault" abort the matrix).
 
 Halted-Pi recovery (--auto-power-cycle N, at most N times per invocation): only when the Pi has
 not answered for PI_DOWN_S and the Monsoon shows halted-level current (mean < 0.4 A and max
@@ -38,8 +39,10 @@ import datetime
 import json
 import math
 import os
+import re
 import shlex
 import shutil
+import statistics
 import subprocess
 import sys
 import time
@@ -57,6 +60,10 @@ RECORDER_CMD = ["systemd-run", "--user", "--unit=monsoon-recorder", "--same-dir"
                 "--vout", "5.40", "--current-limit", "6"]
 THERMAL_MAX_C = 50.0
 THERMAL_WAIT_S = 600
+RAIL_CMD = "vcgencmd pmic_read_adc"
+RAIL_3V3_MAX_A = 0.25        # 3V3_SYS idle current above this = rig fault (healthy 0.137-0.156 A, faulty camera 0.35-0.40 A)
+RAIL_READS = 3
+RAIL_READ_GAP_S = 2
 RUN_TIMEOUT_S = 40 * 60
 PI_DOWN_S = 180
 MIN_FREE_GB = 10            # EliteBook runs dir
@@ -68,7 +75,7 @@ PI_RUN_PGREP = "pgrep -af 'pytho[n] src/run.py'"
 PI_RUN_PKILL_INT = "pkill -INT -f 'pytho[n] src/run.py'"
 RUN_EXIT_WAIT_S, RUN_EXIT_POLL_S = 60, 5
 DISK_RETRY_WAIT_S = 10
-ABORT_STAGES = ("pi_down", "recorder", "disk", "pi_busy")      # these stop the matrix
+ABORT_STAGES = ("pi_down", "recorder", "disk", "pi_busy", "rail", "rig_fault")  # these stop the matrix
 UNDERVOLTAGE_MARK = "undervoltage detected"                    # kernel: "hwmon hwmon3: Undervoltage detected!"
 UNDERVOLTAGE_MAX_LINES = 5
 SAMPLE_CEILING = 2 ** 32 - 1            # the Monsoon library stops here
@@ -134,6 +141,22 @@ def parse_temp(out: str) -> float | None:
                 return float(line.split("=")[1].split("'")[0])
             except (IndexError, ValueError):
                 return None
+    return None
+
+
+_RAIL_3V3_RE = re.compile(r"^3V3_SYS_A\s+current\(\d+\)=([^\s]+)A$")
+
+
+def parse_rail_3v3(out: str) -> float | None:
+    """`3V3_SYS_A current(1)=0.14541360A` -> 0.1454136 (None if missing or non-finite)."""
+    for line in out.splitlines():
+        m = _RAIL_3V3_RE.match(line.strip())
+        if m:
+            try:
+                val = float(m.group(1))
+            except ValueError:
+                return None
+            return val if math.isfinite(val) else None
     return None
 
 
@@ -353,6 +376,29 @@ class Orchestrator:
                 return f"Pi still at {temp} C after {THERMAL_WAIT_S}s (gate {THERMAL_MAX_C} C)"
             self.sleep(10)
 
+    def rail_gate(self, res: dict) -> tuple[str, str] | None:
+        """Read 3V3_SYS idle current RAIL_READS times; abort if unreadable or >= RAIL_3V3_MAX_A."""
+        reads: list[float] = []
+        last_rc = None
+        for i in range(RAIL_READS):
+            if i:
+                self.sleep(RAIL_READ_GAP_S)
+            rc, out = self.sh.ssh(RAIL_CMD, 30)
+            last_rc = rc
+            val = parse_rail_3v3(out) if rc == 0 else None
+            if val is not None:
+                reads.append(val)
+        median = statistics.median(reads) if reads else None
+        res["rail_3v3_A"] = round(median, 4) if median is not None else None
+        res["rail_3v3_reads"] = reads
+        if len(reads) < 2:
+            return ("rail", f"3V3_SYS rail unreadable: {len(reads)} of {RAIL_READS} reads valid (last rc={last_rc})")
+        if median is not None and median >= RAIL_3V3_MAX_A:
+            return ("rig_fault",
+                    f"3V3_SYS idle current {median:.3f} A >= {RAIL_3V3_MAX_A} A: "
+                    "a peripheral (camera?) is drawing extra power; fix the rig before measuring")
+        return None
+
     def disk_check(self, cell: dict) -> str | None:
         """Free space on the EliteBook runs dir and the Pi project dir; soak cells need more."""
         extra = SOAK_EXTRA_GB if cell.get("family") == "soak" else 0
@@ -421,6 +467,9 @@ class Orchestrator:
         err = self.thermal_gate()
         if err:
             return fail("thermal", err)
+        bad = self.rail_gate(res)
+        if bad:
+            return fail(*bad)
 
         local.mkdir(parents=True, exist_ok=True)
         dm, dm_f = self.sh.popen([*SSH, PI, "dmesg -W"], local.parent / f"{cid}.dmesg.log")

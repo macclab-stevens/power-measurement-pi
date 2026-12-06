@@ -69,7 +69,7 @@ PR1 = ["tests/test_monsoon_sampler.py::test_snapshot_env_is_bracketed_by_ctx_eve
        "tests/test_tasks_steps.py::test_live_frames_use_shared_preprocess"]
 KNOWN_FAIL = "tests/test_phases.py::test_no_idle_contamination"
 KNOWN_FAIL_DATA = "runs/fix_abab_smoke/samples.csv"
-STOP_STAGES = ("recorder", "pi_down", "pi_crash", "thermal", "disk", "pi_busy")  # no next preset after these
+STOP_STAGES = ("recorder", "pi_down", "pi_crash", "thermal", "disk", "pi_busy", "rail", "rig_fault")  # no next preset after these
 CUT_VARIANTS = ("int8d", "p30", "p50")        # cut from the matrix: R17 (int8d), R23 (pruned)
 CUT_WHY = ("INT8 dynamic quantizes 0 modules on YOLO (it has no Linear layers) and run.py fails it; "
            "pruning without fine-tuning leaves mAP about 0")
@@ -667,6 +667,12 @@ STAGE_HELP = {   # stage -> (what happened, likely cause, what to do)
               "Just run it again."),
     "verify": ("The aligned run failed the data checks.", "See the errors below.",
                "If they mention the clock or fan, check `pi-power-pin status` (README 4.5)."),
+    "rail": ("The Pi's 3.3 V rail current could not be read (fewer than 2 of 3 vcgencmd pmic_read_adc reads).",
+             "ssh to the Pi failed, or the firmware's output changed.",
+             "Check that the Pi answers ssh and that vcgencmd pmic_read_adc prints a 3V3_SYS_A line, then rerun."),
+    "rig_fault": ("The Pi's 3.3 V rail drew 0.25 A or more at idle (healthy: about 0.14-0.16 A).",
+                  "A peripheral on the 3.3 V rail is drawing extra power; in December 2026 a failed camera did this (0.35-0.40 A).",
+                  "Do not measure. Shut the Pi down, check or unplug the camera and other peripherals, boot, and confirm vcgencmd pmic_read_adc | grep 3V3_SYS_A reads about 0.14-0.16 A before rerunning."),
 }
 
 
