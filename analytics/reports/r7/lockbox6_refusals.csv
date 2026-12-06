@@ -1,0 +1,15 @@
+kind,holdout,id,cell_id,request,tier,reason,truth,pred_unrestricted,ape_unrestricted
+energy,lockbox6,L08,,spec,refuse,precision int8-static is not a training precision of the frozen bundle (refuse; tiers.tier_of),368.4315619542857,319.7577684144205,0.1321108139641537
+energy,lockbox6,L20,,spec,refuse,precision int8-dynamic is not a training precision of the frozen bundle (refuse; tiers.tier_of),3467.793083674138,1888.074947225738,0.4555399063126002
+energy,lockbox6,L10,,spec,refuse,precision int8-dynamic is not a training precision of the frozen bundle (refuse; tiers.tier_of),397.36138315503354,264.8256057047528,0.3335396519861894
+energy,lockbox6,L07,,spec,refuse,precision int8-static is not a training precision of the frozen bundle (refuse; tiers.tier_of),5264.718049960344,4165.407979563617,0.2088070168173597
+energy,lockbox6,L12,,spec,refuse,precision int8-dynamic is not a training precision of the frozen bundle (refuse; tiers.tier_of),3141.1267928808516,1792.1679909380737,0.42945060511409483
+energy,lockbox6,L14,,spec,refuse,precision int8-static is not a training precision of the frozen bundle (refuse; tiers.tier_of),1867.0372209492186,1528.8782120527835,0.18112065742562544
+energy,lockbox6,L19,,spec,refuse,precision int8-dynamic is not a training precision of the frozen bundle (refuse; tiers.tier_of),3198.787871737805,3382.97648165558,0.05758075161692755
+energy,lockbox6,L08,,timed,refuse,precision int8-static is not a training precision of the frozen bundle (refuse; tiers.tier_of),368.4315619542857,311.0329720329046,0.15579172863725244
+energy,lockbox6,L20,,timed,refuse,precision int8-dynamic is not a training precision of the frozen bundle (refuse; tiers.tier_of),3467.793083674138,2871.625293635825,0.17191561770077446
+energy,lockbox6,L10,,timed,refuse,precision int8-dynamic is not a training precision of the frozen bundle (refuse; tiers.tier_of),397.36138315503354,312.9817107502469,0.21234995644220733
+energy,lockbox6,L07,,timed,refuse,precision int8-static is not a training precision of the frozen bundle (refuse; tiers.tier_of),5264.718049960344,4816.485705733538,0.08513890771988852
+energy,lockbox6,L12,,timed,refuse,precision int8-dynamic is not a training precision of the frozen bundle (refuse; tiers.tier_of),3141.1267928808516,2375.3084740863633,0.2438036950721515
+energy,lockbox6,L14,,timed,refuse,precision int8-static is not a training precision of the frozen bundle (refuse; tiers.tier_of),1867.0372209492186,1788.4315915973305,0.04210180090138982
+energy,lockbox6,L19,,timed,refuse,precision int8-dynamic is not a training precision of the frozen bundle (refuse; tiers.tier_of),3198.787871737805,2879.8048783651575,0.09971995836015024
