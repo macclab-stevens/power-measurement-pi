@@ -1,0 +1,138 @@
+=================================================================
+R8 REVISION ROUND 1 QUANTITATIVE AUDIT (Items 1, 4, 6, 7, 8)
+=================================================================
+
+[1] VARIANT INVENTORY & SEEN-MODEL K=23 LOCO CHECK
+  Mode A opsum prior variants in opsum_variants.csv: 10 variants (V1..V7d) + baseline on 35-model opsum
+  Mode A R8 power variants tried on 35-model S-LOMO (153 configs): 23 variants (3 M4Physics + 20 Roofline+q_share)
+  LM R8 variants tried on 5-model LOMO (100 cells): 12 combinations (3 decode x 2 prefill x 2 seq_pwr)
+  Seen-model K=23 (93 fp32 t=4 configs) LOCO variants tried (9):
+              variant  n  mdape_pct   p90_pct    max_pct  nested_conformal_cov_pct  n_cov  med_band_pct
+ LOCO_raw_energy_a0.1 93  13.934720 40.366845  81.449574                 91.397849     85     40.998053
+  LOCO_lat_x_pwr_a0.1 93  10.715600 29.308575  54.193619                 90.322581     84     31.187560
+ LOCO_raw_energy_a1.0 93  14.352707 40.963745  85.018572                 90.322581     84     43.007377
+  LOCO_lat_x_pwr_a1.0 93  10.726104 29.567494  54.380032                 90.322581     84     31.554988
+LOCO_raw_energy_a10.0 93  21.114963 59.761674 107.908117                 90.322581     84     61.087521
+ LOCO_lat_x_pwr_a10.0 93  11.284311 31.631552  55.978261                 90.322581     84     34.108143
+   LOCO_M1Ridge_a0.01 93   3.441108 10.549162  24.923443                 91.397849     85     11.316728
+    LOCO_M1Ridge_a0.1 93   3.629921 10.321809  24.366905                 90.322581     84     10.950878
+    LOCO_M1Ridge_a1.0 93   3.996893 12.975877  20.044095                 90.322581     84     13.203942
+
+[1b] MODE A S-LOMO: POWER (CALIBRATED) vs E2E BLIND ENERGY (OPTIMISTIC S-LOMO):
+  all_153      (n=153): M4_P Md=2.10% P90= 6.77% Max=14.13% | RQ_P Md=2.04% P90= 5.46% Max= 8.74% Cal_hw= 6.1% | E2E(M4L*RQP) Md=21.4% P90=54.8% hw= 81.4%
+  core_125     (n=125): M4_P Md=2.03% P90= 5.24% Max= 8.96% | RQ_P Md=2.01% P90= 5.36% Max= 8.74% Cal_hw= 6.1% | E2E(M4L*RQP) Md=18.9% P90=56.4% hw= 55.1%
+  vit_all_28   (n= 28): M4_P Md=3.11% P90=10.90% Max=14.13% | RQ_P Md=2.35% P90= 6.20% Max= 7.69% Cal_hw= 7.4% | E2E(M4L*RQP) Md=34.2% P90=53.2% hw= 89.4%
+  int8_36      (n= 36): M4_P Md=1.83% P90= 4.44% Max= 5.37% | RQ_P Md=3.72% P90= 6.19% Max= 7.69% Cal_hw= 6.5% | E2E(M4L*RQP) Md=23.9% P90=73.2% hw=108.8%
+
+[2] PEAK MODEL COST AUDIT (Item 8: MIN_FAMILY_CELLS 5->15 & PEAK_Q 0.90->0.975)
+  n_r7_peak_model_rows: 22
+  n_peak_model_csv_rows: 36
+  lmhold_pref_n: 24
+  lmhold_pref_q90: 1.5000
+  lmhold_pref_q975: 1.5092
+  lmhold_pref_max: 1.5166
+  lmhold_pref_log_std: 0.0592
+  lmhold_emp_q975_vs_q90_pct: 0.6184
+  z_shift_sig08_pct: 5.5773
+  z_shift_sig104_pct: 7.3030
+  weighted_mean_infer_min15_pct: 1.0167
+  weighted_mean_infer_total_sig08_pct: 6.6528
+
+Per-row Peak Envelope Impact (frozen peak_model_r7.csv + peak_model.csv comparison):
+     family    kind  n_cells_frozen  frozen_q90_min5  after_min15_q90  min15_rise_pct  proj_q975_min15_sig08  total_rise_sig08_pct  proj_q975_min15_sig104  total_rise_sig104_pct  peak_model_csv_n  peak_model_csv_r  peak_model_csv_min15
+          *  camera              12           1.8878           1.8878            0.00                 1.9931                  5.58                  2.0257                   7.30                 0               NaN                   NaN
+          *  decode             100           1.2281           1.2281            0.00                 1.2966                  5.58                  1.3178                   7.30                 0               NaN                   NaN
+          *    idle             335           1.5707           1.5707            0.00                 1.6583                  5.58                  1.6854                   7.30               217            1.5750                1.5750
+          *   infer             335           1.6298           1.6298            0.00                 1.7207                  5.58                  1.7488                   7.30               217            1.6344                1.6344
+          *    load             335           1.9557           1.9557            0.00                 2.0648                  5.58                  2.0985                   7.30               217            1.9555                1.9555
+          * prefill             100           1.4391           1.4391            0.00                 1.5194                  5.58                  1.5442                   7.30                 0               NaN                   NaN
+          *   radio               8           1.9483           1.9483            0.00                 2.0570                  5.58                  2.0906                   7.30                 0               NaN                   NaN
+   convnext   infer              12           1.5136           1.6298            7.68                 1.7207                 13.68                  1.7488                  15.54                12            1.5136                1.6344
+densenet121   infer               3           1.6298           1.6298            0.00                 1.7207                  5.58                  1.7488                   7.30                 3            1.6133                1.6344
+  googlenet   infer              13           1.5277           1.6298            6.68                 1.7207                 12.63                  1.7488                  14.47                 3            1.4699                1.6344
+        llm  decode             100           1.2281           1.2281            0.00                 1.2966                  5.58                  1.3178                   7.30                 0               NaN                   NaN
+        llm prefill             100           1.4391           1.4391            0.00                 1.5194                  5.58                  1.5442                   7.30                 0               NaN                   NaN
+     maxvit   infer               7           1.7263           1.7263            0.00                 1.8226                  5.58                  1.8524                   7.30                 7            1.7263                1.7263
+     mobile   infer              82           1.4775           1.4775            0.00                 1.5599                  5.58                  1.5854                   7.30                46            1.4588                1.4588
+ peripheral  camera              12           1.8878           1.8878            0.00                 1.9931                  5.58                  2.0257                   7.30                 0               NaN                   NaN
+ peripheral   radio               8           1.9483           1.9483            0.00                 2.0570                  5.58                  2.0906                   7.30                 0               NaN                   NaN
+     regnet   infer               7           1.3875           1.6298           17.46                 1.7207                 24.01                  1.7488                  26.04                 7            1.3875                1.6344
+     resnet   infer              36           1.5965           1.5965            0.00                 1.6855                  5.58                  1.7131                   7.30                15            1.6037                1.6037
+ squeezenet   infer               6           1.5295           1.6298            6.56                 1.7207                 12.50                  1.7488                  14.34                 3            1.3870                1.6344
+       swin   infer              26           1.6399           1.6399            0.00                 1.7314                  5.58                  1.7597                   7.30                11            1.5771                1.6344
+        vit   infer              33           1.6802           1.6802            0.00                 1.7739                  5.58                  1.8029                   7.30                17            1.5574                1.5574
+       yolo   infer             110           1.6485           1.6485            0.00                 1.7404                  5.58                  1.7689                   7.30                93            1.6625                1.6625
+
+[3] LONG MISSIONS & SOAK / LONG-IDLE CALIBRATION (Item 4)
+  swint_burst1_to_10_drift_pct: 0.249
+  vitb16_burst1_to_6_drift_pct: 0.042
+  post_fix_lomo_mission_mdape_before: 0.774
+  post_fix_lomo_mission_mdape_after_idle: 0.985
+  post_fix_lomo_mission_max_before: 3.445
+  post_fix_lomo_mission_max_after_idle: 3.622
+  m3b_truth_J: 10151.902
+  m3b_no_soak_err_pct: -0.305
+  m3b_naive_v2_soak_err_pct: 5.377
+  m3b_duty_weighted_err_pct: 0.951
+
+Post-fix R6/R7 Missions (Q1-Q3, M3A-M3C):
+mission  dur_s_approx  tot_signed_err_pct  tot_ape_pct  idle_err_pct  inf_err_pct  infer_share_pct  idle_share_pct
+    M3A         510.0              -1.066        1.066        -2.165        0.251           11.086          21.458
+    M3B        2082.0              -0.305        0.305        -0.811        1.480           22.055          77.723
+    M3C         381.0               0.326        0.326        -0.605        2.246           46.316          52.696
+     Q1         510.0               1.545        1.545         0.294        4.412           29.530          70.034
+     Q2         300.0               3.033        3.033         0.855        3.854           71.379          28.177
+     Q3         315.0               0.415        0.415         0.327        2.362            8.804          90.308
+
+[4] ITEM 6: COMPLETE LM STEMS & BLOCK 1A FILL CELLS
+LM Stems (all disjoint (model_type, L, H, nh, nkv, I) verified by assert):
+             stem            role  model_type  L    H  nh  nkv    I  hd      V  params_M  linear_M  fp32_wt_GB
+     danube3-500m r7_spent_absorb       llama 16 1536  16    8 4096  96  32000     513.6     464.4        1.91
+       gemma-3-1b r7_spent_absorb gemma3_text 26 1152   4    1 6912 256 262144     999.9     999.8        3.72
+     gemma-3-270m        r7_train gemma3_text 18  640   4    1 2048 256 262144     268.1     268.0        1.00
+       llama-160m r7_spent_absorb       llama 12  768  12   12 3072  64  32000     162.4     137.8        0.61
+     qwen2.5-0.5b        r7_train       qwen2 24  896  14    2 4864  64 151936     494.0     494.0        1.84
+       qwen3-0.6b r7_spent_absorb       qwen3 28 1024  16    8 3072 128 151936     596.0     596.0        2.22
+     smollm2-135m        r7_train       llama 30  576   9    3 1536  64  49152     134.5     134.5        0.50
+     smollm2-360m        r7_train       llama 32  960  15    5 2560  64  49152     361.8     361.8        1.35
+   tinyllama-1.1b        r7_train       llama 22 2048  32    4 5632  64  32000    1100.0    1034.4        4.10
+      qwen3-0.25b    r8_train_new       qwen3 20  640  10    5 2048 128 151936     225.1     225.0        0.84
+qwen3-0.9b_backup    r8_train_new       qwen3 28 1280  16    8 4096 128 151936     855.2     855.1        3.19
+       llama-250m     r8_holdout2       llama 24  896  14    7 2304  64  49152     250.5     250.5        0.93
+       qwen2-700m     r8_holdout2       qwen2 28 1152  18    3 4608  64 151936     707.8     707.6        2.64
+       qwen3-430m     r8_holdout2       qwen3 24  896  14    7 2816 128 151936     433.4     433.4        1.61
+      gemma3-550m     r8_holdout2 gemma3_text 22  896   8    2 3584 256 262144     547.8     547.7        2.04
+
+Block 1a CNN/ViT Fill Matrix (25 candidate cells, already_in_r7=1, net_new=24):
+       model  imgsz  cpu_mhz        quant  repeats  already_in_r7                                                                         purpose
+      vitb16    224     2000 int8-dynamic        2          False                            Complete 1500/2000/2400 clock curve for vitb16 int8d
+      vitb16    288     1500 int8-dynamic        2          False                                                   Higher-res ViT int8d coverage
+      vitb16    288     2400 int8-dynamic        2          False                                                     Higher-res ViT int8d @ 2400
+      vitb16    384     2000         fp32        2          False                                           Complete vitb16@384 fp32 middle clock
+      vitb32    224     2000 int8-dynamic        2          False                                              Complete vitb32 int8d middle clock
+      vitb32    288     1500         fp32        2          False                                            Larger resolution vitb32 fp32 anchor
+       swint    224     2000 int8-dynamic        2          False                                               Complete swint int8d middle clock
+       swint    288     2000         fp32        2          False                                                 Complete swint@288 middle clock
+       swint    288     1500 int8-dynamic        2          False                                                    Swin int8d higher resolution
+       swint    288     2400 int8-dynamic        2          False                                             Swin int8d higher resolution @ 2400
+       swins    224     1500         fp32        2          False                                                   Complete swins fp32 low clock
+       swins    224     2000         fp32        2          False                                                Complete swins fp32 middle clock
+       swins    224     2000 int8-dynamic        2          False                                               Complete swins int8d middle clock
+     maxvitt    288     1500         fp32        2          False  Absorbed L18 maxvitt@288@2000 plus 1500/2400 + raise maxvit peak n_cells >= 15
+     maxvitt    288     2400         fp32        2          False                     Complete maxvitt@288 fp32 + raise maxvit peak n_cells >= 15
+     maxvitt    224     2400 int8-dynamic        2          False                                                           MaxViT int8d coverage
+     maxvitt    224     1500 int8-dynamic        2          False                                                          MaxViT int8d low clock
+   convnextt    320     1500         fp32        2          False                     Complete convnextt@320 & raise convnext peak n_cells 12->18
+   convnexts    224     2000         fp32        2          False                          Complete convnexts clock curve & convnext peak n_cells
+  regnetx400    224     2000         fp32        2          False Complete regnetx400 middle clock & raise regnet peak n_cells (7 -> >=15 w/ L02)
+  regnety800    224     2000         fp32        2          False                                                 Raise regnet peak n_cells >= 15
+  regnety800    224     2400         fp32        2          False                                                 Raise regnet peak n_cells >= 15
+squeezenet11    224     2000         fp32        2          False                         Raise squeezenet peak n_cells 6->10+ (or accept pooled)
+squeezenet11    224     2400         fp32        2          False                                                    Raise squeezenet clock sweep
+
+[5] ITEM 7: INTERIM BATTERY / CONVERTER & BLIND MARGIN ARITHMETIC
+  Highest R7 measured peak (H07 qwen3-0.6b fp32 s256@2400): 17.657 W (frozen R7 pred was 16.755 W)
+  +20%..+25% headroom on H07 (17.657 W): 21.19 .. 22.07 W (quotes: 21.5-22.0 W)
+  Current at 21.5-22.0 W: 5.0V = 4.30-4.40 A; 4.9V droop = 4.39-4.49 A
+  Observed max meas_peak / frozen pred_peak: LMhold=1.0538x, Lockbox6=1.0123x
+  LMhold max meas_peak / pred_mean_W: 1.5166x

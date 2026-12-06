@@ -1,0 +1,14 @@
+mission,dur_s,idle_pct,inf_gen_pct,hw_quad_pct,hw_lin_pct,pass_M3_8p33,pass_M2_12p50,tier_model,description
+M4A,600,18.0,28.0,4.16,5.85,True,True,blind-supported (seen),"Continuous Security Cam+YOLO (600s, 2400MHz, seen yolo11n@640)"
+M4B_seen,480,15.0,48.0,6.9,8.15,True,True,blind-supported (seen),"Edge Defect Classifier (480s, 2000MHz, seen convnextt@320/resnet50@288)"
+M4B_unseen,480,15.0,48.0,18.02,19.31,False,False,"blind-supported (unseen core, R7 opsum band 37.5%)","Edge Defect Classifier (480s, 2000MHz, UNSEEN blind core opsum)"
+M4V_seen,480,18.0,48.0,6.89,8.11,True,True,blind-supported (seen ViT),"Blind ViT Scene Classifier (480s, 2000MHz, seen swint@288 int8d)"
+M4V_unseen,480,18.0,48.0,42.92,44.18,False,False,"blind-supported (unseen ViT, E2E band 89.4%)","Blind ViT Scene Classifier (480s, 2000MHz, UNSEEN blind ViT)"
+M4C,900,65.0,15.0,2.39,3.7,True,True,blind-supported (seen),"Periodic Wildlife Monitor (900s, 1500MHz, seen mbv3l@224 + cam + radio)"
+M4L_soak,2160,25.0,30.0,4.45,6.01,True,True,blind-supported (>30min + soak unc),"36-min Patrol Shift (>30min, 2160s, 2400MHz, seen yolo11s@640, Lever 9)"
+G4,360,22.0,72.0,9.32,9.83,False,True,blind-supported (unseen LM),"Interactive Edge Assistant (360s, 2400MHz, 6x qwen3-430m int8d s256/g64 + pauses)"
+G5,420,11.0,86.0,11.13,11.38,False,True,blind-supported (unseen LM),"Batch Document RAG Summarizer (420s, 2400MHz, 3x gemma3-550m fp32 s256/g96)"
+G6,300,15.0,62.0,6.9,9.06,True,True,blind-supported (mixed),"Vision-Triggered LM Field Report (300s, 2000MHz, cam + yolo11n + qwen2-700m int8d + radio)"
+G5_cal,420,11.0,86.0,11.13,11.38,False,True,calibrated (timed),"G5 Batch RAG under CALIBRATED (timed) tier -> LM timing known, power nested"
+G5_cal_pwr,420,11.0,86.0,6.45,6.71,True,True,calibrated (if power-only band),G5 Batch RAG under CALIBRATED power band (~7.5% if Ruling 97 updated to timed-cal band)
+M4V_cal,480,18.0,48.0,3.69,4.87,True,True,calibrated (timed),M4V ViT under CALIBRATED (timed) tier -> RQ power nested band 7.5%
