@@ -203,7 +203,7 @@ def test_score_injects_analytics_data_in_single_subprocess(tmp_path, capsys):
     assert "BATTERY_READY_CALIBRATED: true" in capsys.readouterr().out
 
 
-def test_score_nonzero_subprocess_preserves_outputs(tmp_path):
+def test_score_nonzero_subprocess_preserves_outputs(tmp_path, capsys):
     mod = load_p7_rerun()
     base = _make_base_root(tmp_path)
     new_lb = _make_holdout_dir(tmp_path / "new_lb", ["lb6_m2_r00"])
@@ -214,10 +214,13 @@ def test_score_nonzero_subprocess_preserves_outputs(tmp_path):
     (out / "lockbox6_energy.csv").write_text("a,b\n1,2\n")
 
     def failing_runner(cmd, *, env, cwd, capture_output, text):
-        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="error: lmhold.score failed: boom\n")
+        return subprocess.CompletedProcess(
+            cmd, 1, stdout="lockbox6: confirmatory\n", stderr="error: lmhold.score failed: boom\n"
+        )
 
     with pytest.raises(mod.P7RerunError, match="lmhold.score failed"):
         mod.run_score(root, out, runner=failing_runner)
+    assert "lockbox6: confirmatory" in capsys.readouterr().out
     assert (out / "lockbox6_energy.csv").exists()
 
 
@@ -377,6 +380,8 @@ def test_m3a_exploratory_only_changes_m3a_roles_and_refuses_existing_out(tmp_pat
         "mission3,,M3A,spec,gated,14.024687030067222\n"
         "mission3,,M3B,spec,gated,12.500000000000000\n"
     )
+    (scores / "lockbox6_score_meta.json").write_text('{"exploratory": false, "label": "confirmatory"}\n')
+    (scores / "lmhold_score_meta.json").write_text('{"exploratory": false, "label": "confirmatory"}\n')
 
     out2 = tmp_path / "scores_fallback"
 
@@ -388,6 +393,8 @@ def test_m3a_exploratory_only_changes_m3a_roles_and_refuses_existing_out(tmp_pat
     assert "lockbox6_missions.csv" in stdout and "2" in stdout
     assert "lockbox6_peaks.csv" in stdout and "1" in stdout
     assert (out2 / "lockbox6_energy.csv").read_bytes() == (scores / "lockbox6_energy.csv").read_bytes()
+    assert (out2 / "lockbox6_score_meta.json").read_bytes() == (scores / "lockbox6_score_meta.json").read_bytes()
+    assert (out2 / "lmhold_score_meta.json").read_bytes() == (scores / "lmhold_score_meta.json").read_bytes()
     assert (out2 / "battery_ready.txt").read_text() == "BATTERY_READY_CORE: false\n"
 
     missions_lines = (out2 / "lockbox6_missions.csv").read_text().splitlines()
@@ -403,6 +410,19 @@ def test_m3a_exploratory_only_changes_m3a_roles_and_refuses_existing_out(tmp_pat
 
     with pytest.raises(mod.P7RerunError, match="exists"):
         mod.m3a_exploratory(scores, out2, runner=fake_br)
+
+
+def test_m3a_exploratory_refuses_missing_lockbox6_score_meta(tmp_path):
+    mod = load_p7_rerun()
+    scores = tmp_path / "scores_no_meta"
+    scores.mkdir()
+    (scores / "lockbox6_missions.csv").write_text("holdout,mission,request,role,pred_J\n")
+    (scores / "lockbox6_peaks.csv").write_text("holdout,cell_id,id,request,role,pred_peak_W\n")
+    out2 = tmp_path / "scores_out"
+
+    with pytest.raises(mod.P7RerunError, match="lockbox6_score_meta.json"):
+        mod.m3a_exploratory(scores, out2)
+    assert not out2.exists()
 
 
 # ------------------------------------------------------------------ code pin
@@ -453,11 +473,27 @@ def test_m3a_exploratory_runs_real_cli_battery_ready(tmp_path):
     pd.DataFrame([{"holdout": "mission3", "id": "M3A", "request": "timed", "tier": "calibrated", "role": "gated", "covered": True}]).to_csv(
         scores / "lockbox6_peaks.csv", index=False
     )
+    pd.DataFrame([{"holdout": "lmhold", "request": "timed", "tier": "calibrated", "role": "gated", "ape": 0.05}]).to_csv(
+        scores / "lmhold_energy.csv", index=False
+    )
+    pd.DataFrame([{"holdout": "lmhold", "mission": "LM1", "request": "timed", "tier": "calibrated", "role": "gated", "covered": True, "half_width_rel": 0.03}]).to_csv(
+        scores / "lmhold_missions.csv", index=False
+    )
+    pd.DataFrame([{"holdout": "lmhold", "id": "LM1", "request": "timed", "tier": "calibrated", "role": "gated", "covered": True}]).to_csv(
+        scores / "lmhold_peaks.csv", index=False
+    )
+    (scores / "lockbox6_score_meta.json").write_text(
+        json.dumps({"exploratory": False, "label": "confirmatory"}) + "\n"
+    )
+    (scores / "lmhold_score_meta.json").write_text(
+        json.dumps({"exploratory": False, "label": "confirmatory"}) + "\n"
+    )
     out2 = tmp_path / "scores_m3a"
     counts = mod.m3a_exploratory(scores, out2)
     assert counts == {"lockbox6_missions.csv": 1, "lockbox6_peaks.csv": 1}
     br = (out2 / "battery_ready.txt").read_text()
     assert "BATTERY_READY_CALIBRATED" in br
+    assert "[EXPLORATORY]" not in br
 
 
 def test_cli_main_error_writes_one_line_stderr_and_exits_nonzero(tmp_path, capsys):

@@ -248,15 +248,15 @@ def run_score(
     cmd = build_score_command(out_path)
     env = {**os.environ, "ANALYTICS_DATA": str(root_path)}
     res = runner(cmd, env=env, cwd=str(ANALYTICS_DIR), capture_output=True, text=True)
+    if res.stdout:
+        sys.stdout.write(res.stdout)
+        if not res.stdout.endswith("\n"):
+            sys.stdout.write("\n")
     if res.returncode != 0:
         detail = (res.stderr or res.stdout or f"score subprocess failed with exit {res.returncode}").strip()
         if detail.startswith("error: "):
             detail = detail[len("error: "):]
         raise P7RerunError(detail)
-    if res.stdout:
-        sys.stdout.write(res.stdout)
-        if not res.stdout.endswith("\n"):
-            sys.stdout.write("\n")
     return res
 
 
@@ -544,7 +544,7 @@ def m3a_exploratory(
     *,
     runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
 ) -> dict[str, int]:
-    """Copy score CSVs to `out`, mark M3A rows exploratory, and re-run battery-ready."""
+    """Copy score CSVs and sidecars to `out`, mark M3A rows exploratory, and re-run battery-ready."""
     scores_path = _abs_path(scores)
     out_path = _abs_path(out)
     if not scores_path.is_dir():
@@ -555,9 +555,10 @@ def m3a_exploratory(
     csv_files = sorted(p for p in scores_path.glob("*.csv") if p.is_file())
     if not csv_files:
         raise P7RerunError(f"no CSV files found under {scores_path}")
-    for req in ("lockbox6_missions.csv", "lockbox6_peaks.csv"):
+    for req in ("lockbox6_missions.csv", "lockbox6_peaks.csv", "lockbox6_score_meta.json"):
         if not (scores_path / req).is_file():
             raise P7RerunError(f"missing {req} under {scores_path}")
+    meta_files = sorted(p for p in scores_path.glob("*_score_meta.json") if p.is_file())
 
     out_path.mkdir(parents=True, exist_ok=False)
     changed_counts: dict[str, int] = {}
@@ -575,6 +576,9 @@ def m3a_exploratory(
         df.loc[mask, "role"] = "exploratory"
         df.to_csv(dst, index=False)
         changed_counts[src.name] = changed
+
+    for src in meta_files:
+        shutil.copy2(src, out_path / src.name)
 
     proc = runner(
         [sys.executable, "cli.py", "battery-ready", "--round", "r7", "--scores", str(out_path)],
