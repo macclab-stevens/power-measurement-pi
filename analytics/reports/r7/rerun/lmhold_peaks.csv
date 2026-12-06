@@ -1,0 +1,55 @@
+holdout,cell_id,id,group,request,tier,role,pred_peak_W,meas_peak_W,covered,p7_2_status
+lmhold,lmhold_danube3-500m_fp32_s256_2400_m2_r00,H01,llm,spec,blind-supported,exploratory,16.76600518903095,17.075663757324218,False,not applicable
+lmhold,lmhold_danube3-500m_fp32_s256_2400_m2_r01,H01,llm,spec,blind-supported,exploratory,16.76600518903095,17.127792739868163,False,not applicable
+lmhold,lmhold_danube3-500m_fp32_s256_2400_m2_r00,H01,llm,timed,calibrated,gated,16.76600518903095,17.075663757324218,False,nominal
+lmhold,lmhold_danube3-500m_fp32_s256_2400_m2_r01,H01,llm,timed,calibrated,gated,16.76600518903095,17.127792739868163,False,nominal
+lmhold,lmhold_danube3-500m_int8d_s256_2400_m2_r00,H02,llm,spec,blind-supported,exploratory,14.267541562234493,13.628618240356445,True,not applicable
+lmhold,lmhold_danube3-500m_int8d_s256_2400_m2_r01,H02,llm,spec,blind-supported,exploratory,14.267541562234493,13.667111778259278,True,not applicable
+lmhold,lmhold_danube3-500m_int8d_s256_2400_m2_r00,H02,llm,timed,calibrated,gated,14.267541562234493,13.628618240356445,True,nominal
+lmhold,lmhold_danube3-500m_int8d_s256_2400_m2_r01,H02,llm,timed,calibrated,gated,14.267541562234493,13.667111778259278,True,nominal
+lmhold,lmhold_danube3-500m_fp32_s128_2000_m2_r00,H03,llm,spec,blind-supported,exploratory,13.824876682399632,12.856612205505371,True,not applicable
+lmhold,lmhold_danube3-500m_fp32_s128_2000_m2_r01,H03,llm,spec,blind-supported,exploratory,13.824876682399632,12.904494285583496,True,not applicable
+lmhold,lmhold_danube3-500m_fp32_s128_2000_m2_r00,H03,llm,timed,calibrated,gated,13.824876682399632,12.856612205505371,True,nominal
+lmhold,lmhold_danube3-500m_fp32_s128_2000_m2_r01,H03,llm,timed,calibrated,gated,13.824876682399632,12.904494285583496,True,nominal
+lmhold,lmhold_llama-160m_fp32_s256_2400_m2_r00,H04,llm,spec,blind-supported,exploratory,16.762461203541076,16.89456558227539,False,not applicable
+lmhold,lmhold_llama-160m_fp32_s256_2400_m2_r01,H04,llm,spec,blind-supported,exploratory,16.762461203541076,16.892076110839845,False,not applicable
+lmhold,lmhold_llama-160m_fp32_s256_2400_m2_r00,H04,llm,timed,calibrated,gated,16.762461203541076,16.89456558227539,False,nominal
+lmhold,lmhold_llama-160m_fp32_s256_2400_m2_r01,H04,llm,timed,calibrated,gated,16.762461203541076,16.892076110839845,False,nominal
+lmhold,lmhold_llama-160m_int8d_s256_2400_m2_r00,H05,llm,spec,blind-supported,exploratory,14.264089136002884,13.587822532653808,True,not applicable
+lmhold,lmhold_llama-160m_int8d_s256_2400_m2_r01,H05,llm,spec,blind-supported,exploratory,14.264089136002884,13.526970863342285,True,not applicable
+lmhold,lmhold_llama-160m_int8d_s256_2400_m2_r00,H05,llm,timed,calibrated,gated,14.264089136002884,13.587822532653808,True,nominal
+lmhold,lmhold_llama-160m_int8d_s256_2400_m2_r01,H05,llm,timed,calibrated,gated,14.264089136002884,13.526970863342285,True,nominal
+lmhold,lmhold_llama-160m_int8d_s128_2000_m2_r00,H06,llm,spec,blind-supported,exploratory,11.693148434570649,10.01626796722412,True,not applicable
+lmhold,lmhold_llama-160m_int8d_s128_2000_m2_r01,H06,llm,spec,blind-supported,exploratory,11.693148434570649,10.096535873413085,True,not applicable
+lmhold,lmhold_llama-160m_int8d_s128_2000_m2_r00,H06,llm,timed,calibrated,gated,11.693148434570649,10.01626796722412,True,nominal
+lmhold,lmhold_llama-160m_int8d_s128_2000_m2_r01,H06,llm,timed,calibrated,gated,11.693148434570649,10.096535873413085,True,nominal
+lmhold,lmhold_qwen3-0.6b_fp32_s256_2400_m2_r00,H07,llm,spec,wide,exploratory,16.754938722118023,17.408231353759767,False,not applicable
+lmhold,lmhold_qwen3-0.6b_fp32_s256_2400_m2_r01,H07,llm,spec,wide,exploratory,16.754938722118023,17.65699882507324,False,not applicable
+lmhold,lmhold_qwen3-0.6b_fp32_s256_2400_m2_r00,H07,llm,timed,calibrated,gated,16.754938722118023,17.408231353759767,False,nominal
+lmhold,lmhold_qwen3-0.6b_fp32_s256_2400_m2_r01,H07,llm,timed,calibrated,gated,16.754938722118023,17.65699882507324,False,nominal
+lmhold,lmhold_qwen3-0.6b_int8d_s256_2400_m2_r00,H08,llm,spec,wide,exploratory,14.256441046401699,13.739217185974121,True,not applicable
+lmhold,lmhold_qwen3-0.6b_int8d_s256_2400_m2_r01,H08,llm,spec,wide,exploratory,14.256441046401699,13.754214668273926,True,not applicable
+lmhold,lmhold_qwen3-0.6b_int8d_s256_2400_m2_r00,H08,llm,timed,calibrated,gated,14.256441046401699,13.739217185974121,True,nominal
+lmhold,lmhold_qwen3-0.6b_int8d_s256_2400_m2_r01,H08,llm,timed,calibrated,gated,14.256441046401699,13.754214668273926,True,nominal
+lmhold,lmhold_qwen3-0.6b_int8d_s128_2000_m2_r00,H09,llm,spec,wide,exploratory,11.690225959660417,10.402716064453125,True,not applicable
+lmhold,lmhold_qwen3-0.6b_int8d_s128_2000_m2_r01,H09,llm,spec,wide,exploratory,11.690225959660417,10.470527267456054,True,not applicable
+lmhold,lmhold_qwen3-0.6b_int8d_s128_2000_m2_r00,H09,llm,timed,calibrated,gated,11.690225959660417,10.402716064453125,True,nominal
+lmhold,lmhold_qwen3-0.6b_int8d_s128_2000_m2_r01,H09,llm,timed,calibrated,gated,11.690225959660417,10.470527267456054,True,nominal
+lmhold,lmhold_gemma-3-1b_fp32_s256_2400_m2_r00,H10,llm,spec,blind-supported,exploratory,16.772803028103848,17.526052474975586,False,not applicable
+lmhold,lmhold_gemma-3-1b_fp32_s256_2400_m2_r01,H10,llm,spec,blind-supported,exploratory,16.772803028103848,17.5050838470459,False,not applicable
+lmhold,lmhold_gemma-3-1b_fp32_s256_2400_m2_r00,H10,llm,timed,calibrated,gated,16.772803028103848,17.526052474975586,False,nominal
+lmhold,lmhold_gemma-3-1b_fp32_s256_2400_m2_r01,H10,llm,timed,calibrated,gated,16.772803028103848,17.5050838470459,False,nominal
+lmhold,lmhold_gemma-3-1b_int8d_s256_2400_m2_r00,H11,llm,spec,blind-supported,exploratory,14.274415768658363,14.132346725463867,True,not applicable
+lmhold,lmhold_gemma-3-1b_int8d_s256_2400_m2_r01,H11,llm,spec,blind-supported,exploratory,14.274415768658363,14.085241508483886,True,not applicable
+lmhold,lmhold_gemma-3-1b_int8d_s256_2400_m2_r00,H11,llm,timed,calibrated,gated,14.274415768658363,14.132346725463867,True,nominal
+lmhold,lmhold_gemma-3-1b_int8d_s256_2400_m2_r01,H11,llm,timed,calibrated,gated,14.274415768658363,14.085241508483886,True,nominal
+lmhold,lmhold_gemma-3-1b_fp32_s128_2000_m2_r00,H12,llm,spec,blind-supported,exploratory,13.82741618587133,12.920876121520996,True,not applicable
+lmhold,lmhold_gemma-3-1b_fp32_s128_2000_m2_r01,H12,llm,spec,blind-supported,exploratory,13.82741618587133,12.903496551513673,True,not applicable
+lmhold,lmhold_gemma-3-1b_fp32_s128_2000_m2_r00,H12,llm,timed,calibrated,gated,13.82741618587133,12.920876121520996,True,nominal
+lmhold,lmhold_gemma-3-1b_fp32_s128_2000_m2_r01,H12,llm,timed,calibrated,gated,13.82741618587133,12.903496551513673,True,nominal
+lmgen,lmgen_G1_2400_m2_r00,G1,llm,spec,blind-supported,exploratory,14.267541562234493,13.0026065826416,True,not applicable
+lmgen,lmgen_G1_2400_m2_r00,G1,llm,timed,calibrated,gated,14.267541562234493,13.0026065826416,True,nominal
+lmgen,lmgen_G2_2000_m2_r00,G2,llm,spec,blind-supported,exploratory,13.82741618587133,12.362141990661621,True,not applicable
+lmgen,lmgen_G2_2000_m2_r00,G2,llm,timed,calibrated,gated,13.82741618587133,12.362141990661621,True,nominal
+lmgen,lmgen_G3_2400_m2_r00,G3,llm,spec,blind-supported,exploratory,16.762461203541076,16.2786434173584,True,not applicable
+lmgen,lmgen_G3_2400_m2_r00,G3,llm,timed,calibrated,gated,16.762461203541076,16.2786434173584,True,nominal
