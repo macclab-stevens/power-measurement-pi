@@ -944,26 +944,26 @@ def render_camera_fault_section(
         gated_matched = gated[gated["cell_id_f"].notna()]
         if gated_matched.empty:
             misses_s = "—"
+            med_s = min_s = max_s = "—"
         else:
             cov_f = _to_bool_series(gated_matched["covered_f"]).dropna()
             cov_c = _to_bool_series(gated_matched["covered_c"]).dropna()
             misses_f = int((cov_f == False).sum())
             misses_c = int((cov_c == False).sum())
             misses_s = f"{misses_f} → {misses_c}"
-        matched = g[g["cell_id_f"].notna()]
-        cells = matched.drop_duplicates(subset=["cell_id_c"])
-        valid_p = cells[
-            (cells["meas_peak_W_f"] != 0)
-            & (cells["meas_peak_W_f"].notna())
-            & (cells["meas_peak_W_c"].notna())
-        ]
-        if valid_p.empty:
-            med_s = min_s = max_s = "—"
-        else:
-            chg = valid_p["meas_peak_W_c"] / valid_p["meas_peak_W_f"] - 1.0
-            med_s = _fmt_pct2(chg.median())
-            min_s = _fmt_pct2(chg.min())
-            max_s = _fmt_pct2(chg.max())
+            cells = gated_matched.drop_duplicates(subset=["cell_id_c"])
+            valid_p = cells[
+                (cells["meas_peak_W_f"] != 0)
+                & (cells["meas_peak_W_f"].notna())
+                & (cells["meas_peak_W_c"].notna())
+            ]
+            if valid_p.empty:
+                med_s = min_s = max_s = "—"
+            else:
+                chg = valid_p["meas_peak_W_c"] / valid_p["meas_peak_W_f"] - 1.0
+                med_s = _fmt_pct2(chg.median())
+                min_s = _fmt_pct2(chg.min())
+                max_s = _fmt_pct2(chg.max())
         pk_rows.append([holdout, req, len(gated), len(gated_matched), misses_s, med_s, min_s, max_s])
     lines.extend(
         _md_table(

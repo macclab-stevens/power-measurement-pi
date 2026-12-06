@@ -565,27 +565,42 @@ def test_section_11c_peaks_fault_counts_and_unmatched_dash(tmp_path: Path):
     mod = load_phase7_report()
     reports, exp_py = _make_synth_env(tmp_path)
     c_l6_peaks = [
-        # lockbox6 spec: 2 gated rows (1 matched with F miss -> C miss, 1 unmatched), plus 1 exploratory matched
+        # lockbox6 spec: 2 gated rows (1 matched with F miss -> C miss, 1 unmatched), plus 1 exploratory matched (+50.00%)
         ("lockbox6", "lockbox6_L02_2400_m2_r00", "L02", "core", "spec", "blind-supported", "gated", 10.000, 11.250, False, ""),
         ("lockbox6", "lockbox6_L03_1500_m2_r00", "L03", "core", "spec", "blind-supported", "gated", 9.000, 8.500, True, ""),
-        ("lockbox6", "lockbox6_L11_1500_m2_r00", "L11", "core", "spec", "wide", "exploratory", 10.000, 11.700, False, ""),
-        # mission3 spec: 1 gated row with NO F match at all -> all F-dependent cells must print —
+        ("lockbox6", "lockbox6_L11_1500_m2_r00", "L11", "core", "spec", "wide", "exploratory", 10.000, 15.000, False, ""),
+        # mission3 spec: 1 unmatched gated row + 1 matched exploratory row -> 0 gated matched -> all F-dependent cells must print —
         ("mission3", "mission3_M3A_2400_m2_r00", "M3A", "core", "spec", "blind-supported", "gated", 9.000, 8.000, True, ""),
+        ("mission3", "mission3_M3B_2000_m2_r00", "M3B", "vit", "spec", "wide", "exploratory", 10.000, 14.000, False, ""),
     ]
     f_l6_peaks = [
         # L02 matched: F=12.500 -> C=11.250 (-10.00%), F covered=False -> C covered=False (1 -> 1)
         ("lockbox6", "lockbox6_L02_2400_r00", "L02", "core", "spec", "blind-supported", "gated", 10.000, 12.500, False, ""),
-        # L11 matched (exploratory): F=13.000 -> C=11.700 (-10.00%)
-        ("lockbox6", "lockbox6_L11_1500_r00", "L11", "core", "spec", "wide", "exploratory", 10.000, 13.000, False, ""),
+        # L11 matched (exploratory): F=10.000 -> C=15.000 (+50.00%), excluded from gated-only stats
+        ("lockbox6", "lockbox6_L11_1500_r00", "L11", "core", "spec", "wide", "exploratory", 10.000, 10.000, False, ""),
+        # M3B matched (exploratory): F=10.000 -> C=14.000 (+40.00%), excluded when no gated rows match
+        ("mission3", "mission3_M3B_2000_r00", "M3B", "vit", "spec", "wide", "exploratory", 10.000, 10.000, False, ""),
+    ]
+    c_lm_peaks = [
+        # lmhold spec: 0 gated rows, 1 matched exploratory row -> all F-dependent cells must print —
+        ("lmhold", "lmhold_H01_2400_m2_r00", "H01", "llm", "spec", "refuse", "exploratory", 16.000, 12.000, True, "not applicable"),
+        ("lmhold", "lmhold_H01_2400_m2_r01", "H01", "llm", "timed", "calibrated", "gated", 16.000, 15.000, True, "nominal"),
+    ]
+    f_lm_peaks = [
+        ("lmhold", "lmhold_H01_2400_r00", "H01", "llm", "spec", "refuse", "exploratory", 16.000, 10.000, False, "not applicable"),
+        ("lmhold", "lmhold_H01_2400_r01", "H01", "llm", "timed", "calibrated", "gated", 16.000, 16.500, False, "nominal"),
     ]
     pd.DataFrame(c_l6_peaks, columns=PEAK_COLS).to_csv(reports / "rerun" / "lockbox6_peaks.csv", index=False)
     pd.DataFrame(f_l6_peaks, columns=PEAK_COLS).to_csv(reports / "lockbox6_peaks.csv", index=False)
+    pd.DataFrame(c_lm_peaks, columns=PEAK_COLS).to_csv(reports / "rerun" / "lmhold_peaks.csv", index=False)
+    pd.DataFrame(f_lm_peaks, columns=PEAK_COLS).to_csv(reports / "lmhold_peaks.csv", index=False)
 
     out = tmp_path / "out.md"
     mod.generate_report(reports, out, exp_py, first_run_fn=_fake_first_run)
     text = out.read_text()
     peaks11 = text.split("## The camera fault: first run vs re-measurement (exploratory)")[1].split("### Peaks")[1].split("## Open items")[0]
     assert "| holdout | request | gated rows (C) | with a first-run match | misses F → C (matched) | median peak change (%, matched) | min peak change (%, matched) | max peak change (%, matched) |" in peaks11
+    assert "| lmhold | spec | 0 | 0 | — | — | — | — |" in peaks11
     assert "| lockbox6 | spec | 2 | 1 | 1 → 1 | -10.00 | -10.00 | -10.00 |" in peaks11
     assert "| mission3 | spec | 1 | 0 | — | — | — | — |" in peaks11
 
