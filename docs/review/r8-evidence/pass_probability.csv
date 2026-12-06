@@ -1,5 +1,5 @@
-package,N_core,N_vit,N_lm_cfg,N_lm_rows,N_missions,total_configs,peak_cells,peak_allow_miss,vit_allow_miss,core_allow_miss,lm_allow_miss,monsoon_h,P_Gcal_nest,P_Gcore_p90,P_Gcore_p925,P_Gvit_p90,P_Gvit_p925,P_Glm_p90_corr,P_Glm_p93_corr,P_Gpeak_p94,P_Gpeak_p965,claim_summary
-S1_Minimal_18cfg,8,4,6,12,6,24,54,5,0,0,1,4.6,90.4,43.0,53.6,65.6,73.2,65.9,79.1,89.6,98.9,0-miss cliff on BOTH Core (N=8->8/8) and ViT (N=4->4/4); 1 miss LM (12 phase rows); <=30m
-S2_Standard_24cfg,10,6,8,16,6,30,66,6,0,1,1,5.1,96.7,73.6,83.0,53.1,62.6,51.4,68.6,90.0,99.2,Core N=10 (1 miss); LM N=16 rows (1 miss); ViT N=6 still 0-miss cliff!; <=30m
-S3_Recommended_30cfg,10,10,10,20,7,37,81,8,1,1,2,7.7,99.0,73.6,83.0,73.6,83.0,67.5,83.4,94.6,99.8,"All blind groups exact 90% boundary (10 Core=1m, 10 ViT=1m, 20 LM=2m); 81 peaks; +M4L (5.7h if <=30m)"
-S4_Expanded_34cfg,12,10,12,24,7,41,89,8,1,1,2,8.1,98.3,65.9,77.4,73.6,83.0,56.8,76.3,91.4,99.6,"Highest CI tightness (12 Core, 10 ViT, 24 LM rows); 89 peak cells; +M4L (6.1h if <=30m)"
+package,N_core,N_vit,N_lm_cfg,N_missions,peak_cells,monsoon_h,P_Gcal_seq1,P_CAL_ready,P_Gblind_core,P_CORE_ready,P_Gblind_vit,P_VIT_ready,P_Gblind_llm,P_LLM_ready_D5,P_ALL4_with_D5,P_ALL4_no_D5
+S1_Minimal_18cfg,8,4,6,6,54,4.6,96.9,86.8,81.6,70.2,82.5,71.4,61.3,53.5,25.9,0.0
+S2_Standard_24cfg,10,6,8,6,66,5.1,95.7,86.3,77.7,62.0,75.1,58.2,52.3,42.6,14.6,0.0
+S3_Recommended_30cfg,10,10,10,7,81,7.7,94.7,89.6,77.5,57.9,62.1,52.5,46.0,34.4,9.8,0.0
+S4_Expanded_34cfg,12,10,12,7,89,8.1,93.6,85.7,74.0,64.2,62.5,52.9,39.4,34.2,10.9,0.0

@@ -1,0 +1,79 @@
+=================================================================
+R8 NESTED CROSS-VALIDATION & EMPIRICAL QUADRATURE AUDIT
+=================================================================
+
+[1] MODE A POWER: 35x34 NESTED S-LOMO (153 configs, 23 variants)
+  Optimistic single-grid winner: ('RQ20', False, True, 0.3)
+  Outer nested pick distribution (35 folds): {"('RQ20', False, True, 1.0)": 8, "('RQ20', False, True, 0.1)": 8, "('RQ20', False, True, 0.3)": 16, "('RQ20', False, True, 3.0)": 3}
+  Timing cal rel=4.35%, pinned_p90=0.75%
+  all_153   (n=153,K=35): Before M4 Md=2.10% Max=14.13% | Opt Md=2.10% Max= 8.44% | Nested Md=2.17% P90=5.59% Max= 8.35% (convnextt|convnextt|fp32|320|1|4|2400|nov2026|hooks=off) | qcf_P=0.0612 hw_P=6.12% Cal_hw(rel)=7.46% Cal_hw(pin)=6.17%
+  fp32_113  (n=113,K=35): Before M4 Md=2.35% Max=14.13% | Opt Md=1.78% Max= 8.44% | Nested Md=1.93% P90=4.53% Max= 8.35% (convnextt|convnextt|fp32|320|1|4|2400|nov2026|hooks=off) | qcf_P=0.0571 hw_P=5.72% Cal_hw(rel)=7.13% Cal_hw(pin)=5.77%
+  core_125  (n=125,K=29): Before M4 Md=2.03% Max= 8.96% | Opt Md=2.11% Max= 8.44% | Nested Md=2.15% P90=5.48% Max= 8.35% (convnextt|convnextt|fp32|320|1|4|2400|nov2026|hooks=off) | qcf_P=0.0618 hw_P=6.18% Cal_hw(rel)=7.51% Cal_hw(pin)=6.23%
+  vit_28    (n= 28,K= 6): Before M4 Md=3.11% Max=14.13% | Opt Md=2.01% Max= 7.97% | Nested Md=2.83% P90=5.85% Max= 7.14% (swint|swint|fp32|288|1|4|2400|nov2026|hooks=off) | qcf_P=0.0690 hw_P=6.90% Cal_hw(rel)=8.11% Cal_hw(pin)=6.94%
+  int8_36   (n= 36,K=15): Before M4 Md=1.83% Max= 5.37% | Opt Md=3.83% Max= 7.97% | Nested Md=3.72% P90=6.23% Max= 7.08% (vitb16|torchvision:vit_b_16_int8d|int8|224|1|4|2400|nov2026|hooks=off) | qcf_P=0.0631 hw_P=6.31% Cal_hw(rel)=7.62% Cal_hw(pin)=6.36%
+
+[2] MODE A E2E BLIND ENERGY S-LOMO (35 models, 153 rows)
+  Method M4L_x_nested_RQP:
+    all_153    (n=153,K=35): Md=21.84% P90=54.66% Max=266.41% qcf=0.7340 hw=80.18%
+    core_125   (n=125,K=29): Md=19.05% P90=56.43% Max=266.41% qcf=0.5251 hw=54.96%
+    core_fp32  (n= 93,K=29): Md=18.35% P90=40.71% Max=147.83% qcf=0.5251 hw=54.96%
+    vit_28     (n= 28,K= 6): Md=34.31% P90=53.05% Max= 54.79% qcf=0.7938 hw=87.98%
+    vit_fp32   (n= 20,K= 6): Md=26.75% P90=44.90% Max= 54.40% qcf=0.7853 hw=86.85%
+    int8_36    (n= 36,K=15): Md=24.28% P90=73.27% Max=164.31% qcf=0.9413 hw=108.66%
+  Method M4Physics_E2E:
+    all_153    (n=153,K=35): Md=21.50% P90=68.29% Max=229.18% qcf=0.5232 hw=54.74%
+    core_125   (n=125,K=29): Md=18.60% P90=52.03% Max=229.18% qcf=0.5232 hw=54.74%
+    vit_28     (n= 28,K= 6): Md=28.97% P90=78.49% Max=117.76% qcf=0.7782 hw=85.92%
+  Method M1Ridge_a1_E2E:
+    all_153    (n=153,K=35): Md= 9.48% P90=32.14% Max=107.85% qcf=0.3463 hw=35.33%
+    core_125   (n=125,K=29): Md= 9.24% P90=30.12% Max=107.85% qcf=0.3511 hw=35.83%
+    core_fp32  (n= 93,K=29): Md= 8.16% P90=20.05% Max= 31.31% qcf=0.2059 hw=20.73%
+    vit_28     (n= 28,K= 6): Md=14.23% P90=36.16% Max= 45.16% qcf=0.4363 hw=45.03%
+    vit_fp32   (n= 20,K= 6): Md= 8.97% P90=38.34% Max= 45.16% qcf=0.3727 hw=38.14%
+    int8_36    (n= 36,K=15): Md=15.26% P90=74.28% Max=107.85% qcf=0.7233 hw=78.81%
+  Method M1L_x_nested_RQP:
+    all_153    (n=153,K=35): Md= 9.77% P90=32.52% Max= 92.38% qcf=0.3171 hw=32.25%
+    core_125   (n=125,K=29): Md= 9.80% P90=30.06% Max= 92.38% qcf=0.3507 hw=35.79%
+    core_fp32  (n= 93,K=29): Md= 9.26% P90=21.21% Max= 35.21% qcf=0.2241 hw=22.60%
+    vit_28     (n= 28,K= 6): Md= 9.03% P90=34.69% Max= 44.96% qcf=0.4089 hw=42.04%
+    vit_fp32   (n= 20,K= 6): Md= 8.51% P90=37.67% Max= 44.96% qcf=0.3713 hw=37.99%
+  Method M1Ridge_fp32only:
+    fp32_113   (n=113,K=35): Md= 6.54% P90=18.75% Max= 46.82% qcf=0.2820 hw=28.58%
+    core_fp32  (n= 93,K=29): Md= 6.25% P90=12.64% Max= 46.82% qcf=0.2801 hw=28.38%
+    vit_fp32   (n= 20,K= 6): Md=14.61% P90=26.20% Max= 29.10% qcf=0.3028 hw=30.75%
+
+[3] LM 5x4 NESTED LOMO (50 gated rows, 100 phase cells, 12 combinations)
+  Optimistic winner: ('SepQ_const', 'wbs', True)
+  Outer picks (balanced_mJ_mean): [('gemma-3-270m', "('SepQ_L', 'wbs', False)"), ('qwen2.5-0.5b', "('SepQ_const', 'wbs', True)"), ('smollm2-135m', "('SepQ_L', 'wbs', True)"), ('smollm2-360m', "('SepQ_const', 'wbs', True)"), ('tinyllama-1.1b', "('SepQ_const', 'wbs', True)")]
+  Outer picks (pooled_mJ_mdape):  [('gemma-3-270m', "('SepQ_const', 'wbs', True)"), ('qwen2.5-0.5b', "('SepQ_const', 'wbs', True)"), ('smollm2-135m', "('SepQ_L', 'wbs', True)"), ('smollm2-360m', "('SepQ_L', 'L1', False)"), ('tinyllama-1.1b', "('SepQ_const', 'wbs', True)")]
+  L1_baseline: dec_ms=12.46% (Max=42.93%) | dec_mJ=10.64% (Max=43.11%) | pre_ms= 6.11% (Max=65.93%) | pre_mJ= 4.97% | P90_all=26.49% | qcf_K5=0.9435(108.98%) qcf_K10=0.8479(95.33%) r_log=+0.468
+  Optimistic : dec_ms= 5.14% (Max=16.84%) | dec_mJ= 4.00% (Max=13.28%) | pre_ms= 2.44% (Max=25.00%) | pre_mJ= 2.99% | P90_all=10.72% | qcf_K5=0.3341(34.03%) qcf_K10=0.2119(21.35%) r_log=+0.387
+  Nested_bal : dec_ms= 5.66% (Max=28.63%) | dec_mJ= 4.16% (Max=33.93%) | pre_ms= 2.44% (Max=25.00%) | pre_mJ= 2.99% | P90_all=12.94% | qcf_K5=0.3341(34.03%) qcf_K10=0.3319(33.80%) r_log=+0.340
+  Nested_pool: dec_ms= 5.48% (Max=28.63%) | dec_mJ= 4.45% (Max=33.93%) | pre_ms= 2.47% (Max=63.02%) | pre_mJ= 3.32% | P90_all=13.33% | qcf_K5=0.8479(95.33%) qcf_K10=0.3341(34.03%) r_log=+0.276
+
+[4] SEEN-MODEL NESTED LOCO (K=23 multi-config models, 93 test targets / 105 train pool, 9 variants)
+  Fixed LOCO_raw_energy_a0.1  : Md=15.32% P90=37.38% Max= 78.21% | qcf_m=0.5681 (hw_m=59.92%, cov=95.7%) qcf_row=0.4113 (42.30%)
+  Fixed LOCO_raw_energy_a1.0  : Md=17.21% P90=39.87% Max= 79.35% | qcf_m=0.5557 (hw_m=58.48%, cov=95.7%) qcf_row=0.4321 (44.57%)
+  Fixed LOCO_raw_energy_a10.0 : Md=18.50% P90=53.71% Max= 88.06% | qcf_m=0.5953 (hw_m=63.11%, cov=93.5%) qcf_row=0.5568 (58.60%)
+  Fixed LOCO_lat_x_pwr_a0.1   : Md= 9.61% P90=27.77% Max= 54.06% | qcf_m=0.3668 (hw_m=37.50%, cov=94.6%) qcf_row=0.3285 (33.44%)
+  Fixed LOCO_lat_x_pwr_a1.0   : Md= 9.80% P90=27.85% Max= 54.14% | qcf_m=0.3707 (hw_m=37.92%, cov=94.6%) qcf_row=0.3311 (33.72%)
+  Fixed LOCO_lat_x_pwr_a10.0  : Md= 9.89% P90=29.36% Max= 54.94% | qcf_m=0.3986 (hw_m=40.92%, cov=94.6%) qcf_row=0.3354 (34.17%)
+  Fixed LOCO_M1Ridge_a0.01    : Md= 4.24% P90=11.40% Max= 31.87% | qcf_m=0.1395 (hw_m=13.99%, cov=94.6%) qcf_row=0.1134 (11.36%)
+  Fixed LOCO_M1Ridge_a0.1     : Md= 4.28% P90=11.58% Max= 31.04% | qcf_m=0.1383 (hw_m=13.87%, cov=94.6%) qcf_row=0.1125 (11.28%)
+  Fixed LOCO_M1Ridge_a1.0     : Md= 4.77% P90=13.28% Max= 25.53% | qcf_m=0.1426 (hw_m=14.31%, cov=94.6%) qcf_row=0.1295 (12.98%)
+  Outer picks (93 folds): {'LOCO_M1Ridge_a0.01': 73, 'LOCO_M1Ridge_a0.1': 20}
+  NESTED LOCO (mdape inner sel): Md=4.34% P90=11.40% Max=31.87% (Core Md=3.81%, ViT Md=6.70%)
+    OOF qcf_m=0.1395 (hw=13.99%, LOO cov=94.6%) | Inner qcf_m med=0.1395 (hw=13.99%, cov=94.6%) | Inner row hw=11.40% (cov=91.4%)
+
+[5] DETERMINISTIC ALL-PAIRS QUADRATURE VS LINEAR AUDIT
+  ModeA_Power_Nested_SLOMO  : distinct(n=11141) quad= 93.8% vs lin= 99.4% | same_model(n= 487) quad= 90.1% vs lin= 98.8%
+  ModeA_E2E_M4L_RQP_SLOMO   : distinct(n=11141) quad= 93.9% vs lin= 97.6% | same_model(n= 487) quad= 88.7% vs lin= 97.1%
+  ModeA_E2E_M1Ridge_SLOMO   : distinct(n=11141) quad= 93.8% vs lin= 96.7% | same_model(n= 487) quad= 90.3% vs lin= 96.3%
+  Seen_Nested_LOCO_qcf_m    : distinct(n= 4104) quad= 96.7% vs lin= 98.3% | same_model(n= 174) quad= 92.5% vs lin= 98.9%
+  Seen_Nested_LOCO_row_q90  : distinct(n= 4104) quad= 94.6% vs lin= 96.8% | same_model(n= 174) quad= 84.5% vs lin= 94.3%
+  LM_Nested_LOMO_all100     : distinct(n= 4000) quad= 89.3% vs lin= 92.7% | same_model(n= 950) quad= 86.6% vs lin= 90.7%
+  LM same-cell (prefill+decode, n=50): quad=84.0% vs lin=86.0%
+  Historical missions: Q1-Q3=9/9 (100.0%), P1-P3=6/9, P3=3/3 (100.0%), M3 spec=9/9 (100.0%)
+  Peripheral steady bands: camera=3.00%, radio=3.00%; M3 idle phase hw=1.08% (med signed err=-0.75%)
+
+Completed in 12.70s
