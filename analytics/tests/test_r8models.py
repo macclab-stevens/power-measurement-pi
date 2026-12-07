@@ -13,6 +13,7 @@ from sklearn.linear_model import Ridge
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+import mode_a
 import mode_a_models as mm
 import r8models as r8m
 
@@ -49,21 +50,30 @@ def test_variant_grid():
     assert v[3] == ("RQ10", False, True, 0.1) and v[8] == ("RQ10", True, False, 0.1) and v[-1] == ("RQ20", True, False, 10.0)
 
 
-def test_nested_reproduces_the_evidence():
-    nest = r8m.nested_power(T)
-    g = nest.groups
-    assert (g["all"]["n"], g["all"]["k_models"]) == (153, 35)
-    assert g["all"]["mdape_pct"] == pytest.approx(2.1702, abs=0.01) and g["all"]["maxape_pct"] == pytest.approx(8.3492, abs=0.01)
-    assert g["vit"]["maxape_pct"] == pytest.approx(7.1415, abs=0.01) and g["int8"]["maxape_pct"] == pytest.approx(7.0782, abs=0.01)
-    assert g["all"]["qcf"] == pytest.approx(0.0612, abs=0.0005) and g["vit"]["qcf"] == pytest.approx(0.0690, abs=0.0005)
-    assert Counter(str(p[1]) for p in nest.picks) == Counter({
-        "('RQ20', False, True, 0.3)": 16,
-        "('RQ20', False, True, 1.0)": 8,
-        "('RQ20', False, True, 0.1)": 8,
-        "('RQ20', False, True, 3.0)": 3,
-    })
-    s = r8m.power_exit_stats(nest)
-    assert (s["n_vit"], s["n_int8"]) == (28, 36) and s["vit_max_ape_pct"] <= 8.0 and s["int8_max_ape_pct"] <= 8.0
+@pytest.fixture(scope="module")
+def nest_r7():
+    return r8m.nested_power(T)
+
+
+def test_nested_reproduces_the_evidence(nest_r7):
+    with (EVID_DIR / "nested_cv_summary.json").open() as f:
+        ev = json.load(f)["mode_a_power"]
+    g = nest_r7.groups
+    for gname, ev_key in (("all", "all_153"), ("vit", "vit_28"), ("int8", "int8_36")):
+        got = g[gname]
+        exp = ev["groups"][ev_key]["nested"]
+        assert got["n"] == exp["n"]
+        assert got["k_models"] == exp["k_models"]
+        for k in ("mdape_pct", "p90_pct", "maxape_pct", "qcf", "hw_pct"):
+            assert got[k] == pytest.approx(exp[k], rel=1e-6, abs=1e-9)
+        assert got["worst_key"] == exp["worst_key"]
+    assert Counter(str(p[1]) for p in nest_r7.picks) == Counter(ev["outer_pick_counts"])
+    s = r8m.power_exit_stats(nest_r7)
+    assert (s["n_vit"], s["n_int8"]) == (
+        ev["groups"]["vit_28"]["nested"]["n"],
+        ev["groups"]["int8_36"]["nested"]["n"],
+    )
+    assert s["vit_max_ape_pct"] <= 8.0 and s["int8_max_ape_pct"] <= 8.0
 
 
 def test_final_variant_on_the_r7_table():
@@ -77,6 +87,37 @@ def test_outer_pick_ignores_the_held_out_model():
     for c in ("mean_P_W", "energy_mJ"):
         T2.loc[idx, c] = T2.loc[idx, c] * 10.0
     assert r8m.outer_pick(T2, m) == r8m.outer_pick(T, m)
+
+
+def test_nested_predictions_ignore_held_out_target(nest_r7):
+    m = "swint"
+    T2 = T.copy()
+    idx = (T2["base_model"] == m).to_numpy()
+    for c in ("mean_P_W", "energy_mJ"):
+        T2.loc[idx, c] = T2.loc[idx, c] * 10.0
+    nest2 = r8m.nested_power(T2)
+    assert dict(nest2.picks)[m] == dict(nest_r7.picks)[m]
+    assert np.allclose(nest2.pred[idx], nest_r7.pred[idx], rtol=1e-12, atol=0)
+
+
+def test_nested_qcf_uses_group_model_count(nest_r7):
+    y = T["mean_P_W"].to_numpy(float)
+    w_bal = 1.0 / T.groupby("base_model")["base_model"].transform("size").to_numpy(float)
+    log_r = np.abs(np.log(y / nest_r7.pred))
+    masks = {
+        "all": np.ones(len(T), dtype=bool),
+        "fp32": (T["quant"].astype(str) == "fp32").to_numpy(),
+        "core": (~T["family"].isin(r8m.VIT_FAMS)).to_numpy(),
+        "vit": T["family"].isin(r8m.VIT_FAMS).to_numpy(),
+        "int8": T["is_int8"].to_numpy(int) == 1,
+    }
+    for gname, mask in masks.items():
+        k_models = nest_r7.groups[gname]["k_models"]
+        q_expected = mode_a.conformal_halfwidth(log_r[mask], w_bal[mask], alpha=0.1, n_folds=k_models)
+        assert nest_r7.groups[gname]["qcf"] == pytest.approx(q_expected, rel=1e-12, abs=1e-12)
+        if k_models > 9:
+            q_k5 = mode_a.conformal_halfwidth(log_r[mask], w_bal[mask], alpha=0.1, n_folds=5)
+            assert nest_r7.groups[gname]["qcf"] != pytest.approx(q_k5, rel=1e-6, abs=1e-9)
 
 
 def test_power_model_fit_predict_roundtrip_and_floor():
