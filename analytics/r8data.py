@@ -13,7 +13,9 @@ import numpy as np
 import pandas as pd
 
 import data
+import derive
 import lm
+import lockbox4
 import lockbox5
 import mission
 import peaks
@@ -63,17 +65,25 @@ def check_disjoint(train_ids: set[str], cat: pd.DataFrame) -> None:
         raise ValueError(f"training cells overlap holdout 2: {bad[:3]}")
 
 
+def _refuse(ids, cat: pd.DataFrame, extra_forbidden: set[str] | tuple[str, ...] = ()) -> None:
+    """ValueError naming up to three offending cell IDs when `ids` contains a pre-fix, holdout-2, mission-2, extra-forbidden, or unknown cell."""
+    id_list = [str(i) for i in ids if i]
+    if not id_list:
+        return
+    src = dict(zip(cat["cell_id"], cat["source"]))
+    unknown = sorted({i for i in id_list if i not in src})
+    forbidden = set(r7freeze.PREFIX_SOURCES) | set(HOLDOUT2_SOURCES) | {lockbox5.MISSION_SOURCE} | set(extra_forbidden)
+    bad = sorted({i for i in id_list if src.get(i) in forbidden})
+    if unknown or bad:
+        raise ValueError(f"the R8 table holds cells it must not: pre-fix or holdout {bad[:3]}, unknown {unknown[:3]}")
+
+
 def check_r8_table(t: pd.DataFrame, cat: pd.DataFrame) -> None:
     """ValueError naming up to three offending cell IDs when `t` contains a pre-fix, holdout-2, mission-2, or unknown cell."""
     if t.empty:
         return
-    src = dict(zip(cat["cell_id"], cat["source"]))
     ids = [i for i in ";".join(t["cell_ids"].astype(str)).split(";") if i]
-    unknown = sorted(i for i in ids if i not in src)
-    forbidden = set(r7freeze.PREFIX_SOURCES) | set(HOLDOUT2_SOURCES) | {lockbox5.MISSION_SOURCE}
-    bad = sorted(i for i in ids if src.get(i) in forbidden)
-    if unknown or bad:
-        raise ValueError(f"the R8 table holds cells it must not: pre-fix or holdout {bad[:3]}, unknown {unknown[:3]}")
+    _refuse(ids, cat)
 
 
 def r8_qc_primary(cat: pd.DataFrame, der: pd.DataFrame) -> set[str]:
@@ -175,9 +185,11 @@ def build_r8_table(inputs: tuple | None = None) -> tuple[pd.DataFrame, pd.DataFr
 
 
 def _is_mission_cell(row) -> bool:
-    p = Path(row.path)
-    if p.is_file():
-        return bool((data.read_meta(p).get("mission") or {}))
+    raw = getattr(row, "path", None)
+    if raw is not None and pd.notna(raw) and str(raw):
+        p = Path(str(raw))
+        if (p / "run_meta.json").is_file() and (data.read_meta(p).get("mission") or {}):
+            return True
     return str(getattr(row, "base_model", "")).startswith("mission_")
 
 
@@ -212,6 +224,7 @@ def build_r8_lm(inputs: tuple | None = None) -> tuple[pd.DataFrame, pd.DataFrame
         return pd.DataFrame(columns=[*lm.CELL_COLUMNS, "role"]), pd.DataFrame(columns=[*lm.TABLE_COLUMNS, "role"])
 
     cells = pd.concat(parts, ignore_index=True).drop_duplicates(subset=["cell_id"]).reset_index(drop=True)
+    _refuse(cells["cell_id"], cat)
     check_disjoint(set(cells["cell_id"]), cat)
     table = lm._aggregate(cells)
     role_map = cells.drop_duplicates(lm.CONFIG_KEY).set_index(lm.CONFIG_KEY)["role"]
@@ -219,18 +232,35 @@ def build_r8_lm(inputs: tuple | None = None) -> tuple[pd.DataFrame, pd.DataFrame
     return cells, table
 
 
-def peak_cell_ids(cat: pd.DataFrame) -> list[str]:
-    """Sorted cell IDs for the R8 peak model: R7 peak cells + lockbox6, lmhold (non-mission), r8a, r8lm; never soak, prefix, or holdout 2."""
+def peak_cell_ids(cat: pd.DataFrame, *, der: pd.DataFrame | None = None) -> list[str]:
+    """Sorted cell IDs for the R8 peak model: R7 peak cells + QC-primary threads=4/batch=1/hooks=off lockbox6, lmhold (non-mission), r8a, r8lm; never soak, prefix, or holdout 2."""
     cat_ids = set(cat["cell_id"])
     ids: set[str] = set()
     frozen_csv = r7freeze.OUT_FROZEN / "mode_a_configs_r7f.csv"
     if (cat["source"] == r7.SOURCE).any() and (settings.data_root() / r7.SOURCE / "dataset_index.csv").is_file() and frozen_csv.is_file():
         ids |= set(peaks.r7_train_cells(cat, frozen_csv)) & cat_ids
     elif frozen_csv.is_file():
-        ids |= set(peaks.train_cell_ids(frozen_csv, threads=4, batch=1)) & cat_ids
+        ids |= set(peaks.train_cell_ids(frozen_csv, threads=lockbox4.FIXED["threads"], batch=lockbox4.FIXED["batch"])) & cat_ids
 
     sub = cat[cat["source"].isin(NEW_PEAK_SOURCES)].copy()
     if len(sub):
+        if der is None:
+            der = derive.derive_all(cat, cache=True) if "path" in cat.columns else pd.DataFrame(columns=derive.COLUMNS)
+        ok_qc = r8_qc_primary(cat, der)
+        sub = sub[sub["cell_id"].isin(ok_qc)]
+        if "threads" in sub.columns:
+            sub = sub[sub["threads"] == lockbox4.FIXED["threads"]]
+        if "batch" in sub.columns:
+            sub = sub[sub["batch"] == lockbox4.FIXED["batch"]]
+        if "layer_hooks" in sub.columns:
+            sub = sub[sub["layer_hooks"].astype(str) == lockbox4.FIXED["layer_hooks"]]
+        if "governor" in sub.columns:
+            sub = sub[sub["governor"].astype(str) == "pinned"]
+        if "fan_mode" in sub.columns:
+            sub = sub[sub["fan_mode"].astype(str) == "full"]
+        for col in ("serve_fps", "soak_minutes", "concurrent_mode"):
+            if col in sub.columns:
+                sub = sub[sub[col].isna()]
         if "quant" in sub.columns:
             sub = sub[sub["quant"].astype(str) != "bf16"]
         if "base_model" in sub.columns:
@@ -240,11 +270,7 @@ def peak_cell_ids(cat: pd.DataFrame) -> list[str]:
         ids |= set(sub["cell_id"])
 
     ids -= _excluded_ids()
-    src = dict(zip(cat["cell_id"], cat["source"]))
-    forbidden = set(r7freeze.PREFIX_SOURCES) | set(HOLDOUT2_SOURCES) | {"r8soak"}
-    bad = sorted(i for i in ids if src.get(i) in forbidden)
-    if bad:
-        raise ValueError(f"peak_cell_ids selected forbidden cells: {bad[:3]}")
+    _refuse(ids, cat, extra_forbidden={"r8soak"})
     check_disjoint(ids, cat)
     return sorted(ids)
 
@@ -253,13 +279,14 @@ def long_runs(cat: pd.DataFrame, der: pd.DataFrame) -> pd.DataFrame:
     """Long-run summary frame `(run_id, source, duration_s, truth_J, infer_duty, idle_share)` for M3B and the two r8soak cells."""
     ok = r8_qc_primary(cat, der)
     rows: list[dict] = []
+    used_ids: set[str] = set()
 
     # M3B (mission3): aggregate QC-primary M3B repeats into one run_id = "M3B"
     m3 = cat[(cat["source"] == "mission3") & cat["cell_id"].isin(ok)].copy()
     m3b_rows: list[dict] = []
     for c in m3.itertuples():
         is_m3b = str(getattr(c, "base_model", "")) == "mission_M3B"
-        if not is_m3b and Path(c.path).is_file():
+        if not is_m3b and getattr(c, "path", None) and (Path(c.path) / "run_meta.json").is_file():
             is_m3b = (data.read_meta(c.path).get("mission") or {}).get("name") == "M3B"
         if not is_m3b:
             continue
@@ -274,6 +301,7 @@ def long_runs(cat: pd.DataFrame, der: pd.DataFrame) -> pd.DataFrame:
         inf_dur = float(mpe[mpe["phase"].str.endswith((":infer", ":generate"))]["dur_s"].sum())
         idl_e = float(mpe[mpe["phase"].str.endswith(":idle")]["E_J"].sum())
         m3b_rows.append({"duration_s": dur, "truth_J": e_tot, "infer_duty": inf_dur / dur, "idle_share": idl_e / e_tot})
+        used_ids.add(str(c.cell_id))
     if m3b_rows:
         m3b_df = pd.DataFrame(m3b_rows)
         rows.append({
@@ -301,6 +329,8 @@ def long_runs(cat: pd.DataFrame, der: pd.DataFrame) -> pd.DataFrame:
                     "infer_duty": 1.0,
                     "idle_share": 0.0,
                 })
+                used_ids.add(str(c.cell_id))
 
-    check_disjoint({r["run_id"] for r in rows}, cat)
+    _refuse(used_ids, cat)
+    check_disjoint(used_ids, cat)
     return pd.DataFrame(rows, columns=LONG_RUN_COLS)

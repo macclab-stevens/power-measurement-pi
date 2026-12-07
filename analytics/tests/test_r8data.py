@@ -57,6 +57,7 @@ def test_sources_and_static_dirs():
 def test_models_r8_includes_block1a_and_soak():
     with open(REPO / "docs" / "review" / "r8-evidence" / "rev1_block1a_fill.csv", newline="") as fh:
         b1a = {r["model"] for r in csv.DictReader(fh) if r["already_in_r7"] == "False"}
+    assert set(r8data.BLOCK1A_MODELS) == b1a
     m = set(r8data.models_r8())
     assert b1a <= m
     assert {"yolo11s", "resnet50"} <= m
@@ -121,20 +122,25 @@ def _write_trace(cell_dir: Path, phases: list[tuple[str, float, float]]):
 
 
 def _synth_image_cell(root: Path, source: str, cid: str, short: str, imgsz: int, mhz: int,
-                      quant: str = "fp32", soak: float | None = None):
+                      quant: str = "fp32", soak: float | None = None, batch: int = 1, threads: int = 4,
+                      layer_hooks: str = "off", meta_extra: dict | None = None,
+                      alignment: dict | None = None):
     phase_rows = [
         {"phase": "baseline_A", "iter": "", "step": "", "t_start_s": 0.0, "t_end_s": 0.1, "dur_ms": 100.0, "E_mJ": 250.0, "mean_P_W": 2.5, "ctx_read_frac": 0.0},
         {"phase": "forward", "iter": 1, "step": "infer", "t_start_s": 0.1, "t_end_s": 0.3, "dur_ms": 200.0, "E_mJ": 1200.0, "mean_P_W": 6.0, "ctx_read_frac": 0.0},
         {"phase": "forward", "iter": 2, "step": "infer", "t_start_s": 0.3, "t_end_s": 0.5, "dur_ms": 200.0, "E_mJ": 1200.0, "mean_P_W": 6.0, "ctx_read_frac": 0.0},
     ]
+    meta = {"model": f"torchvision:{short}", "variant": short, "quant": quant, "imgsz": imgsz,
+            "batch": batch, "threads": threads, "cpu_mhz_pinned": mhz, "layer_hooks": layer_hooks,
+            "soak_minutes": soak, "achieved_sample_hz": 1000.0, "throttled_start": 0, "throttled_end": 0,
+            "executed_dtype": "int8" if quant.startswith("int8") else "float32"}
+    if meta_extra:
+        meta.update(meta_extra)
     cell = make_cell(
         root, source, cid,
-        meta={"model": f"torchvision:{short}", "variant": short, "quant": quant, "imgsz": imgsz,
-              "cpu_mhz_pinned": mhz, "layer_hooks": "off", "soak_minutes": soak,
-              "achieved_sample_hz": 1000.0, "throttled_start": 0, "throttled_end": 0,
-              "executed_dtype": "int8" if quant.startswith("int8") else "float32"},
+        meta=meta,
         phase_rows=phase_rows,
-        alignment={"pass": True, "max_residual_ms": 0.1, "slips": [], "slip_rate_hz": 1000.0, "slip_samples_total": 0},
+        alignment=alignment or {"pass": True, "max_residual_ms": 0.1, "slips": [], "slip_rate_hz": 1000.0, "slip_samples_total": 0},
         index={"model_key": short, "cpu_mhz": mhz, "family": source},
     )
     _write_trace(cell, [("baseline_A", 0.1, 2.5), ("forward", 0.4, 6.0)])
@@ -219,6 +225,140 @@ def test_peak_cell_ids_excludes_soak_prefix_and_holdout2(tmp_path, monkeypatch):
     cat = data.catalogue(tmp_path)
     ids = r8data.peak_cell_ids(cat)
     assert set(ids) == {"l6_vgg16", "r8a_swins", "lmh_danube", "r8lm_qwen3"}
+
+
+def test_peak_cell_ids_gates_qc_batch_threads_and_hooks(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANALYTICS_DATA", str(tmp_path))
+    _synth_image_cell(tmp_path, "r8a", "r8a_ok", "swins", 224, 2000)
+    _synth_image_cell(tmp_path, "r8a", "r8a_q4_nonprimary", "swins", 224, 2000, meta_extra={"throttled_end": 1})
+    _synth_image_cell(tmp_path, "r8a", "r8a_q2_nonprimary", "swins", 224, 2000,
+                      alignment={"pass": False, "max_residual_ms": 999.0, "slips": [], "slip_rate_hz": 1000.0, "slip_samples_total": 0})
+    _synth_image_cell(tmp_path, "r8a", "r8a_batch8", "swins", 224, 2000, batch=8)
+    _synth_image_cell(tmp_path, "r8a", "r8a_threads2", "swins", 224, 2000, threads=2)
+    _synth_image_cell(tmp_path, "r8a", "r8a_hooks_on", "swins", 224, 2000, layer_hooks="on")
+
+    cat = data.catalogue(tmp_path)
+    assert r8data.peak_cell_ids(cat) == ["r8a_ok"]
+    der = derive.derive_all(cat, cache=False)
+    assert r8data.peak_cell_ids(cat, der=der) == ["r8a_ok"]
+
+
+def test_is_mission_cell_reads_run_meta_when_base_model_not_mission(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANALYTICS_DATA", str(tmp_path))
+    _synth_lm_cell(tmp_path, "lmhold", "lmh_ok", "danube3-500m", "fp32", 256, 2400)
+    mcell = make_cell(
+        tmp_path, "lmhold", "lmh_hidden_mission",
+        meta={"task": "lm", "model": "hf-config:danube3-500m", "modes": ["prefill", "decode"],
+              "quant": "int8-dynamic", "seq_len": 256, "gen_tokens": 32, "cpu_mhz_pinned": 2400,
+              "layer_hooks": "off", "executed_dtype": "float32", "achieved_sample_hz": 1000.0,
+              "throttled_start": 0, "throttled_end": 0, "mission": {"name": "G1"},
+              "latency_ms_per_mode": {"prefill": {"mean": 100.0}, "decode": {"mean": 100.0}}},
+        phase_rows=[
+            {"phase": "baseline_A", "iter": "", "step": "", "t_start_s": 0.0, "t_end_s": 0.1, "dur_ms": 100.0, "E_mJ": 250.0, "mean_P_W": 2.5, "ctx_read_frac": 0.0},
+            {"phase": "prefill", "iter": 1, "step": "prefill", "t_start_s": 0.1, "t_end_s": 0.2, "dur_ms": 100.0, "E_mJ": 700.0, "mean_P_W": 7.0, "ctx_read_frac": 0.0},
+            {"phase": "decode", "iter": 1, "step": "decode", "t_start_s": 0.2, "t_end_s": 0.3, "dur_ms": 100.0, "E_mJ": 600.0, "mean_P_W": 6.0, "ctx_read_frac": 0.0},
+        ],
+        alignment={"pass": True, "max_residual_ms": 0.1, "slips": [], "slip_rate_hz": 1000.0, "slip_samples_total": 0},
+        index={"model_key": "lm_danube3-500m", "task": "lm", "cpu_mhz": 2400, "family": "lmhold"},
+    )
+    _write_trace(mcell, [("baseline_A", 0.1, 2.5), ("prefill", 0.1, 7.0), ("decode", 0.1, 6.0)])
+
+    cat = data.catalogue(tmp_path)
+    der = derive.derive_all(cat, cache=False)
+    row = cat[cat["cell_id"] == "lmh_hidden_mission"].iloc[0]
+    assert row["base_model"] == "lm_danube3-500m"
+    assert r8data._is_mission_cell(row) is True
+    assert r8data.peak_cell_ids(cat, der=der) == ["lmh_ok"]
+    cells, _ = r8data.build_r8_lm((cat, der))
+    assert list(cells["cell_id"]) == ["lmh_ok"]
+
+    # Also verify long_runs detects mission3 M3B from run_meta.json when base_model != "mission_M3B"
+    m3b_cell = make_cell(
+        tmp_path, "mission3", "m3b_meta_only",
+        meta={"model": "torchvision:swin_t", "variant": "swint", "imgsz": 224, "cpu_mhz_pinned": 2000,
+              "layer_hooks": "off", "achieved_sample_hz": 1000.0, "throttled_start": 0, "throttled_end": 0,
+              "mission": {"name": "M3B", "phases": []}},
+        alignment={"pass": True, "max_residual_ms": 0.1, "slips": [], "slip_rate_hz": 1000.0, "slip_samples_total": 0},
+        index={"model_key": "swint", "cpu_mhz": 2000, "family": "mission3"},
+    )
+    _write_trace(m3b_cell, [("mission:0:idle", 0.5, 3.0), ("mission:1:infer", 0.5, 7.0)])
+    cat2 = data.catalogue(tmp_path)
+    der2 = derive.derive_all(cat2, cache=False)
+    runs = r8data.long_runs(cat2, der2)
+    assert list(runs["run_id"]) == ["M3B"]
+    assert runs.iloc[0]["duration_s"] == pytest.approx(1.0, abs=0.02)
+
+
+def test_refuse_and_builders_refuse_prefix_and_mission2(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANALYTICS_DATA", str(tmp_path))
+    cat = pd.DataFrame({
+        "cell_id": ["ok", "p1", "p2", "pl", "m2", "h2"],
+        "source": ["r8a", "v1", "v2", "lockbox", "mission2", "lockbox7"],
+    })
+    r8data._refuse(["ok"], cat)
+    for bad in ("p1", "p2", "pl", "m2", "h2", "unknown"):
+        with pytest.raises(ValueError, match=bad):
+            r8data._refuse(["ok", bad], cat)
+
+    # Every builder refuses pre-fix / mission2 IDs
+    _synth_image_cell(tmp_path, "v2", "v2_c", "vgg16", 224, 1500)
+    _synth_image_cell(tmp_path, "mission2", "m2_c", "vgg16", 224, 1500)
+    _synth_image_cell(tmp_path, "r8a", "r8a_c", "swins", 224, 2000)
+    _synth_lm_cell(tmp_path, "r8lm", "r8lm_c", "qwen3-0.25b", "fp32", 128, 1500)
+    bcat = data.catalogue(tmp_path)
+    bder = derive.derive_all(bcat, cache=False)
+
+    # 1. build_r8_table
+    with monkeypatch.context() as mp:
+        mp.setattr(r8data, "r8_qc_primary", lambda c, d: {"v2_c"})
+        mp.setattr(r8data.r7, "deploy_cells", lambda c, **kw: c[c["cell_id"] == "v2_c"].assign(mode_a_eligible=True))
+        with pytest.raises(ValueError, match="v2_c"):
+            r8data.build_r8_table((bcat, bder))
+
+    # 2. build_r8_lm
+    with monkeypatch.context() as mp:
+        fake_lm = pd.DataFrame([{"cell_id": "m2_c", "model": "qwen3-0.25b", "quant": "fp32", "seq": 128, "gen": 32,
+                                "cpu_mhz": 1500, "threads": 4, "role": "p4"}])
+        mp.setattr(r8data.r7, "lm_record_table", lambda inputs: (fake_lm, fake_lm))
+        v7_dir = tmp_path / "v7"
+        v7_dir.mkdir(exist_ok=True)
+        (v7_dir / "dataset_index.csv").write_text("cell_id,model_key,task,cpu_mhz,repeat,family\n")
+        bcat_v7 = pd.concat([bcat, pd.DataFrame([{"cell_id": "v7_dummy", "source": "v7", "path": "", "task": "lm"}])], ignore_index=True)
+        with pytest.raises(ValueError, match="m2_c"):
+            r8data.build_r8_lm((bcat_v7, bder))
+
+    # 3. peak_cell_ids
+    with monkeypatch.context() as mp:
+        mp.setattr(r8data.peaks, "train_cell_ids", lambda *a, **kw: ["v2_c"])
+        with pytest.raises(ValueError, match="v2_c"):
+            r8data.peak_cell_ids(bcat, der=bder)
+
+    # 4. long_runs (duplicate cell_id mapped to mission2 in tail of cat)
+    _synth_image_cell(tmp_path, "r8soak", "sk_c", "resnet50", 224, 2400, soak=35.0)
+    scat = data.catalogue(tmp_path)
+    sder = derive.derive_all(scat, cache=False)
+    scat_bad = pd.concat([scat, pd.DataFrame([{"cell_id": "sk_c", "source": "mission2"}])], ignore_index=True)
+    with pytest.raises(ValueError, match="sk_c"):
+        r8data.long_runs(scat_bad, sder)
+
+
+def test_merge_csv_col_allows_identical_duplicates_and_rejects_conflicts(tmp_path):
+    a = tmp_path / "a.csv"
+    b = tmp_path / "b.csv"
+    c = tmp_path / "c.csv"
+    pd.DataFrame([{"base_model": "swint", "imgsz": 288, "macs_total": 100.0},
+                  {"base_model": "resnet18", "imgsz": 224, "macs_total": 200.0}]).to_csv(a, index=False)
+    pd.DataFrame([{"base_model": "swint", "imgsz": 288, "macs_total": 100.0},
+                  {"base_model": "alexnet", "imgsz": 224, "macs_total": 300.0}]).to_csv(b, index=False)
+    pd.DataFrame([{"base_model": "swint", "imgsz": 288, "macs_total": 101.0}]).to_csv(c, index=False)
+
+    s = r8data._merge_csv_col([a, b, tmp_path / "missing.csv"], "macs_total")
+    assert s.loc[("swint", 288)] == pytest.approx(100.0)
+    assert s.loc[("resnet18", 224)] == pytest.approx(200.0)
+    assert s.loc[("alexnet", 224)] == pytest.approx(300.0)
+
+    with pytest.raises(ValueError, match=r"swint.*288.*c\.csv"):
+        r8data._merge_csv_col([a, c], "macs_total")
 
 
 def test_long_runs_synthetic(tmp_path, monkeypatch):
