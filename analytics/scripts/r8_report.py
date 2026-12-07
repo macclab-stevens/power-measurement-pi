@@ -66,6 +66,14 @@ def _dig(d: Any, *keys: str) -> Any:
     return d
 
 
+def _utc_ns(ns: Any) -> str:
+    """A nanosecond epoch as `YYYY-MM-DD HH:MM:SS UTC`, `n/a` when missing."""
+    try:
+        return pd.Timestamp(int(ns), unit="ns", tz="UTC").strftime("%Y-%m-%d %H:%M:%S UTC")
+    except (TypeError, ValueError):
+        return NA
+
+
 def _num(val: Any, fmt: str = ".4g", scale: float = 1.0, suffix: str = "") -> str:
     """A number formatted, `n/a` when it is missing, NaN or not a number."""
     try:
@@ -214,7 +222,7 @@ def render_exit(inp: dict) -> str:
     man, rules, ex = inp["man"], inp["rules"], inp["exits"]
     rows = [{"criterion": r.criterion_id, "statistic": r.statistic, "value (%)": _num(r.value_pct, ".2f"), "bound (%)": _num(r.bound_pct, ".2f"),
              "n": _num(r.n, ".0f"), "status": r.status, "fallback or note": r.note} for r in ex.itertuples()]
-    out = (f"Margin M = {_num(man.get('margin'))} (frozen manifest); tag `{r8score.FREEZE_TAG}`, predictions frozen at ns {man.get('frozen_at_ns', NA)}.\n\n"
+    out = (f"Margin M = {_num(man.get('margin'))} (frozen manifest); tag `{r8score.FREEZE_TAG}`, predictions frozen at {_utc_ns(man.get('frozen_at_ns'))}.\n\n"
            + _md(rows, ["criterion", "statistic", "value (%)", "bound (%)", "n", "status", "fallback or note"]) + "\n**Frozen rules (`rules.json`)**\n\n")
     rrows = [{"rule": k, "value": json.dumps(v, sort_keys=True) if isinstance(v, (dict, list)) else v} for k, v in sorted(rules.items())]
     return out + _md(rrows, ["rule", "value"])
@@ -238,14 +246,21 @@ def render_seen(inp: dict) -> str:
     s = ex[ex["criterion_id"] == "S-seen"]
     k_models = _num(s["n"].iloc[0], ".0f") if len(s) else NA
     cov = _num(s["value_pct"].iloc[0], ".1f") if len(s) else NA
+    def q_pct(q):           # the band is yhat * exp(-/+ q): its upper edge as a percentage above the prediction
+        try:
+            return _num(math.expm1(float(q)), ".1f", 100.0, " %")
+        except (TypeError, ValueError):
+            return NA
+    q8, q7e, q7l = _dig(man, "seen_r8", "qcf_seen"), _dig(r7m, "seen_model", "energy_mJ/AUTO_R6", "qcf"), _dig(r7m, "seen_model", "latency_ms/AUTO_R6", "qcf")
     rows = [
-        {"regime": "R8: K = models (nested LOCO, conformal)", "energy band scale (qcf)": _num(_dig(man, "seen_r8", "qcf_seen")),
-         "latency band scale (qcf)": NA, "K": k_models, "source": "lockbox7_frozen.json seen_r8; exit_checks.csv S-seen"},
-        {"regime": "R7: K = 5 folds", "energy band scale (qcf)": _num(_dig(r7m, "seen_model", "energy_mJ/AUTO_R6", "qcf")),
-         "latency band scale (qcf)": _num(_dig(r7m, "seen_model", "latency_ms/AUTO_R6", "qcf")), "K": "5 folds",
-         "source": "reports/r7/frozen/lockbox6_frozen.json seen_model"},
+        {"regime": "R8: K = models (nested LOCO, conformal)", "energy q (log)": _num(q8), "energy band upper edge": q_pct(q8),
+         "latency q (log)": NA, "K": k_models, "source": "lockbox7_frozen.json seen_r8; exit_checks.csv S-seen"},
+        {"regime": "R7: K = 5 folds", "energy q (log)": _num(q7e), "energy band upper edge": q_pct(q7e),
+         "latency q (log)": _num(q7l), "K": "5 folds", "source": "reports/r7/frozen/lockbox6_frozen.json seen_model"},
     ]
-    return (_md(rows, ["regime", "energy band scale (qcf)", "latency band scale (qcf)", "K", "source"])
+    return ("Both rounds use the same quantity: the log-scale conformal half-width q (`mode_a.conformal_halfwidth`); the band is "
+            "prediction x exp(-/+ q).\n\n"
+            + _md(rows, ["regime", "energy q (log)", "energy band upper edge", "latency q (log)", "K", "source"])
             + f"\nS-seen leave-one-model-out coverage of the R8 band: {cov} % over {k_models} models "
               f"(rules `seen_band`: {rules_seen_band(inp)}).\n")
 
