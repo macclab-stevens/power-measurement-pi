@@ -963,3 +963,9 @@ def test_a_successful_dry_run_writes_the_same_files_as_before(r7_tables, precomp
     pd.testing.assert_frame_equal(again["peaks"], res["llm"]["peaks"])
     assert again["manifest"]["pinned_to_vision_manifest"] == man["pinned_to_vision_manifest"] == r8freeze._sha256_bytes((out_root / "frozen" / "lockbox7_frozen.json").read_bytes())
     assert again["manifest"]["timing_lm"]["files"] == man["timing_lm"]["files"]
+
+
+def test_protocol_md_is_the_repo_protocol_file():
+    """The freeze appends to the same PROTOCOL.md as the R7 freeze (analytics/PROTOCOL.md), and the file exists."""
+    import lockbox6
+    assert r8freeze.PROTOCOL_MD == lockbox6.PROTOCOL_MD and r8freeze.PROTOCOL_MD.is_file()
