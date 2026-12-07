@@ -14,6 +14,14 @@ Branch: `r8-plan` (this plan) and, for implementation, the guarded clone the con
 
 Everything above the first `### Task` heading is the Global Constraints, the Review Focus and the pre-registered protocol. Dispatch it with every task.
 
+## Controller rulings on the draft (2026-12-06, before `PREREG_COMMIT`)
+
+- **C1.** The S-seen fallback widens the band to conformal level 1.0 (`seen_band = "max"`). The draft's weighted 0.92 quantile would have narrowed it after a coverage miss.
+- **C2.** Task 2's tests import `matrix_r8`, so Task 1 runs before Task 2.
+- **C3.** G6 is LM-only (idle, camera, radio, generate), as resolved in Task 2. `run.py --mission` cannot mix image and generate phases, and a `src/` change is out of scope for R8.
+- **C4.** The image timing calibration reuses `reports/r7/p7/timing_calibration_p7.json`; only the LM calibration is re-derived.
+- **C5.** CNN int8-dynamic is refused by rule (P8-4), whatever the training count. A missed P3-b keeps the ViT cap; adding cells needs a separate ruling before the freeze.
+
 ## Global Constraints
 
 - **R6 and R7 stay reproducible.** No change to the behaviour of any existing function, class or constant used by the R6 or R7 bundles, their frozen artifacts or `cli.py battery-ready --round r7`.
@@ -92,13 +100,13 @@ The reference implementation is `docs/review/r8-evidence/nested_cv.py`; the repo
 | P4-a | LM decode per token, nested leave-one-LM-out median APE of ms and of mJ, each <= 10.0 % (the larger is the statistic) | gated LM rows | `llm_blind_candidate = false`: blind LLM refused. |
 | P4-b | LM prefill per token, same, <= 15.0 % | gated LM rows | `llm_blind_candidate = false`. |
 | P4-c | calibrated LM (repeat-latency surrogate, `r7.phase4` pairs rule) max(decode, prefill) median APE <= 5.0 % | gated LM rows | `llm_calibrated_enabled = false`: calibrated generate phases refused. |
-| S-seen | seen-model nested LOCO: leave-one-model-out coverage of the conformal band (K = models) >= 90 % | fp32 t = 4 models with >= 2 configurations | `seen_band = "p92"`: the band is the weighted 0.92 quantile of the model-level absolute log residuals (`mode_a.wquantile`), nothing else changes. |
+| S-seen | seen-model nested LOCO: leave-one-model-out coverage of the conformal band (K = models) >= 90 % | fp32 t = 4 models with >= 2 configurations | `seen_band = "max"`: the band widens to the largest model-level absolute log residual (conformal level 1.0), nothing else changes. A fallback only ever widens a band (controller ruling C1). |
 | S-peak | empirical peak coverage of the final peak model over the R7 + Block 1 training cells (fraction of (cell, kind) whose `r_max_1ms` ratio is <= the model's) >= 94 % | per (family, kind) pooled | `peak_q = 0.985`: one refit and one recheck; the 0.985 table stays whatever the recheck says, and the miss is recorded. |
 | S-soak | soak model leave-one-long-run-out: max absolute signed error of the predicted run energy <= 3.0 % | long runs: M3B (2082 s) and the two 35-min soak cells | `soak_enabled = false` (D3 = B): any mission longer than `deploy.SOAK_RAMP_S = 1800 s` is tiered `wide` with reason "longer than 30 min (D3 = B)" and M4L is scored exploratory. |
 
 ### P8-4. Rules (`rules.json`, schema `r8-rules-1`)
 
-`statuses` (every id of P8-3, exactly one row each, else ValueError), `int8_cal_enabled`, `int8_blind_enabled`, `vit_supported`, `llm_blind_candidate = P4-a and P4-b`, `llm_calibrated_enabled = P4-c`, `fp16_enabled = false`, `seen_band` in {conformal, p92}, `peak_q`, `soak_enabled`, `train_precisions` (`["fp32"]` plus `"int8"` when `int8_blind_enabled`), `capped_families` (`[]` when `vit_supported`, else `["vit", "swin", "maxvit"]`), `margin = 0.25`. Tier rules (`tiers_r8.tier_of_r8`), in this precedence: refuse rules (threads != 4, batch != 1, fp16, LM rules of R7); int8 rules (int8-static only for non-ViT families, int8-dynamic only for ViT families, so CNN int8-dynamic is always refused: the two lockbox-6 rows (alexnet, vgg11) train the power model but are too few to unlock a quote; a timed int8 request needs `int8_cal_enabled`; an untimed one needs `int8_blind_enabled`; the (family, quant) pair must occur in the training table); ViT cap (`capped_families`, wide, after the refuse rules, before calibrated); calibrated (valid timing record); blind-supported rules of R7 (family, novelty, MACs range, op classes, >= 99 % trained flops); wide.
+`statuses` (every id of P8-3, exactly one row each, else ValueError), `int8_cal_enabled`, `int8_blind_enabled`, `vit_supported`, `llm_blind_candidate = P4-a and P4-b`, `llm_calibrated_enabled = P4-c`, `fp16_enabled = false`, `seen_band` in {conformal, max}, `peak_q`, `soak_enabled`, `train_precisions` (`["fp32"]` plus `"int8"` when `int8_blind_enabled`), `capped_families` (`[]` when `vit_supported`, else `["vit", "swin", "maxvit"]`), `margin = 0.25`. Tier rules (`tiers_r8.tier_of_r8`), in this precedence: refuse rules (threads != 4, batch != 1, fp16, LM rules of R7); int8 rules (int8-static only for non-ViT families, int8-dynamic only for ViT families, so CNN int8-dynamic is always refused: the two lockbox-6 rows (alexnet, vgg11) train the power model but are too few to unlock a quote; a timed int8 request needs `int8_cal_enabled`; an untimed one needs `int8_blind_enabled`; the (family, quant) pair must occur in the training table); ViT cap (`capped_families`, wide, after the refuse rules, before calibrated); calibrated (valid timing record); blind-supported rules of R7 (family, novelty, MACs range, op classes, >= 99 % trained flops); wide.
 
 ### P8-5. Holdout 2 (named now; every configuration x 2 repeats)
 
@@ -186,8 +194,8 @@ Block 1 measured (lab, Task 15) -> holdout-2 Pi timing day, Pi only, finished >=
 
 | # | task | size | depends on | runs in parallel with |
 |---|---|---|---|---|
-| 1 | Host Block 1 (training fill): `matrix_r8.py`, `qwen3-0.25b` | M | none | 2 |
-| 2 | Host holdout 2, mission-4 profiles, timing specs, static tables | L | none | 1 |
+| 1 | Host Block 1 (training fill): `matrix_r8.py`, `qwen3-0.25b` | M | none | 3–9 |
+| 2 | Host holdout 2, mission-4 profiles, timing specs, static tables | L | 1 (its tests import `matrix_r8`) | 3–9 |
 | 3 | R8 data layer (`r8data.py`, additive `data.py` / `FAMILY`) | M | none (names only) | 1, 2, 4–9 |
 | 4 | Power model (Roofline + q_share) and nested N1 | M | none | 3, 5–9 |
 | 5 | Seen-model regime and unseen blind energy | M | none | 3, 4, 6–9 |
@@ -201,7 +209,7 @@ Block 1 measured (lab, Task 15) -> holdout-2 Pi timing day, Pi only, finished >=
 | 13 | PROTOCOL R8 amendment text (orchestrator, no code) | S | 10 (rules schema) | 11, 12 |
 | 14–22 | lab and operational tasks (controller) | | see each | |
 
-Tasks 1 and 2 first: they unblock the Monsoon lab (Block 1, Dec 8) and the Pi timing day. Tasks 3–9 touch disjoint new files (3 and 9 also make additive edits to different existing files) and may run in parallel worktrees; Tasks 10–12 are strictly sequential (shared `cli.py`, shared interfaces).
+Tasks 1 then 2 first (sequential, controller ruling C2): they unblock the Monsoon lab (Block 1, Dec 8) and the Pi timing day. Tasks 3–9 touch disjoint new files (3 and 9 also make additive edits to different existing files) and may run in parallel worktrees; Tasks 10–12 are strictly sequential (shared `cli.py`, shared interfaces).
 
 ## Tasks
 
@@ -660,7 +668,7 @@ def test_power_model_fit_predict_roundtrip_and_floor():
 - Consumes: `r8models` (`fit_std_ridge`, `pred_std_ridge`, `NestedPower`), `mode_a` (`conformal_halfwidth`, `wquantile`), `mode_a_models` (`M4Physics.latency_design`, `features_for`, `feature_matrix`, `_row_weights`); reference: `nested_cv.py` lines 306–402 and 673–861.
 - Produces:
   - `LOCO_VARIANTS: list[str]` (the nine names of N3), `seen_pool(table) -> tuple[pd.DataFrame, list[int], list[str]]` (fp32 t = 4 rows, indices of rows whose model has >= 2 configurations, those models).
-  - `seen_conformal(log_resid, model_ids, n_models, method="conformal") -> float` (weights `1 / rows of the model`; K = `n_models`; method `"p92"` = `mode_a.wquantile(|r|, w, 0.92)`).
+  - `seen_conformal(log_resid, model_ids, n_models, method="conformal") -> float` (weights `1 / rows of the model`; K = `n_models`; method `"max"` = the largest model-level `|r|` (level 1.0), never narrower than `"conformal"`).
   - `nested_loco(table) -> NestedLoco` (dataclass: `picks, pred, ape, k_models, n_pool, qcf_oof_m, hw_oof_m_pct, loo_coverage_pct, mdape_pct, p90_pct, max_pct, core_mdape_pct, vit_mdape_pct`), `loco_outer_pick(table, i: int) -> str` (inner leave-one-config-out selection for pool row `i`, by MdAPE, ties: first), `select_final_loco(table) -> str` (the variant with the lowest full leave-one-config-out MdAPE) and `fit_seen(table, variant: str) -> SeenModel` (`predict(feats) -> np.ndarray`; the frozen seen-model predictor, fitted on all fp32 t = 4 rows).
   - `class UnseenBlind` (`fit(table)`: `M1Ridge_fp32only`, alpha 1.0 on log energy of fp32 rows, plus the M4 latency NNLS; `predict_energy(df)`, `predict_latency(df)`, `band(group: str) -> float` with groups `core` / `vit` from the S-LOMO frame), `slomo_blind(table, power_pred) -> pd.DataFrame` (columns of `nested_cv_mode_a_e2e.csv`: `pred_E_M4L_RQP`, `pred_E_M1_all`, `pred_E_M1_fp32only`, `pred_lat_M4`), `unseen_stats(table, frame) -> dict` (keys `fp32_113`, `core_fp32`, `vit_fp32`; each `n, k_models, mdape_pct, p90_pct, maxape_pct, qcf, hw_pct` with `qcf` at K = models of the group) and `int8_blind_median(frame, table) -> dict` (`{"M1Ridge_a1_E2E": md, "M4L_x_nested_RQP": md, "statistic": min}` over int8 rows).
 
@@ -685,9 +693,10 @@ def test_seen_band_uses_models_not_rows_or_folds(monkeypatch):
     lvl = lambda k: min(1.0, 0.9 * (1 + 1 / k))
     assert lvl(23) == pytest.approx(0.9391, abs=1e-4) and lvl(93) < lvl(23) and lvl(5) == 1.0       # K = 5 folds saturates the level
 
-def test_p92_fallback_is_a_weighted_quantile():
+def test_max_fallback_widens_never_narrows():
     r = np.array([0.01] * 90 + [0.5] * 3); ids = np.array([f"m{i % 23}" for i in range(93)])
-    assert r8s.seen_conformal(r, ids, 23, method="p92") <= 0.5
+    assert r8s.seen_conformal(r, ids, 23, method="max") == pytest.approx(0.5)
+    assert r8s.seen_conformal(r, ids, 23, method="max") >= r8s.seen_conformal(r, ids, 23, method="conformal")
 
 def test_unseen_blind_reproduces_the_evidence():
     p = r8m.nested_power(T)
@@ -1063,7 +1072,7 @@ def test_rules_all_met_and_each_miss_flips_exactly_its_fields():
     assert {k: ok[k] for k in want_ok} == want_ok
     flips = {"P3-b": {"vit_supported": False, "capped_families": ["vit", "swin", "maxvit"]}, "P3-a_cal": {"int8_cal_enabled": False},
              "P3-a": {"int8_blind_enabled": False, "train_precisions": ["fp32"]}, "P4-a": {"llm_blind_candidate": False},
-             "P4-b": {"llm_blind_candidate": False}, "P4-c": {"llm_calibrated_enabled": False}, "S-seen": {"seen_band": "p92"},
+             "P4-b": {"llm_blind_candidate": False}, "P4-c": {"llm_calibrated_enabled": False}, "S-seen": {"seen_band": "max"},
              "S-peak": {"peak_q": 0.985}, "S-soak": {"soak_enabled": False}}
     for cid, change in flips.items():
         miss = {"P3-b": 9.0, "P3-a_cal": 9.0, "P3-a": 11.0, "P4-a": 11.0, "P4-b": 16.0, "P4-c": 6.0, "S-seen": 80.0, "S-peak": 90.0, "S-soak": 4.0}[cid]
