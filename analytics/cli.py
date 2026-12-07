@@ -260,17 +260,18 @@ def cmd_mission_validate(args) -> int:
     return 0
 
 
-def _battery_ready_r7(args) -> int:
+def _battery_ready_r7(args, default_scores=None, prefixes=("lockbox6", "lmhold"), holdout_sets=("lockbox6", "lmhold")) -> int:
     """R7 split flags (analytics/tiers.py) from the lockbox-6 / LLM-holdout score frames; none yet -> a message and exit 0. `--margin` defaults
-    to the frozen M (reports/r7/frozen/rules.json); another value prints the flags labelled exploratory."""
+    to the frozen M (reports/r7/frozen/rules.json); another value prints the flags labelled exploratory. `--round r8` calls this with the
+    holdout-2 score sets (`_battery_ready_r8`): same gates, same lines."""
     import tiers
-    frames = tiers.read_score_frames(getattr(args, "scores", None))
+    frames = tiers.read_score_frames(getattr(args, "scores", None) or default_scores, prefixes=prefixes)
     if frames is None:
         print(tiers.NOT_SCORED)
         return 0
     frozen = frames.get("frozen_m", tiers.MARGIN)
     m = getattr(args, "margin", None)
-    for flag, r in tiers.split_flags(frames, frozen if m is None else m, frozen).items():
+    for flag, r in tiers.split_flags(frames, frozen if m is None else m, frozen, holdout_sets=holdout_sets).items():
         tag = " [EXPLORATORY]" if r["exploratory"] else ""
         for g in r["gates"]:
             print(f"{g['gate']:8s} {'PASS' if g['passed'] else 'FAIL':5s} {g['value']}  [{flag}]{tag}")
@@ -278,11 +279,19 @@ def _battery_ready_r7(args) -> int:
     return 0
 
 
+def _battery_ready_r8(args) -> int:
+    """R8 split flags from the holdout-2 score frames (`lockbox7_*` and `lmhold2_*` in reports/r8, or `--scores DIR`)."""
+    import r8
+    return _battery_ready_r7(args, default_scores=r8.OUT, prefixes=("lockbox7", "lmhold2"), holdout_sets=("lockbox7", "lmhold2"))
+
+
 def cmd_battery_ready(args) -> int:
     import lockbox4
     import lockbox5
     if getattr(args, "round", "r5") == "r7":
         return _battery_ready_r7(args)
+    if getattr(args, "round", "r5") == "r8":
+        return _battery_ready_r8(args)
     r6 = getattr(args, "round", "r5") == "r6"
     try:
         frames = (lockbox5 if r6 else lockbox4).read_score_frames()
@@ -601,11 +610,12 @@ def add_mission_args(p) -> None:
 
 
 def add_round_arg(p) -> None:
-    p.add_argument("--round", choices=["r5", "r6", "r7"], default="r5",
-                   help="whose score files to evaluate: R5 (lockbox 4 and missions, default), R6 (lockbox 5, AUTO_R6, mission holdout 2) "
-                        "or R7 (split flags from the lockbox-6 frames in reports/r7/, tiers.py)")
-    p.add_argument("--scores", help="--round r7: directory of the lockbox-6 score CSVs (default reports/r7)")
-    p.add_argument("--margin", type=float, default=None, help="--round r7: margin M of the gates (default: the frozen M, 0.25); another value "
+    p.add_argument("--round", choices=["r5", "r6", "r7", "r8"], default="r5",
+                   help="whose score files to evaluate: R5 (lockbox 4 and missions, default), R6 (lockbox 5, AUTO_R6, mission holdout 2), "
+                        "R7 (split flags from the lockbox-6 frames in reports/r7/, tiers.py) or R8 (the same flags from the holdout-2 frames "
+                        "lockbox7_* / lmhold2_* in reports/r8/)")
+    p.add_argument("--scores", help="--round r7 / r8: directory of the score CSVs (default reports/r7, reports/r8)")
+    p.add_argument("--margin", type=float, default=None, help="--round r7 / r8: margin M of the gates (default: the frozen M, 0.25); another value "
                                                               "labels the flags exploratory")
 
 

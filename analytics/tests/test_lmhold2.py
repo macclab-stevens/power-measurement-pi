@@ -324,3 +324,195 @@ def test_missing_band_source_attribute_is_an_error_not_a_default():
     cfg = ("H21", "llama-250m", "fp32", 256, 2400)
     with pytest.raises(AttributeError, match="band_source_"):
         lmhold2._config_rows(cfg, _BareLM(), {}, {"llm_blind_candidate": True, "llm_calibrated_enabled": True})
+
+
+# ================================================================== Task 12: scoring (synthetic frozen outputs and synthetic measured cells)
+
+import datetime as dt  # noqa: E402
+
+import data  # noqa: E402
+import lmhold  # noqa: E402
+import lockbox4  # noqa: E402
+import lockbox6  # noqa: E402
+import lockbox_checks as checks  # noqa: E402
+import r8score  # noqa: E402
+import synth_holdout as sh  # noqa: E402
+
+UTC = dt.timezone.utc
+FIRST_NS = int(dt.datetime(2026, 12, 12, 0, 0, 0, tzinfo=UTC).timestamp() * 1e9)
+FROZEN_NS = FIRST_NS - 3600 * 10**9
+LM_PHASES = [{"kind": "idle", "duration_s": 5}, {"kind": "generate", "model": "hf-config:qwen3-430m", "prompt_tokens": 16, "new_tokens": 8}]
+LM_MISSION_SEGS = [("sync:start", 1.0, 5.0), ("baseline_A", 1.0, 4.0), ("load_weights", 1.0, 6.0), ("warmup", 1.0, 7.0), ("first:prefill", 1.0, 7.0),
+                   ("mission:0:idle", 2.0, 4.0), ("mission:1:generate", 2.0, 8.0), ("done", 0.5, 4.0), ("sync:end", 1.0, 5.0)]
+
+
+def _lm_pred_rows():
+    """Frozen LM rows: H21 (llama-250m fp32 s256 2400) blind-supported / calibrated, H22 (int8-dynamic s128 2000) refused timed, per phase."""
+    rows = []
+    cfgs = (("H21", "llama-250m", "fp32", 256, 2400, {"spec": ("blind-supported", "gated"), "timed": ("calibrated", "gated")}),
+            ("H22", "llama-250m", "int8-dynamic", 128, 2000, {"spec": ("wide", "exploratory"), "timed": ("refuse", "exploratory")}))
+    for cid, stem, quant, seq, mhz, req in cfgs:
+        for request, (tier, role) in req.items():
+            for ph, truth in (("prefill", 2560.0 / seq), ("decode", 40.0)):
+                pred = 1.1 * truth
+                rows.append({"holdout": "lmhold2", "id": cid, "config_key": f"{stem}|{quant}|{seq}|32|{mhz}|4", "model": stem, "quant": quant, "seq": seq,
+                             "gen": 32, "cpu_mhz": mhz, "threads": 4, "group": "llm", "request": request, "phase": ph, "tier": tier, "role": role,
+                             "reason": "r", "quote_tier": tier, "quote_reason": "", "pred_ms_per_token": 1.0, "pred_P_W": 5.0, "pred_mJ_per_token": pred,
+                             "lo_mJ_per_token": 0.8 * pred, "hi_mJ_per_token": 1.2 * pred, "pred_unrestricted_mJ_per_token": pred,
+                             "lo_unrestricted_mJ_per_token": 0.8 * pred, "hi_unrestricted_mJ_per_token": 1.2 * pred, "band_rel": 0.2, "band_source": "lomo",
+                             "p7_2_status": "pending" if (request == "timed" and tier == "calibrated") else lmhold.NOT_APPLICABLE, "flags": ""})
+    return pd.DataFrame(rows, columns=lmhold.PRED_COLS)
+
+
+def _gen_pred_rows():
+    rows = []
+    for request, tier, role, st in (("spec", "blind-supported", "gated", lmhold.NOT_APPLICABLE), ("timed", "calibrated", "gated", "pending")):
+        common = {"holdout": "lmgen2", "request": request, "tier": tier, "role": role, "group": "llm", "complete": True, "reason": "", "quote_tier": tier,
+                  "E_J_unrestricted": np.nan, "lo_J_unrestricted": np.nan, "hi_J_unrestricted": np.nan, "numbers_from": "frozen", "p7_2_status": st}
+        for i, (kind, ee) in enumerate((("idle", 8.0), ("generate", 16.0))):
+            rows.append({"profile": "G4", "i": i, "label": f"mission:{i}:{kind}", "kind": kind, "model": None, "imgsz": None, "E_J": ee, "lo_J": 0.9 * ee,
+                         "hi_J": 1.1 * ee, "duration_s": 2.0, "Wh": np.nan, "board_J": np.nan, "flags": "", **common})
+        rows.append({"profile": "G4", "i": np.nan, "label": "TOTAL", "kind": "TOTAL", "model": None, "imgsz": None, "E_J": 24.0, "lo_J": 20.0, "hi_J": 28.0,
+                     "duration_s": 4.0, "Wh": 24 / 3600, "board_J": 24.0, "flags": "", **common})
+    g = pd.DataFrame(rows, columns=lmhold2.GEN_COLS)
+    g["i"] = g["i"].astype("Int64")
+    return g
+
+
+def _lm_world(tmp_path, monkeypatch, *, frozen_ns=FROZEN_NS, early=False, tiers_ok=True, latest_utc="2026-12-11T00:00:00+00:00"):
+    root = tmp_path / "root"
+    root.mkdir(parents=True)
+    monkeypatch.setenv("ANALYTICS_DATA", str(root))
+    t0 = (frozen_ns - 10**9) if early else FIRST_NS
+    sh.lm_cell(root, "lmhold2", "h21_r1", "llama-250m", seq=256, gen=32, mhz=2400, repeat=1, t0=t0)
+    sh.lm_cell(root, "lmhold2", "h21_r2", "llama-250m", seq=256, gen=32, mhz=2400, repeat=2, t0=FIRST_NS + 10**9)
+    sh.lm_cell(root, "lmhold2", "h22_r1", "llama-250m", quant="int8-dynamic", seq=128, gen=32, mhz=2000, repeat=1, t0=FIRST_NS + 2 * 10**9)
+    sh.mission_cell(root, "lmhold2", "g4_r1", "G4", LM_PHASES, LM_MISSION_SEGS, t0=FIRST_NS + 3 * 10**9)
+    fz = tmp_path / "frozen_llm"
+    fz.mkdir(parents=True)
+    pred, gen = _lm_pred_rows(), _gen_pred_rows()
+    pred.to_csv(fz / lmhold2.PRED_NAME, index=False)
+    gen.to_csv(fz / lmhold2.GEN_NAME, index=False)
+    pk = []
+    for r in pred.itertuples():
+        pk.append({"holdout": "lmhold2", "id": r.id, "request": r.request, "phase": r.phase, "tier": r.tier, "role": r.role, "family": "f", "pred_mean_W": 5.0,
+                   "r_max_1ms": 2.0, "pred_peak_W": (12.0 if r.phase == "prefill" else 10.0) * (0.9 if r.request == "timed" else 1.0), "p7_2_status": r.p7_2_status})
+    for r in gen.drop_duplicates(["profile", "request"]).itertuples():
+        pk.append({"holdout": "lmgen2", "id": r.profile, "request": r.request, "phase": "mission", "tier": r.tier, "role": r.role, "family": "f", "pred_mean_W": 6.0,
+                   "r_max_1ms": 2.0, "pred_peak_W": 16.0, "p7_2_status": r.p7_2_status})
+    pd.DataFrame(pk, columns=lmhold2.PEAK_COLS).to_csv(fz / lmhold2.PEAK_PRED_NAME, index=False)
+    rules = {"margin": 0.25, "llm_calibrated_enabled": True, "llm_blind_candidate": True}
+    (tmp_path / "rules.json").write_text(json.dumps(rules))
+    (tmp_path / "lm_r8_model.json").write_text("{}")
+    sha = lmhold2._sha
+    man = {"schema": lmhold2.SCHEMA, "frozen_at_ns": frozen_ns, "margin": 0.25, "rules": rules, "code": {"commit": "abc123", "files": {}, "dependency_files": {}},
+           "rules_file": {"path": str(tmp_path / "rules.json"), "sha256": sha(tmp_path / "rules.json")},
+           "lm_model": {"path": str(tmp_path / "lm_r8_model.json"), "sha256": sha(tmp_path / "lm_r8_model.json")},
+           "latest_timing_utc": latest_utc,
+           "predictions_sha256": sha(fz / lmhold2.PRED_NAME), "gen_predictions_sha256": sha(fz / lmhold2.GEN_NAME),
+           "peak_predictions_sha256": sha(fz / lmhold2.PEAK_PRED_NAME)}
+    (fz / lmhold2.MANIFEST_NAME).write_text(json.dumps(man))
+    cfg = {(r.id, r.request): r.tier for r in pred.itertuples()}
+    mis = {("G4", "spec"): "blind-supported", ("G4", "timed"): "calibrated"}
+    if not tiers_ok:
+        cfg[("H22", "spec")] = "blind-supported"
+    monkeypatch.setattr(lmhold2, "recompute_tiers_r8", lambda *a, **k: (cfg, mis))
+    monkeypatch.setattr(checks, "check_code", lambda pin, allow: {"changed_files": [], "relation": "same", "config_changed": False, "commit": "x"})
+    monkeypatch.setattr(runlog, "append", lambda rec, *a, **k: None)
+    monkeypatch.setattr(lockbox7, "EXCLUSIONS", tmp_path / "none.json")
+    return fz, tmp_path / "out"
+
+
+def test_score_refuses_before_the_freeze_and_when_outputs_exist(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANALYTICS_DATA", str(tmp_path / "root"))
+    with pytest.raises(lb.LockboxError, match="freeze the LLM holdout 2 first"):
+        lmhold2.score(frozen=tmp_path / "nope", out=tmp_path / "out")
+    fz, out = _lm_world(tmp_path / "w", monkeypatch)
+    lmhold2.score(frozen=fz, out=out)
+    with pytest.raises(lb.LockboxError, match="scored once"):
+        lmhold2.score(frozen=fz, out=out)
+    fz, out = _lm_world(tmp_path / "x", monkeypatch)
+    with open(fz / lmhold2.PRED_NAME, "a") as fh:
+        fh.write("\n")
+    with pytest.raises(lb.LockboxError, match="changed since the freeze"):
+        lmhold2.score(frozen=fz, out=out)
+
+
+def test_score_refuses_a_cell_started_before_the_freeze_manifest_time(tmp_path, monkeypatch):
+    fz, out = _lm_world(tmp_path, monkeypatch, early=True)
+    with pytest.raises(lb.LockboxError, match=r"started before the freeze.*h21_r1"):
+        lmhold2.score(frozen=fz, out=out)
+    assert not out.exists()
+
+
+def test_score_aborts_on_a_refusal_correctness_difference_and_writes_nothing(tmp_path, monkeypatch):
+    fz, out = _lm_world(tmp_path, monkeypatch, tiers_ok=False)
+    with pytest.raises(lb.LockboxError, match="refusal correctness"):
+        lmhold2.score(frozen=fz, out=out)
+    assert not out.exists()
+
+
+def test_frames_have_the_r7_columns_and_the_r8_holdout_names(tmp_path, monkeypatch):
+    fz, out = _lm_world(tmp_path, monkeypatch)
+    res = lmhold2.score(frozen=fz, out=out)
+    assert list(res["energy"].columns) == lmhold.ENERGY_COLS
+    assert list(res["missions"].columns) == lockbox6.MISSION_FRAME_COLS and list(res["peaks"].columns) == lockbox6.PEAK_FRAME_COLS
+    assert set(res["energy"]["holdout"]) == {"lmhold2"} and set(res["missions"]["holdout"]) == {"lmgen2"} and set(res["peaks"]["holdout"]) == {"lmhold2", "lmgen2"}
+    for n in ("energy", "missions", "peaks", "refusals"):
+        assert (out / f"lmhold2_{n}.csv").is_file()
+    assert (out / "lmhold2_score_meta.json").is_file() and (out / "lmhold2.md").is_file()
+    e = res["energy"].set_index(["id", "request", "phase"])
+    truth = res["truth"].set_index(["model", "quant", "seq"])
+    t = float(truth.loc[("llama-250m", "fp32", 256), "decode_mJ_per_token"])
+    assert e.loc[("H21", "spec", "decode"), "truth"] == pytest.approx(t) and e.loc[("H21", "spec", "decode"), "ape"] == pytest.approx(abs(1.1 * 40.0 / t - 1))
+    assert e.loc[("H21", "spec", "decode"), "n_cells"] == 2 and e.loc[("H22", "timed", "decode"), "role"] == "exploratory"
+    m = res["missions"].set_index(["mission", "request"])
+    assert m.loc[("G4", "spec"), "truth_J"] == pytest.approx(24.0, abs=0.1) and bool(m.loc[("G4", "spec"), "covered"])
+    pk = res["peaks"].set_index(["id", "request"])
+    assert (pk.loc[("H21", "spec"), "pred_peak_W"] == 12.0).all() and pk.loc[("H21", "spec"), "covered"].all()   # measured 11 W (prefill spike): the larger phase envelope
+    assert not pk.loc[("H21", "timed"), "covered"].any()                                                      # 12 * 0.9 = 10.8 W < 11 W
+
+
+def test_score_labels_p7_2_per_timed_row(tmp_path, monkeypatch):
+    fz, out = _lm_world(tmp_path, monkeypatch)                                       # latest LM record exactly 24 h before the first cell
+    res = lmhold2.score(frozen=fz, out=out)
+    e = res["energy"].set_index(["id", "request", "phase"])
+    assert e.loc[("H21", "timed", "decode"), "p7_2_status"] == "met" and e.loc[("H21", "spec", "decode"), "p7_2_status"] == "not applicable"
+    assert res["missions"].set_index(["mission", "request"]).loc[("G4", "timed"), "p7_2_status"] == "met"
+    assert (res["peaks"].set_index(["id", "request"]).loc[("H21", "timed"), "p7_2_status"] == "met").all()
+    fz, out = _lm_world(tmp_path / "late", monkeypatch, latest_utc="2026-12-11T00:00:01+00:00")
+    e = lmhold2.score(frozen=fz, out=out)["energy"].set_index(["id", "request", "phase"])
+    assert e.loc[("H21", "timed", "decode"), "p7_2_status"] == "not met"
+
+
+def test_report_header_says_measured_after_the_freeze(tmp_path, monkeypatch):
+    fz, out = _lm_world(tmp_path, monkeypatch)
+    lmhold2.score(frozen=fz, out=out)
+    text = (out / "lmhold2.md").read_text()
+    assert text.startswith(r8.header_line() + "\n") and "measured after the freeze (tag r8-frozen" in text
+    for bad in ("sealed", "Ruling 82", "measured before the freeze"):
+        assert bad.lower() not in text.lower(), bad
+    assert "BATTERY_READY_LLM" in text
+    fz, out = _lm_world(tmp_path / "x", monkeypatch)
+    monkeypatch.setattr(checks, "check_code", lambda pin, allow: {"changed_files": ["analytics/x.py"], "relation": "same", "config_changed": False, "commit": "x"})
+    assert lmhold2.score(allow_code_change=True, frozen=fz, out=out)["label"].startswith("EXPLORATORY")
+    assert (out / "lmhold2.md").read_text().startswith(r8.header_line("exploratory") + "\n")
+
+
+def test_score_cli(tmp_path, monkeypatch, capsys):
+    fz, out = _lm_world(tmp_path, monkeypatch)
+    monkeypatch.setattr(lmhold2, "OUT", fz)
+    monkeypatch.setattr(lmhold2, "SCORE_OUT", out)
+    assert lmhold2.main(["score"]) == 0 and "confirmatory" in capsys.readouterr().out
+    assert lmhold2.main(["score"]) == 1 and "scored once" in capsys.readouterr().err
+
+
+def test_the_frozen_llm_tiers_recompute_to_themselves_on_a_real_dry_run_freeze(env):
+    """Freeze both (dry run), then `recompute_tiers_r8` on the written files equals the frozen tiers (refusal correctness cannot fire on a clean freeze)."""
+    env()
+    fz = env.tmp / "frozen_llm"
+    man = json.loads((fz / lmhold2.MANIFEST_NAME).read_text())
+    pred, gen = pd.read_csv(fz / lmhold2.PRED_NAME), pd.read_csv(fz / lmhold2.GEN_NAME)
+    cfg, mis = lmhold2.recompute_tiers_r8(man, pred, gen, vision_frozen=env.tmp / "frozen", timing_lm=env.t_lm)
+    assert cfg == {(r.id, r.request): r.tier for r in pred.drop_duplicates(["id", "request"]).itertuples()}
+    assert mis == {(r.profile, r.request): r.tier for r in gen.drop_duplicates(["profile", "request"]).itertuples()}

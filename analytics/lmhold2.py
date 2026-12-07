@@ -14,11 +14,14 @@ import dataclasses
 import hashlib
 import json
 from pathlib import Path
+import sys
 import time
 
 import numpy as np
 import pandas as pd
 
+import data
+import derive
 import lm
 import lm_r8
 import lmhold
@@ -33,6 +36,7 @@ import peaks_r8
 import r7freeze
 import r8
 import r8freeze
+import r8score
 import runlog
 import settings
 import tiers
@@ -504,6 +508,180 @@ def freeze(**kwargs) -> dict:
     return write_freeze(prepare_freeze(**kwargs))
 
 
+# ------------------------------------------------------------------ score (Task 12): LLM holdout 2 and G4-G6 are scored once, after the freeze
+
+SCORE_OUT = r8.OUT                                              # where lmhold2_*.csv and lmhold2.md go (reports/r8); tests monkeypatch it
+REPORT_NAME = "lmhold2.md"
+META_NAME = "lmhold2_score_meta.json"
+DEFAULT_TIMING_LM = lambda: settings.data_dir() / "r8" / "timing" / "r8_d1" / "lm_holdout2"      # noqa: E731  (the freeze's default; the manifest records no folder)
+
+
+def _catalogue() -> pd.DataFrame:
+    return data.catalogue()
+
+
+def _read_frozen(frozen: Path) -> tuple:
+    """(manifest, manifest path, predictions, generate predictions, peak predictions) of the LLM freeze, every file checked against the manifest."""
+    man_path = frozen / MANIFEST_NAME
+    if not man_path.is_file():
+        raise lb.LockboxError(f"{man_path} does not exist: freeze the LLM holdout 2 first (lmhold2.py freeze)")
+    man = json.loads(man_path.read_text())
+    if man.get("schema") != SCHEMA:
+        raise lb.LockboxError(f"{man_path}: schema {man.get('schema')!r} is not {SCHEMA}")
+    for k, n in (("predictions_sha256", PRED_NAME), ("gen_predictions_sha256", GEN_NAME), ("peak_predictions_sha256", PEAK_PRED_NAME)):
+        if _sha(frozen / n) != man[k]:
+            raise lb.LockboxError(f"{frozen / n} changed since the freeze")
+    rec = man["rules_file"]
+    if _sha(rec["path"]) != rec["sha256"]:
+        raise lb.LockboxError(f"{rec['path']} changed since the freeze")
+    out = []
+    for n in (PRED_NAME, GEN_NAME, PEAK_PRED_NAME):
+        df = pd.read_csv(frozen / n)
+        df["p7_2_status"] = df["p7_2_status"].astype(object).where(df["p7_2_status"].notna(), "").astype(str)
+        out.append(df)
+    return man, man_path, *out
+
+
+def recompute_tiers_r8(man: dict, pred: pd.DataFrame, gen: pd.DataFrame, vision_frozen=None, timing_lm=None) -> tuple[dict, dict]:
+    """({(id, request): tier}, {(profile, request): mission tier}) recomputed with the freeze's own row code (`_config_rows`, `_mission_rows`) from
+    the frozen inputs: the LM model and the LM calibration (each checked against the manifest's sha256), the vision freeze's bundle (`vision_frozen`,
+    default `lockbox7.OUT`), the frozen peak model and the LM timing records (`timing_lm`, default the freeze's folder; the manifest records the
+    folder's latest record time, not its files)."""
+    rules = man["rules"]
+    lm_p, cal_p = Path(man["lm_model"]["path"]), Path(man["lm_calibration"]["path"])
+    if _sha(lm_p) != man["lm_model"]["sha256"]:
+        raise lb.LockboxError(f"{lm_p} changed since the freeze")
+    cal = r8freeze.load_lm_calibration_r8(cal_p)
+    if cal["sha256"] != man["lm_calibration"]["sha256"]:
+        raise lb.LockboxError(f"the LM timing calibration {cal_p} changed since the freeze")
+    lm_model = lm_r8.load_lm_r8(lm_p)
+    bundle = r8freeze.load_bundle_r8(Path(vision_frozen or lockbox7.OUT) / lockbox7.FILES["manifest"])
+    pm = peaks.load_peak_model(Path(man["peak_model"]["path"]), explicit=True)
+    notes: list = []
+    lmt_all = r8freeze.load_lm_timings_r8(Path(timing_lm) if timing_lm is not None else DEFAULT_TIMING_LM(), notes, cal_p)
+    uncal = {k: r for k, r in lmt_all.items() if not r.calibrated}
+    lmt = {k: r for k, r in lmt_all.items() if r.calibrated}
+    cfgs, gens, _ = registry()
+    cfg: dict = {}
+    for c in cfgs:
+        rows, _gap = _config_rows(c, lm_model, lmt, rules, uncal)
+        for r in rows:
+            cfg.setdefault((r["id"], r["request"]), r["tier"])
+    mis: dict = {}
+    for g in gens:
+        rows, _prow, _gaps = _mission_rows(g, bundle, lm_model, lmt, rules, pm, uncal)
+        for r in rows:
+            mis.setdefault((r["profile"], r["request"]), r["tier"])
+    return cfg, mis
+
+
+def _truth_r8(cfg_cells: pd.DataFrame, der: pd.DataFrame) -> pd.DataFrame:
+    """The configuration truth of the `lmhold2` cells (`lmhold._truth` reads the R7 source name): mean prefill / decode mJ per token per
+    configuration and the cells counted, the per-cell table in `.attrs["cells"]`."""
+    ct = lm.lm_cell_table(cfg_cells, der, sources=(HOLDOUT_CONFIG,))
+    if not len(ct):
+        out = pd.DataFrame(columns=[*lmhold.CONFIG_KEY, "prefill_mJ_per_token", "decode_mJ_per_token", "n_cells", "cell_ids"])
+    else:
+        out = ct.groupby(lmhold.CONFIG_KEY, sort=True, as_index=False).agg(
+            prefill_mJ_per_token=("prefill_mJ_per_token", "mean"), decode_mJ_per_token=("decode_mJ_per_token", "mean"),
+            n_cells=("cell_id", "size"), cell_ids=("cell_id", lambda x: ";".join(sorted(x))))
+    out.attrs["cells"] = ct
+    return out
+
+
+def _peak_pred_r8(ppred: pd.DataFrame) -> pd.DataFrame:
+    """The configuration peak predictions per id x request: a cell's measured peak is the largest over prefill and decode, so its envelope is the
+    larger of the two phases' (`lmhold._peak_pred` for the `lmhold2` holdout)."""
+    c = ppred[ppred["holdout"] == HOLDOUT_CONFIG]
+    if not len(c):
+        return c
+    return c.groupby(["holdout", "id", "request"], sort=False, as_index=False).agg(
+        tier=("tier", "first"), role=("role", "first"), pred_peak_W=("pred_peak_W", "max"), p7_2_status=("p7_2_status", "first"))
+
+
+def score(allow_code_change: bool = False, out=None, frozen=None, vision_frozen=None, timing_lm=None) -> dict:
+    """Score the LLM holdout 2 and G4-G6 once (the order and the rules of `lockbox7.score`). Reads the frozen files of `frozen` (default `OUT`) and
+    the measured `lmhold2` cells (`host/r8_exclusions.json` honoured), writes `lmhold2_{energy,missions,peaks,refusals}.csv`,
+    `lmhold2_score_meta.json` and `lmhold2.md` to `out` (default `SCORE_OUT`). `vision_frozen` and `timing_lm` only feed the tier recomputation.
+    The P7-2 status of a timed row is `met` when the freeze's latest LM timing record started at least 24 h before the first lmhold2 cell."""
+    out, frozen = Path(out or SCORE_OUT), Path(frozen or OUT)
+    if (out / REPORT_NAME).exists():
+        raise lb.LockboxError(f"{out / REPORT_NAME} exists: the LLM holdout 2 is scored once")
+    man, man_path, pred, gen, ppred = _read_frozen(frozen)
+    code = checks.check_code(man["code"], allow_code_change)
+    label, exploratory = r8score.label_of(code)
+    cat = _catalogue()
+    cells = lockbox6.holdout_cells(cat, (HOLDOUT_CONFIG,), lockbox6.load_exclusions(lockbox7.EXCLUSIONS))
+    excluded = cells.attrs["excluded"]
+    if cells.empty:
+        raise lb.LockboxError(f"no {HOLDOUT_CONFIG} cells under {settings.data_root() / HOLDOUT_CONFIG / 'cells'}")
+    r8score.check_started_after(cells, man["frozen_at_ns"])
+    first = r8score.first_cell_utc(cells)
+    latest = man.get("latest_timing_utc")
+    pred, gen = (r8score.relabel(df, lambda r: latest, first, key=key) for df, key in ((pred, ("id", "request")), (gen, ("profile", "request"))))
+    cfg_tiers, mis_tiers = recompute_tiers_r8(man, pred, gen, vision_frozen, timing_lm)
+    lockbox6.refusal_check(pred, cfg_tiers)
+    lockbox6.refusal_check(gen.rename(columns={"profile": "id"}), {(k[0], k[1]): v for k, v in mis_tiers.items()})
+    der = derive.derive_all(cells)
+    qc_df = lockbox6.holdout_qc(cells, der)
+    is_gen = np.array([bool((data.read_meta(p).get("mission") or {})) for p in cells["path"]], dtype=bool)
+    cfg_s, gen_s = (lockbox6.scorable(x, qc_df) for x in (cells[~is_gen].reset_index(drop=True), cells[is_gen].reset_index(drop=True)))
+    dropped = cfg_s.attrs["dropped"] + gen_s.attrs["dropped"]
+    if cfg_s.empty:
+        raise lb.LockboxError(f"no scorable {HOLDOUT_CONFIG} configuration cell (dropped: {dropped[:3]})")
+    truth = _truth_r8(cfg_s, der)
+    energy = lmhold.energy_frame(pred, truth)
+    missions = lockbox6.mission_frame(gen_s, gen, HOLDOUT_GEN)
+    pid = {r.cell_id: f"{r.model}|{r.quant}|{r.seq}|{r.gen}|{r.cpu_mhz}|{r.threads}" for r in truth.attrs["cells"].itertuples()}
+    cid = dict(zip(pred["config_key"], pred["id"]))
+    cfg_c = cfg_s[cfg_s["cell_id"].isin(pid)].assign(pred_id=lambda d: [cid.get(pid[c], "") for c in d["cell_id"]], group="llm")
+    gen_c = gen_s.assign(pred_id=[lockbox6._mission_name(p) for p in gen_s["path"]], group="llm")
+    pk = pd.concat([lockbox6.peak_frame(cfg_c, _peak_pred_r8(ppred), lockbox6.LM_PEAK_LABELS, HOLDOUT_CONFIG),
+                    lockbox6.peak_frame(gen_c, ppred[ppred["holdout"] == HOLDOUT_GEN], lockbox6.MISSION_PEAK_LABELS, HOLDOUT_GEN)], ignore_index=True)
+    pk["group"] = "llm"
+    status = {(r.id, r.request): r.p7_2_status for r in pred.itertuples()}
+    status.update({(r.profile, r.request): r.p7_2_status for r in gen.drop_duplicates(["profile", "request"]).itertuples()})
+    pk["p7_2_status"] = [status.get((i, r), "") for i, r in zip(pk["id"], pk["request"])]
+    frames = {"energy": energy, "missions": missions, "peaks": pk, "refusals": lockbox6.refusal_frame(energy, missions)}
+    text = render(frames, truth, man, label, dropped, excluded, len(cfg_s) + len(gen_s))
+    r8score.check_report_wording(text, REPORT_NAME)
+    r8score.publish(out, frames, "lmhold2", {META_NAME: r8score.meta_json(label, exploratory, code)}, REPORT_NAME, text)
+    runlog.append({"command": "lmhold2-score", "label": label, "n_cells": len(cells), "n_scored_config_cells": len(cfg_s), "n_scored_gen_cells": len(gen_s),
+                   "n_dropped": len(dropped), "n_excluded": len(excluded), "manifest_sha256": _sha(man_path)})
+    return {**frames, "truth": truth, "label": label, "report": text, "dropped": dropped}
+
+
+def render(frames: dict, truth: pd.DataFrame, man: dict, label: str, dropped: list, excluded: list, n_scored: int) -> str:
+    """lmhold2.md: header (measured after the freeze), truth, energy / missions / peaks per request and tier, the exploratory rows, refusals with
+    their exploratory ape, the P7-2 status of the gated rows and the LLM flag from this holdout alone (`cli.py battery-ready --round r8` joins it
+    with lockbox 7)."""
+    import lockbox2 as lb2
+    en, ms, pk = frames["energy"], frames["missions"], frames["peaks"]
+    fl = tiers.split_flags({"energy": en, "missions": ms, "peaks": pk, "scored": {HOLDOUT_CONFIG}, "llm_calibrated_enabled": bool(man["rules"]["llm_calibrated_enabled"]),
+                            "frozen_m": man["margin"]}, man["margin"], man["margin"], holdout_sets=("lockbox7", HOLDOUT_CONFIG))["BATTERY_READY_LLM"]
+    flag = lb2._md(pd.DataFrame([{"gate": g["gate"], "passed": g["passed"], "value": g["value"]} for g in fl["gates"]]))
+    x = en[en["role"] == "exploratory"]
+    gated = pd.concat([en[en["role"] == "gated"], ms[(ms["role"] == "gated") & (ms["cell_id"] != "")]])
+    p7 = gated["p7_2_status"].astype(str).replace("", "none").value_counts() if len(gated) else pd.Series(dtype=int)
+    head = r8score.header(label, "LLM holdout 2 and generate missions G4-G6 (R8)", man, f"{n_scored} scored cells of lmhold2")
+    L = [head + "Excluded by `host/r8_exclusions.json`: " + (", ".join(excluded) or "none") + ". Dropped (not QC-primary, alignment): "
+         + ("; ".join(f"{c} ({w})" for c, w in dropped) or "none") + ".\n",
+         "## Truth (mean mJ per token over the scorable cells of a configuration)\n\n" + lb2._md(truth.drop(columns=["cell_ids"], errors="ignore")),
+         "## Energy, per request, tier and phase (percent in APE)\n\n" + lb2._md(lmhold._agg(en, "ape", ["request", "tier", "phase"]), pct=("median_ape", "max_ape", "coverage")),
+         "## Missions G4-G6, per request and tier (the band is the LM LOMO band)\n\n"
+         + lb2._md(lmhold._agg(ms[ms["cell_id"] != ""], "ape", ["request", "tier"]), pct=("median_ape", "max_ape", "coverage")),
+         "## Peaks, per request and tier (coverage = measured peak inside the envelope)\n\n"
+         + lb2._md(pk.groupby(["request", "tier"]).agg(rows=("id", "size"), coverage=("covered", lambda c: float(c.dropna().astype(bool).mean())
+                                                                                      if c.notna().any() else float("nan"))).reset_index(), pct=("coverage",)),
+         "## Exploratory energy rows (never part of a gate; ape of the frozen number and of the unrestricted one)\n\n"
+         + lb2._md(x[["id", "model", "quant", "request", "phase", "tier", "truth", "pred", "ape", "pred_unrestricted", "ape_unrestricted"]], pct=("ape", "ape_unrestricted")),
+         "## Refusals (frozen reason; exploratory ape of the unrestricted prediction)\n\n" + lb2._md(frames["refusals"].drop(columns=["holdout"]), pct=("ape_unrestricted",)),
+         "## P7-2 status of the gated rows (24 h between the latest LM timing record and the first lmhold2 cell; carried, nothing excluded)\n\n"
+         + ("".join(f"- {k}: {v} rows\n" for k, v in p7.items()) or "_no gated rows_\n"),
+         "## BATTERY_READY_LLM from this holdout alone (the other flags need lockbox 7: `cli.py battery-ready --round r8`)\n\n" + flag]
+    return "\n".join(L)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="R8 lmhold2 / lmgen2 freeze")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -511,6 +689,8 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("--planned-start", required=True)
     f.add_argument("--margin", type=float, default=0.25)
     f.add_argument("--dry-run", action="store_true")
+    q = sub.add_parser("score", help="score the frozen LLM holdout 2 and G4-G6 predictions against the measured cells (once)")
+    q.add_argument("--allow-code-change", action="store_true", help="score although the code changed since the freeze (outputs say EXPLORATORY)")
     return p
 
 
@@ -518,6 +698,15 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "freeze":
         freeze(planned_start=args.planned_start, margin=args.margin, dry_run=args.dry_run)
+        return 0
+    if args.cmd == "score":
+        try:
+            res = score(args.allow_code_change)
+        except (lb.LockboxError, ValueError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(res["label"])
+        print(f"scored -> {SCORE_OUT}; flags: cli.py battery-ready --round r8")
         return 0
     return 1
 
