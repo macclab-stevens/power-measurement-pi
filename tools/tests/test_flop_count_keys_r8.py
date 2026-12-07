@@ -24,6 +24,7 @@ OLD_SAMPLE = {
 
 
 def test_r8_keys_added_and_old_keys_preserved():
+    assert len(fc.KEYS) == 50
     for k, v in R8_KEYS.items():
         assert fc.KEYS[k] == v
     for k, v in OLD_SAMPLE.items():
