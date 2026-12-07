@@ -41,7 +41,7 @@ COMBOS: list[tuple[str, str, bool]] = [
 POWER_ALPHA = 1.0
 R8_LM_SCHEMA = "r8-lm-1"
 R8_LM_JSON = settings.HERE / "reports" / "r8" / "lm_r8_model.json"
-R8_LM_KEYS = lm.R7_LM_KEYS + ("combo", "band_q")
+R8_LM_KEYS = lm.R7_LM_KEYS + ("combo", "band_q", "threads")
 PRED_COLUMNS = (
     "decode_ms_per_token",
     "prefill_ms_per_token",
@@ -344,7 +344,7 @@ class LMR8Model:
         }
         m.seen_ = {(str(a), str(b)) for a, b in st["seen"]}
         m._fitted = True
-        m.set_band(0.0, "in-sample")
+        m.set_band(float("nan"), "in-sample")
         return m
 
 
@@ -534,6 +534,7 @@ def write_lm_r8_model(
     out_path = Path(R8_LM_JSON if out is None else out)
     tbl_path = Path(table_path)
     band_q_f = float(band_q)
+    fitted = LMR8Model().fit(lm._gated_rows(tbl_path), (dm, pm, sp))
     doc = {
         "schema": R8_LM_SCHEMA,
         "variant": f"{dm}+{pm}+{'seq_pwr' if sp else 'no_seq_pwr'}",
@@ -542,14 +543,14 @@ def write_lm_r8_model(
         "band_q": band_q_f,
         "band": float(math.sinh(band_q_f)),
         "band_source": "lomo",
-        "threads": 4,
-        "gated_quants": list(lm.GATED_QUANTS),
+        "threads": int(fitted.threads_),
+        "gated_quants": list(fitted.quants_),
         "lm_table": tbl_path.name,
         "lm_table_sha256": lm._file_sha256(tbl_path),
         "exits": dict(exits),
         "calibrated_ok": exits.get("P4-c") == "met",
         "protocol_commit": protocol_commit,
-        "coefficients": LMR8Model().fit(lm._gated_rows(tbl_path), (dm, pm, sp)).state(),
+        "coefficients": fitted.state(),
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(doc, indent=2) + "\n")
@@ -577,7 +578,12 @@ def load_lm_r8(path: str | Path | None = None) -> LMR8Model | None:
         )
     model = LMR8Model.from_state(meta["coefficients"])
     combo = _validate_combo(meta["combo"])
-    bad = lm._state_diff(meta["coefficients"], LMR8Model().fit(lm._gated_rows(table), combo).state())
+    refit = LMR8Model().fit(lm._gated_rows(table), combo)
+    if isinstance(meta["threads"], bool) or meta["threads"] != refit.threads_:
+        raise ValueError(f"{p}: threads {meta['threads']!r} differs from refit threads {refit.threads_}")
+    if not isinstance(meta["gated_quants"], list) or sorted(str(q) for q in meta["gated_quants"]) != refit.quants_:
+        raise ValueError(f"{p}: gated_quants {meta['gated_quants']!r} differs from refit quants {refit.quants_}")
+    bad = lm._state_diff(meta["coefficients"], refit.state())
     if bad:
         raise ValueError(
             f"{p}: a refit from {table.name} differs from the stored coefficients at {bad} "
