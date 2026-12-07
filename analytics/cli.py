@@ -773,6 +773,17 @@ def cmd_opsum_lomo(args) -> int:
     return 0
 
 
+def add_r8_args(p) -> None:
+    import r8
+    r8.add_subcommands(p)
+
+
+def cmd_r8(args) -> int:
+    """Run R8 nested-select or exit-checks subcommands."""
+    import r8
+    return r8.run_cli(args)
+
+
 COMMANDS = {
     "catalogue": ("write reports/catalogue.csv and print counts by source and family", cmd_catalogue, None),
     "derive": ("write the derive.parquet cache; print row counts and the worst raw vs derived.json "
@@ -814,6 +825,7 @@ COMMANDS = {
                "derived/mode_l/<run_id>*.parquet and runs.jsonl; needs qc_cells.csv", cmd_mode_l, add_mode_l_args),
     "eda": ("write reports/eda.md (sections 1-10: configuration level plus the trace-level sections 6-8 spliced in) and "
             "reports/fig/eda_*.png; needs qc_cells.csv and mode_a_configs.csv", cmd_eda, None),
+    "r8": ("R8 nested selection and exit checks (nested-select, exit-checks)", cmd_r8, add_r8_args),
 }
 
 
