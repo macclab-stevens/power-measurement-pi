@@ -613,3 +613,18 @@ def test_a_changed_or_missing_lm_timing_file_refuses_the_score(env):
     f.unlink()
     with pytest.raises(lb.LockboxError, match="timing"):
         _recompute(env)
+
+
+def test_score_refuses_an_excluded_cell_that_started_before_the_freeze(tmp_path, monkeypatch):
+    """Freeze-before-measure covers every holdout-2 cell, excluded ones too (pre-freeze review B, minor 2)."""
+    fz, out = _lm_world(tmp_path, monkeypatch, early=True)
+    monkeypatch.setattr(lockbox7, "EXCLUSIONS", _ex_file(tmp_path, {"h21_r1": {"reason": "excluded, but measured early"}}))
+    with pytest.raises(lb.LockboxError, match=r"started before the freeze.*h21_r1"):
+        lmhold2.score(frozen=fz, out=out)
+    assert not out.exists()
+
+
+def test_default_timing_lm_is_under_the_data_root():
+    """The fallback folder resolves (pre-freeze review B, minor 1: it called a settings function that does not exist)."""
+    import settings
+    assert lmhold2.DEFAULT_TIMING_LM() == settings.data_root() / "r8" / "timing" / "r8_d1" / "lm_holdout2"

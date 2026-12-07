@@ -481,6 +481,19 @@ def _input_records(configs: list[dict], lm_json_path: Path | None) -> dict[str, 
     return out
 
 
+def load_image_timings(images_dir, subs_dir, warns: list) -> dict:
+    """The image timing records of the freeze and of the scorer's recompute: `images_dir`, plus `subs_dir` (the timings of the pre-registered
+    substitutes, P8-5) when it is a folder. LockboxError for a record found in both."""
+    img_t = calibrated.load_timing_by_clock(Path(images_dir), warns, quants=r7freeze.TIMING_QUANTS)
+    if subs_dir is not None and Path(subs_dir).is_dir():
+        sub_t = calibrated.load_timing_by_clock(Path(subs_dir), warns, quants=r7freeze.TIMING_QUANTS)
+        both = sorted(set(img_t) & set(sub_t))
+        if both:
+            raise lb.LockboxError(f"timing record(s) {both} exist in both {images_dir} and {subs_dir}")
+        img_t = {**img_t, **sub_t}
+    return img_t
+
+
 def _resolve_composers(cat, der, t: pd.DataFrame, compos: dict | None, rules: dict) -> dict:
     """The mission-side models: `compos` as given, else the R8 builders on the catalogue (`r8freeze.composers_r8`) plus the fitted soak model
     when `rules["soak_enabled"]`. No stub, no default: a missing catalogue, key or file raises."""
@@ -489,6 +502,7 @@ def _resolve_composers(cat, der, t: pd.DataFrame, compos: dict | None, rules: di
     if cat is None or der is None:
         raise lb.LockboxError("the R8 mission-side models are fitted on the catalogue: cat and der are required when no composers are given")
     comp = r8freeze.composers_r8(cat, der, t, r8data.r8_qc_primary(cat, der))
+    comp["r6_idle"] = lockbox6._r6_idle()                   # the Wi-Fi association delta (P7-5) is defined against the R6 frozen idle
     comp["soak_model"] = None
     if rules["soak_enabled"]:
         soak_p = r8.OUT / "soak_model.json"
@@ -582,13 +596,7 @@ def prepare_freeze(
     subs_dir = Path(timing_images_subs) if timing_images_subs is not None else None
 
     warns: list = []
-    img_t = calibrated.load_timing_by_clock(timing_images, warns, quants=r7freeze.TIMING_QUANTS)
-    if subs_dir is not None and subs_dir.is_dir():                      # the timings of the pre-registered substitutes (P8-5)
-        sub_t = calibrated.load_timing_by_clock(subs_dir, warns, quants=r7freeze.TIMING_QUANTS)
-        both = sorted(set(img_t) & set(sub_t))
-        if both:
-            raise lb.LockboxError(f"timing record(s) {both} exist in both {timing_images} and {subs_dir}")
-        img_t = {**img_t, **sub_t}
+    img_t = load_image_timings(timing_images, subs_dir, warns)
     mis_t = calibrated.load_timing_by_clock(timing_missions, warns, quants=r7freeze.TIMING_QUANTS)
     if not img_t:
         raise lb.LockboxError(f"no usable image timing records in {timing_images}")
@@ -889,15 +897,40 @@ def _check_manifest_files(man: dict, frozen: Path) -> None:
             raise lb.LockboxError(f"mission profile {rec['path']} changed since the freeze")
 
 
+def image_truth_r8(cells: pd.DataFrame, der: pd.DataFrame, qc_df: pd.DataFrame) -> pd.DataFrame:
+    """`lockbox6.image_truth` per clock, with a `cpu_mhz` column: lockbox 7 holds one (model, imgsz, quant) at two clocks (T01 / T02, T04 /
+    T05), which R7's truth (keyed without the clock) would pool."""
+    frames = []
+    for mhz, g in cells.groupby(cells["cpu_mhz"].astype(int), sort=True) if len(cells) else []:
+        t = lockbox6.image_truth(g.reset_index(drop=True), der, qc_df)
+        t.insert(3, "cpu_mhz", int(mhz))
+        frames.append(t)
+    if not frames:
+        return pd.DataFrame(columns=["base_model", "imgsz", "quant", "cpu_mhz", "config_key", "n_cells", "cell_ids", "energy_mJ", "latency_ms", "mean_P_W"])
+    return pd.concat(frames, ignore_index=True)
+
+
+def energy_frame_r8(pred: pd.DataFrame, truth: pd.DataFrame, holdout: str = HOLDOUT) -> pd.DataFrame:
+    """`lockbox6.energy_frame` with each prediction row matched to the truth of its own clock (`image_truth_r8`); rows keep the frozen order."""
+    parts = []
+    for mhz, p in pred.groupby(pred["cpu_mhz"].astype(int), sort=False):
+        t = truth[truth["cpu_mhz"].astype(int) == int(mhz)] if len(truth) else truth
+        e = lockbox6.energy_frame(p, t, holdout)
+        e.index = p.index
+        parts.append(e)
+    return pd.concat(parts).sort_index().reset_index(drop=True)[lockbox6.ENERGY_COLS]
+
+
 def recompute_tiers_r8(bundle: dict, man: dict, pred: pd.DataFrame, mpred: pd.DataFrame, timing_images=None, timing_missions=None) -> tuple[dict, dict]:
     """({(id, request): tier}, {(profile, request): mission tier}) recomputed from the frozen bundle and the timing files the manifest names (every
     file's sha256 is checked against the record): the freeze's own `predict_per_image_r8` per configuration and request and `predict_mission_r8` per
     profile and request, with the freeze's pairing of a request with its timing records (`predict_lockbox`, `predict_missions`)."""
     ctx, rules = bundle["ctx"], bundle["rules"]
     img_dir = Path(timing_images or man["timing"]["images"]["dir"])
+    subs_dir = None if timing_images is not None else man["timing"]["images"].get("subs_dir")      # the folder the freeze read C06 etc. from
     mis_dir = Path(timing_missions or man["timing"]["missions"]["dir"])
     warns: list = []
-    img_t = calibrated.load_timing_by_clock(img_dir, warns, quants=r7freeze.TIMING_QUANTS)
+    img_t = load_image_timings(img_dir, subs_dir, warns)
     mis_t = calibrated.load_timing_by_clock(mis_dir, warns, quants=r7freeze.TIMING_QUANTS)
     for grp, t in (("images", img_t), ("missions", mis_t)):
         want = {k: v["sha256"] for k, v in man["timing"][grp]["files"].items() if v.get("sha256")}
@@ -967,7 +1000,7 @@ def score(seed: int, allow_code_change: bool = False, out=None, frozen=None) -> 
     for s in SCORE_SOURCES:
         if cells[cells["source"] == s].empty:
             raise lb.LockboxError(f"no {s} cells under {settings.data_root() / s / 'cells'}")
-    r8score.check_started_after(cells, man["frozen_at_ns"])
+    r8score.check_started_after(lockbox6.holdout_cells(cat, SCORE_SOURCES, ()), man["frozen_at_ns"])      # every holdout-2 cell, excluded ones too
     first = r8score.first_cell_utc(cells)
     img_utc, mis_utc = _record_times(man)
     clocks = {n: int(mhz) for n, mhz, *_ in host().MISSIONS4}
@@ -984,8 +1017,8 @@ def score(seed: int, allow_code_change: bool = False, out=None, frozen=None) -> 
     li, mi = cells[cells["source"] == HOLDOUT].reset_index(drop=True), cells[cells["source"] == MISSION_HOLDOUT].reset_index(drop=True)
     li_s, mi_s = lockbox6.scorable(li, qc_df), lockbox6.scorable(mi, qc_df, peripheral_filters=True)
     dropped = li_s.attrs["dropped"] + mi_s.attrs["dropped"]
-    truth = lockbox6.image_truth(li_s, der, qc_df)
-    energy = lockbox6.energy_frame(pred, truth, HOLDOUT)
+    truth = image_truth_r8(li_s, der, qc_df)
+    energy = energy_frame_r8(pred, truth, HOLDOUT)
     missions = lockbox6.mission_frame(mi_s, mpred, MISSION_HOLDOUT)
     phases = lockbox6.phase_frame(mi_s, mpred, MISSION_HOLDOUT)
     status = {(r.id, r.request): r.p7_2_status for r in pred.itertuples()}

@@ -556,7 +556,7 @@ def freeze(**kwargs) -> dict:
 SCORE_OUT = r8.OUT                                              # where lmhold2_*.csv and lmhold2.md go (reports/r8); tests monkeypatch it
 REPORT_NAME = "lmhold2.md"
 META_NAME = "lmhold2_score_meta.json"
-DEFAULT_TIMING_LM = lambda: settings.data_dir() / "r8" / "timing" / "r8_d1" / "lm_holdout2"      # noqa: E731  (the freeze's default; the manifest records no folder)
+DEFAULT_TIMING_LM = lambda: settings.data_root() / "r8" / "timing" / "r8_d1" / "lm_holdout2"      # noqa: E731  (the freeze's default; the manifest records no folder)
 
 
 def _catalogue() -> pd.DataFrame:
@@ -679,7 +679,7 @@ def score(allow_code_change: bool = False, out=None, frozen=None, vision_frozen=
     excluded = cells.attrs["excluded"]
     if cells.empty:
         raise lb.LockboxError(f"no {HOLDOUT_CONFIG} cells under {settings.data_root() / HOLDOUT_CONFIG / 'cells'}")
-    r8score.check_started_after(cells, man["frozen_at_ns"])
+    r8score.check_started_after(lockbox6.holdout_cells(cat, (HOLDOUT_CONFIG,), ()), man["frozen_at_ns"])      # every holdout-2 cell, excluded ones too
     first = r8score.first_cell_utc(cells)
     latest = man.get("latest_timing_utc")
     pred, gen = (r8score.relabel(df, lambda r: latest, first, key=key) for df, key in ((pred, ("id", "request")), (gen, ("profile", "request"))))

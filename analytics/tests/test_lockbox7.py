@@ -24,6 +24,7 @@ import matrix_r8h
 import mission
 import r7
 import r8
+import r8data
 import r8freeze
 import runlog
 import soak_r8
@@ -305,6 +306,7 @@ def test_resolve_composers_requires_catalogue():
 
 
 def test_resolve_composers_missing_soak_enabled_raises_keyerror(monkeypatch):
+    monkeypatch.setattr(lockbox6, "_r6_idle", lambda manifest=None: pd.DataFrame())      # conftest hides the R6 bundle
     monkeypatch.setattr(r8freeze, "composers_r8", lambda cat, der, t, ok: {"idle": 1})
     monkeypatch.setattr(lockbox7.r8data, "r8_qc_primary", lambda cat, der: set())
     with pytest.raises(KeyError):
@@ -312,6 +314,7 @@ def test_resolve_composers_missing_soak_enabled_raises_keyerror(monkeypatch):
 
 
 def test_resolve_composers_uses_r8_builders_and_soak_file(monkeypatch, tmp_path):
+    monkeypatch.setattr(lockbox6, "_r6_idle", lambda manifest=None: pd.DataFrame())      # conftest hides the R6 bundle
     monkeypatch.setattr(r8freeze, "composers_r8", lambda cat, der, t, ok: {"idle": 1, "load_model": "fitted"})
     monkeypatch.setattr(lockbox7.r8data, "r8_qc_primary", lambda cat, der: set())
     monkeypatch.setattr(r8, "OUT", tmp_path)
@@ -768,3 +771,70 @@ def test_every_holdout2_vision_request_has_a_static_op_graph():
     assert ("swinv2t", 224) in want
     found = lockbox6.check_op_graphs(types.SimpleNamespace(op_graph_dirs=r8freeze.DEFAULT_OP_GRAPH_DIRS), want)
     assert set(found) == want
+
+
+def test_score_refuses_an_excluded_cell_that_started_before_the_freeze(tmp_path, monkeypatch):
+    """Freeze-before-measure covers every holdout-2 cell, excluded ones too (pre-freeze review B, minor 2)."""
+    fz, out = _score_world(tmp_path, monkeypatch, early_cell=True)
+    monkeypatch.setattr(lockbox7, "EXCLUSIONS", _ex_file(tmp_path, {"l7_c01": {"reason": "excluded, but measured early"}}))
+    with pytest.raises(lb.LockboxError, match=r"started before the freeze.*l7_c01"):
+        lockbox7.score(7, frozen=fz, out=out)
+    assert not out.exists()
+
+
+def test_the_frozen_tiers_recompute_with_a_substitute_timed_from_images_subs(env, tmp_path):
+    """Pre-freeze review A, C1: the scorer's recompute loads the substitutes' timing folder the freeze recorded, so a substitute timed from
+    images_subs (C06) does not abort the one-shot score with "timing files changed since the freeze"."""
+    subs = tmp_path / "images_subs"
+    _write_img_timing(subs, "yolov8m", 512, "fp32", 2000, 31.0, EXACT_24H_UTC)
+    (tmp_path / "timing_images" / "yolo11n-seg_640_fp32_2400.json").unlink()
+    frozen = tmp_path / "f_subs"
+    env(changes=SUB_CHANGE, subs=subs, out=frozen)
+    man = json.loads((frozen / lockbox7.FILES["manifest"]).read_text())
+    pred, mpred = pd.read_csv(frozen / lockbox7.FILES["pred"]), pd.read_csv(frozen / lockbox7.FILES["mission"])
+    bundle = r8freeze.load_bundle_r8(frozen / lockbox7.FILES["manifest"])
+    cfg, mis = lockbox7.recompute_tiers_r8(bundle, man, pred, mpred)
+    assert cfg[("C06", "timed")] == tiers.CALIBRATED
+    assert cfg == {(r.id, r.request): r.tier for r in pred.itertuples()}
+    assert mis == {(r.profile, r.request): r.tier for r in mpred.drop_duplicates(["profile", "request"]).itertuples()}
+
+
+def test_energy_truth_is_matched_per_clock():
+    """Pre-freeze review A, I1: one (model, imgsz, quant) at two clocks (lockbox-7 T01 / T02, T04 / T05) has two truths; R7's lockbox6.image_truth
+    pools them, so lockbox 7 scores through clock-keyed wrappers."""
+    pred = pd.DataFrame([{"id": i, "config_key": f"k{i}", "model": "swinv2b", "imgsz": 224, "quant": "", "cpu_mhz": mhz, "family": "swin", "seen_family": True,
+                          "group": "vit", "request": "timed", "tier": "wide", "quote_tier": "wide", "role": "exploratory", "pred": 8000.0, "lo": 6000.0,
+                          "hi": 10000.0, "reason": "", "p7_2_status": "", "pred_unrestricted": 8000.0, "lo_unrestricted": 7000.0, "hi_unrestricted": 9000.0}
+                         for i, mhz in (("T01", 2400), ("T02", 1500))])
+    truth = pd.DataFrame([{"base_model": "swinv2b", "imgsz": 224, "quant": "", "cpu_mhz": 2400, "config_key": "a", "n_cells": 2, "cell_ids": "a;b",
+                           "energy_mJ": 7000.0, "latency_ms": 1.0, "mean_P_W": 7.0},
+                          {"base_model": "swinv2b", "imgsz": 224, "quant": "", "cpu_mhz": 1500, "config_key": "b", "n_cells": 1, "cell_ids": "c",
+                           "energy_mJ": 9000.0, "latency_ms": 2.0, "mean_P_W": 4.5}])
+    e = lockbox7.energy_frame_r8(pred, truth)
+    assert list(e["id"]) == ["T01", "T02"] and list(e.columns) == lockbox6.ENERGY_COLS
+    assert list(e["truth"]) == [7000.0, 9000.0] and list(e["n_cells"]) == [2, 1]
+
+
+def test_image_truth_r8_splits_cells_by_clock(monkeypatch):
+    seen = []
+
+    def fake(cells, der, qc_df):
+        seen.append(sorted(cells["cell_id"]))
+        return pd.DataFrame([{"base_model": "m", "imgsz": 224, "quant": "", "config_key": "k", "n_cells": len(cells), "cell_ids": ";".join(cells["cell_id"]),
+                              "energy_mJ": 1.0, "latency_ms": 1.0, "mean_P_W": 1.0}])
+    monkeypatch.setattr(lockbox6, "image_truth", fake)
+    cells = pd.DataFrame({"cell_id": ["a", "b", "c"], "cpu_mhz": [2400, 1500, 2400]})
+    t = lockbox7.image_truth_r8(cells, None, None)
+    assert sorted(map(tuple, t[["cpu_mhz", "n_cells"]].itertuples(index=False))) == [(1500, 1), (2400, 2)]
+    assert sorted(seen) == [["a", "c"], ["b"]]
+
+
+def test_catalogue_composers_carry_the_r6_idle_for_the_wifi_association_delta(monkeypatch):
+    """Pre-freeze review A, M1: R7's P7-5 adds the Wi-Fi association delta, defined against the R6 frozen idle (lockbox6._r6_idle); the R8 bundle
+    built from the catalogue must carry it, or every Wi-Fi mission is priced without the delta."""
+    sentinel = pd.DataFrame({"cpu_mhz": [2400], "P_W": [2.0]})
+    monkeypatch.setattr(r8freeze, "composers_r8", lambda cat, der, t, ok: {"idle": None})
+    monkeypatch.setattr(r8data, "r8_qc_primary", lambda cat, der: set())
+    monkeypatch.setattr(lockbox6, "_r6_idle", lambda manifest=None: sentinel)
+    comp = lockbox7._resolve_composers(pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), None, {"soak_enabled": False})
+    assert comp["r6_idle"] is sentinel
