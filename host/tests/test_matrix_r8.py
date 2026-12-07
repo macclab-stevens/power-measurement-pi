@@ -76,3 +76,20 @@ def test_importing_matrix_r8_leaves_v7_v8_outputs_identical():
     prog = "import json,{pre}matrix_v7 as a,matrix_v8 as b;print(json.dumps([a.cells('r7lm'),b.cells('lmh')],sort_keys=True))"
     run = lambda pre: subprocess.run([sys.executable, "-c", prog.format(pre=pre)], capture_output=True, text=True, cwd=str(Path(r8.__file__).parent)).stdout
     assert run("") and run("") == run("matrix_r8,")
+
+
+def test_block1d_peripheral_fill_cells():
+    """Block 1d (controller ruling 2026-12-07): the camera and radio units the mission-4 / G6 profiles need at 1500 / 2000 MHz,
+    measured with R7's own single-phase profiles; camera cells run Wi-Fi off, radio cells with --allow-wifi; source/family r8p."""
+    cam, rad = r8.cells("r8p"), r8.cells("r8p-radio")
+    assert sorted(c["cell_id"] for c in cam) == ["r8p_camera_fps5_2000_r00", "r8p_camera_fps5_2000_r01"]
+    assert sorted(c["cell_id"] for c in rad) == ["r8p_radio_tx5_1500_r00", "r8p_radio_tx5_1500_r01",
+                                                 "r8p_radio_tx5_2000_r00", "r8p_radio_tx5_2000_r01"]
+    for c in cam + rad:
+        a = c["args"]
+        assert c["family"] == "r8p" and a[a.index("--cpu-mhz") + 1] == str(c["cpu_mhz"]) and a[a.index("--frames") + 1] == "1"
+        name = "r7p_camera_fps5" if c in cam else "r7p_radio_tx5"
+        assert a[a.index("--mission") + 1] == f"host/missions/{name}.json" and c["model_key"] == name
+        assert ("--allow-wifi" in a) == (c in rad) and c["timeout_s"] >= 900
+    v7 = Path(__file__).resolve().parents[1] / "missions"
+    assert json.loads((v7 / "r7p_radio_tx5.json").read_text())["phases"][0]["mbps"] == 5

@@ -34,6 +34,14 @@ REPEATS = {"r8a": 2, "r8lm": 2, "r8soak": 1}
 FAMILY = {g: g for g in GROUPS}
 SOAK_MIN = 35
 
+# ---- Block 1d: peripheral fill (controller ruling 2026-12-07, before the freeze) ---------------------------------------
+# mission4 M4B / M4V and G6 run camera fps 5 and radio tx 5 Mbit/s at 2000 MHz, M4C radio tx 5 at 1500 MHz; R7's peripheral
+# table has camera at 1500 / 2400 and radio at 2400 only, and `mission.compose` matches the clock exactly. Same single-phase
+# 60 s profiles as R7 (host/missions/r7p_*.json); camera cells Wi-Fi off, radio cells --allow-wifi; source / family r8p.
+PERIPHERAL_GROUPS = ("r8p", "r8p-radio")
+R8P_UNITS = {"r8p": [("r7p_camera_fps5", "camera", 2000)],
+             "r8p-radio": [("r7p_radio_tx5", "radio", 2000), ("r7p_radio_tx5", "radio", 1500)]}
+
 # ---- Block 1a: 24 vision fill configurations (rev1_block1a_fill.csv with already_in_r7 == False) ----------------------
 # (short, run model string, imgsz, MHz, variant "" | "int8d")
 BLOCK1A: list[tuple[str, str, int, int, str]] = [
@@ -158,8 +166,23 @@ def soak_row(model: str, short: str, imgsz: int, p8_id: str | None = None) -> di
     }
 
 
+def p_row(profile: str, kind: str, mhz: int, r: int) -> dict:
+    """One Block 1d cell: matrix_v7's r7p row for the committed profile at `mhz`, renamed r8p_<kind...>_<mhz>_rNN, family r8p."""
+    prof = json.loads((Path(__file__).resolve().parent / "missions" / f"{profile}.json").read_text())
+    row = m7._p_row(profile, kind, mhz, r, {profile: prof})
+    return {**row, "cell_id": f"r8p_{profile.removeprefix('r7p_')}_{mhz}_r{r:02d}", "family": "r8p"}
+
+
 def cells(group: str, seed: int = SEED, notes: list | None = None) -> list[dict]:
     """Manifest rows of one Block 1 group (rounds of one repeat each, shuffled per round)."""
+    if group in PERIPHERAL_GROUPS:
+        rng = random.Random(f"{seed}:{group}")
+        rows = []
+        for r in range(m7.REPEATS):
+            order = list(R8P_UNITS[group])
+            rng.shuffle(order)
+            rows += [p_row(*u, r) for u in order]
+        return rows
     if group not in GROUPS:
         raise ValueError(f"unknown group {group!r}; valid: {list(GROUPS)}")
     if notes is not None:
@@ -196,7 +219,7 @@ def cells(group: str, seed: int = SEED, notes: list | None = None) -> list[dict]
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("group", choices=GROUPS)
+    ap.add_argument("group", choices=GROUPS + PERIPHERAL_GROUPS)
     ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, default=SEED)
     a = ap.parse_args(argv)
