@@ -739,3 +739,17 @@ def test_the_frozen_tiers_recompute_to_themselves_on_a_real_dry_run_freeze(env, 
     cfg, mis = lockbox7.recompute_tiers_r8(bundle, man, pred, mpred)
     assert cfg == {(r.id, r.request): r.tier for r in pred.itertuples()}
     assert mis == {(r.profile, r.request): r.tier for r in mpred.drop_duplicates(["profile", "request"]).itertuples()}
+
+
+def test_shared_exclusions_file_applies_each_entry_to_its_own_scorer_only(tmp_path):
+    """One host/r8_exclusions.json serves both scorers: a holdout-2 id of the other scorer is accepted and not applied; a non-holdout id refuses."""
+    import r8score
+    cat = pd.DataFrame({"cell_id": ["l7_a", "m4_b", "lm2_c", "r8a_d"], "source": ["lockbox7", "mission4", "lmhold2", "r8a"]})
+    ex = _ex_file(tmp_path, {"l7_a": {"reason": "ssh login"}, "lm2_c": {"reason": "under-voltage"}})
+    vis_map, vis_rec = r8score.load_exclusions_checked(ex, cat, ("lockbox7", "mission4"))
+    lm_map, lm_rec = r8score.load_exclusions_checked(ex, cat, ("lmhold2",))
+    assert set(vis_map) == {"l7_a"} and vis_rec["excluded"] == {"l7_a": "ssh login"}
+    assert set(lm_map) == {"lm2_c"} and lm_rec["excluded"] == {"lm2_c": "under-voltage"}
+    assert vis_rec["sha256"] == lm_rec["sha256"] != "absent"
+    with pytest.raises(lb.LockboxError, match="r8a_d"):
+        r8score.load_exclusions_checked(_ex_file(tmp_path, {"r8a_d": {"reason": "x"}}), cat, ("lockbox7", "mission4"))

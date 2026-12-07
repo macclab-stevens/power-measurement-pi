@@ -141,22 +141,26 @@ def publish(out, frames: dict, prefix: str, extras: dict, report_name: str, repo
 def load_exclusions_checked(path, cat: pd.DataFrame, sources) -> tuple[dict, dict]:
     """(exclusions, record) of the optional `host/r8_exclusions.json`: `exclusions` is the "cells" mapping (as `lockbox6.load_exclusions`), `record` is
     {"sha256": the file's sha256 or "absent", "excluded": {cell id: reason}} for the score meta and the report. LockboxError when an entry has no
-    non-empty reason or names a cell id that is not a cell of `sources` in the catalogue `cat`."""
+    non-empty reason or names a cell id that is not a holdout-2 cell (`r8data.HOLDOUT2_SOURCES`) of the catalogue `cat`. The file is shared by
+    both scorers: only the entries of `sources` are returned and recorded; the other scorer's entries are validated and left to it."""
     p = Path(path)
     if not p.is_file():
         return {}, {"sha256": "absent", "excluded": {}}
     raw = p.read_bytes()
     cells = json.loads(raw).get("cells") or {}
-    known = set(cat[cat["source"].isin(tuple(sources))]["cell_id"])
+    import r8data
+    holdout = set(cat[cat["source"].isin(tuple(r8data.HOLDOUT2_SOURCES))]["cell_id"])     # the file is shared by both scorers
+    own = set(cat[cat["source"].isin(tuple(sources))]["cell_id"])
     excluded = {}
     for cid, rec in sorted(cells.items()):
         reason = str(rec.get("reason") or "").strip() if isinstance(rec, dict) else ""
         if not reason:
             raise lb.LockboxError(f"{p}: the exclusion of {cid} has no reason")
-        if cid not in known:
-            raise lb.LockboxError(f"{p}: {cid} is not a holdout-2 cell of {', '.join(sorted(sources))}")
-        excluded[cid] = reason
-    return dict(cells), {"sha256": hashlib.sha256(raw).hexdigest(), "excluded": excluded}
+        if cid not in holdout:
+            raise lb.LockboxError(f"{p}: {cid} is not a holdout-2 cell of {', '.join(sorted(r8data.HOLDOUT2_SOURCES))}")
+        if cid in own:
+            excluded[cid] = reason
+    return {c: cells[c] for c in excluded}, {"sha256": hashlib.sha256(raw).hexdigest(), "excluded": excluded}
 
 
 def exclusions_line(record: dict) -> str:
