@@ -34,8 +34,10 @@ def tier_context_r8(ctx: tiers.Context, rules: dict, int8_families, timings=None
         base["train_precisions"] = frozenset(rules["train_precisions"])
     if "capped_families" in rules:
         capped = frozenset(rules["capped_families"])
+    elif "vit_supported" in rules:
+        capped = frozenset() if rules["vit_supported"] else frozenset(r7freeze.VIT_FAMILIES)
     else:
-        capped = frozenset() if rules.get("vit_supported", True) else frozenset(r7freeze.VIT_FAMILIES)
+        raise ValueError("tier_context_r8: rules must provide 'capped_families' or 'vit_supported'")
     base["capped_families"] = capped
     base["capped_reason"] = (ctx.capped_reason or r7freeze.VIT_CAP_REASON) if capped else ""
     return R8Context(
@@ -48,13 +50,13 @@ def tier_context_r8(ctx: tiers.Context, rules: dict, int8_families, timings=None
 
 
 def tier_of_r8(req: tiers.Request, ctx: R8Context, timed: bool) -> tiers.Tier:
-    """Apply P8-4 R8 tier rules in precedence order: LLM / threads / batch / fp16 -> int8 rules -> `tiers.tier_of`."""
+    """Apply P8-4 R8 tier rules in precedence order: LLM -> fp16 -> threads / batch -> int8 rules -> `tiers.tier_of`."""
     if req.llm:
-        return tiers.tier_of(req, ctx)
-    if req.threads != 4 or req.batch != 1:
         return tiers.tier_of(req, ctx)
     if tiers.precision_of_quant(req.quant) == "fp16":
         return tiers.Tier(tiers.REFUSE, "fp16 is refused in R8 (P8-4: fp16_enabled is false)")
+    if req.threads != 4 or req.batch != 1:
+        return tiers.tier_of(req, ctx)
     eff_ctx = ctx if timed else dataclasses.replace(ctx, timings={})
     if tiers.precision_of_quant(req.quant) == "int8":
         fam = tiers.family_of(req.model)
@@ -62,9 +64,10 @@ def tier_of_r8(req: tiers.Request, ctx: R8Context, timed: bool) -> tiers.Tier:
             return tiers.Tier(tiers.REFUSE, f"int8-static is not supported for ViT-family {fam} (P8-4)")
         if req.quant == "int8-dynamic" and fam not in r7freeze.VIT_FAMILIES:
             return tiers.Tier(tiers.REFUSE, f"int8-dynamic is not supported for non-ViT family {fam} (P8-4)")
-        if timed and not ctx.int8_cal_enabled:
-            return tiers.Tier(tiers.REFUSE, "calibrated int8 is disabled (P3-a_cal not met)")
+        # Controller ruling (fix round 1): a timed request without a matching timing record is treated as not timed.
         has_timing = timed and (req.model, int(req.imgsz), req.quant) in ctx.timings
+        if has_timing and not ctx.int8_cal_enabled:
+            return tiers.Tier(tiers.REFUSE, "calibrated int8 is disabled (P3-a_cal not met)")
         if not has_timing and not ctx.int8_blind_enabled:
             return tiers.Tier(tiers.REFUSE, "blind int8 is disabled (P3-a not met)")
         if (fam, req.quant) not in ctx.int8_families:

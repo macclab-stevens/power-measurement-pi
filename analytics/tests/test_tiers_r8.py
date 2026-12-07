@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 import mode_a_models as mm
+import r7freeze
 import tiers
 import tiers_r8 as t8
 
@@ -123,6 +124,38 @@ def test_vit_cap_and_untrained_int8_family_precedence():
 def test_thread_and_batch_refusals_survive():
     assert t8.tier_of_r8(tiers.Request(model="resnet50", threads=1, macs=1e9), ctx(**A), False).tier == "refuse"
     assert t8.tier_of_r8(tiers.Request(model="resnet50", batch=2, macs=1e9), ctx(**A), False).tier == "refuse"
+
+
+def test_fp16_refusal_precedes_threads_and_batch():
+    t = t8.tier_of_r8(tiers.Request(model="shufv2x15", imgsz=224, quant="fp16", threads=2, batch=2, macs=1e9), ctx(**A), True)
+    assert t.tier == "refuse" and "fp16" in t.reason and "threads" not in t.reason and "batch" not in t.reason
+
+
+def test_tier_context_r8_vit_rules_fail_closed():
+    base = tiers.Context(train_models=frozenset({"swins"}), macs_lo=4e7, macs_hi=8e10)
+    with pytest.raises(ValueError, match="capped_families") as exc_info:
+        t8.tier_context_r8(base, {"schema": t8.R8_RULES_SCHEMA}, set())
+    assert "vit_supported" in str(exc_info.value)
+
+    c_false = t8.tier_context_r8(base, {"vit_supported": False}, set())
+    assert c_false.capped_families == frozenset(r7freeze.VIT_FAMILIES)
+    assert t8.tier_of_r8(tiers.Request(model="swins", imgsz=224, quant="fp32", macs=1e9), c_false, False).tier == "wide"
+
+    c_true = t8.tier_context_r8(base, {"vit_supported": True}, set())
+    assert c_true.capped_families == frozenset()
+    assert t8.tier_of_r8(tiers.Request(model="swins", imgsz=224, quant="fp32", macs=1e9), c_true, False).tier == "blind-supported"
+
+
+def test_timed_int8_without_timing_record_treated_as_not_timed():
+    # (resnet50, 224, int8-static) has no entry in ctx().timings; only 288 does
+    req = tiers.Request(model="resnet50", imgsz=224, quant="int8-static", macs=1e9)
+    t_disabled = t8.tier_of_r8(req, ctx(int8_cal_enabled=True, int8_blind_enabled=False, vit_supported=True), True)
+    assert t_disabled.tier == "refuse" and "blind int8 is disabled" in t_disabled.reason
+
+    for cal_ok in (True, False):
+        c_enabled = ctx(int8_cal_enabled=cal_ok, int8_blind_enabled=True, vit_supported=True)
+        t_enabled = t8.tier_of_r8(req, c_enabled, True)
+        assert t_enabled.tier == "blind-supported"
 
 
 def test_mission_scope_tier_d3_b():
