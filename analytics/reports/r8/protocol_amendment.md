@@ -21,9 +21,19 @@
     - D6: strict freeze-before-measure.
   - **Training set.** Post-fix data only (v3 onward; v1, v2 and lockbox 1 are excluded). The sources are the R7 frozen
     sources, plus lockbox 6, mission 3 and the LLM holdout (D1), plus Block 1 (`r8a` vision fill, `r8lm` qwen3 stems, `r8soak`
-    35-min soak cells), all of it training data recorded ahead of tag `r8-frozen`. For lockbox 6, mission 3 and the LLM holdout, only the re-measured
+    35-min soak cells, and Block 1d `r8p` below), all of it training data recorded ahead of tag `r8-frozen`. For lockbox 6, mission 3 and the LLM holdout, only the re-measured
     cells (after the camera fault) enter. The tables are `reports/r8/mode_a_configs_r8.csv` and
     `reports/r8/lm_table_r8.csv`; the freeze records their row counts, base models, stems and sha256.
+  - **Peripheral table (Block 1d, controller ruling 2026-12-07).** The pre-registered profiles M4B, M4V and G6 run camera
+    (5 fps) and radio (tx 5 Mbit/s) phases at 2000 MHz, and M4C runs a radio phase at 1500 MHz. The R7 table
+    `reports/r7/peripheral_power.csv` has camera at 1500 and 2400 MHz and radio at 2400 MHz only, and `mission.compose`
+    matches the clock exactly, so the freeze dry run refused all four profiles ("no peripheral data").
+    - The missing units were measured as training data before the freeze: source `r8p`, cells `r8p_camera_fps5_2000`,
+      `r8p_radio_tx5_2000` and `r8p_radio_tx5_1500`, 2 repeats each, with R7's own 60 s single-phase profiles.
+    - The R8 freeze prices missions with `reports/r8/peripheral_power_r8.csv`: the R7 rows unchanged, then the new units,
+      built by the R7 P5 rules (`cli.py r8 peripheral`).
+    - The decision came from the profiles and the table's coverage, not from any holdout-2 outcome. No holdout, rule,
+      bound, grid or candidate changed.
   - **Bands.** Seen models use leave-one-configuration-out conformal with K = the number of models (this fixes the R7 band,
     where K = 5 folds saturated the level at 1.0). The LLM band is conformal with K = the number of stems. The unseen core
     and ViT bands are conformal over S-LOMO with K = the number of models in the group. The values are in the frozen
