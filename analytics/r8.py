@@ -10,6 +10,7 @@ import argparse
 import json
 import math
 from pathlib import Path
+import subprocess
 import sys
 
 import numpy as np
@@ -32,6 +33,8 @@ import soak_r8
 
 HERE = Path(__file__).resolve().parent
 PLAN = HERE.parent / "docs" / "superpowers" / "plans" / "2026-12-06-r8-implementation.md"
+_DEFAULT_PLAN = PLAN
+_PLAN_REL = PLAN.relative_to(HERE.parent).as_posix()
 PREREG_HEADING = "## Pre-registered R8 protocol"
 PREREG_COMMIT: str = "8529abced68cea05044164388493d86e3a865a07"
 OUT = HERE / "reports" / "r8"
@@ -134,6 +137,47 @@ def prereg_section(text: str) -> str:
         if lines[i].startswith("## "):
             return "".join(lines[start:i])
     return "".join(lines[start:])
+
+
+def check_prereg(plan_path: Path = PLAN) -> None:
+    """Fail closed if the working-tree pre-registration section differs from `PREREG_COMMIT`."""
+    p = Path(PLAN if plan_path is _DEFAULT_PLAN else plan_path)
+    repo_root = HERE.parent
+    try:
+        rel = p.resolve().relative_to(repo_root.resolve()).as_posix()
+    except ValueError:
+        rel = _PLAN_REL
+    try:
+        working_sec = prereg_section(p.read_bytes().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        raise RuntimeError(
+            f"pre-registration check failed for commit {PREREG_COMMIT} and plan {p}: {exc}"
+        ) from exc
+    try:
+        proc = subprocess.run(
+            ["git", "show", f"{PREREG_COMMIT}:{rel}"],
+            capture_output=True,
+            cwd=repo_root,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(
+            f"pre-registration check failed for commit {PREREG_COMMIT} and plan {p}: {exc}"
+        ) from exc
+    if proc.returncode != 0:
+        err = proc.stderr.decode("utf-8", errors="replace").strip()
+        raise RuntimeError(
+            f"pre-registration check failed for commit {PREREG_COMMIT} and plan {p}: git show failed ({err or proc.returncode})"
+        )
+    try:
+        committed_sec = prereg_section(proc.stdout.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise RuntimeError(
+            f"pre-registration check failed for commit {PREREG_COMMIT} and plan {p}: {exc}"
+        ) from exc
+    if committed_sec != working_sec:
+        raise RuntimeError(
+            f"pre-registration section drifted from commit {PREREG_COMMIT} in plan {p}"
+        )
 
 
 def header_line(kind: str = "") -> str:
@@ -379,22 +423,23 @@ def nested_select(
     else:
         p4c = {"value": float("nan"), "n": 0}
 
-    # N5: R8 peak model + S-peak (with FALLBACK_Q refit & recheck when < 94 % and n >= N_MIN)
+    # N5: R8 peak model + S-peak (with FALLBACK_Q refit & recheck whenever S-peak status is not met)
     peak_q = peaks_r8.PEAK_Q
     if cat is not None:
-        peak_ids = r8data.peak_cell_ids(cat)
+        peak_ids = r8data.peak_cell_ids(cat, der=der) if der is not None else r8data.peak_cell_ids(cat)
         peak_out = out_dir / "peak_model_r8.csv" if out_dir is not None else None
         peak_model, peak_cov = peaks_r8.build_r8_peak_model(cat, peak_ids, q=peaks_r8.PEAK_Q, out=peak_out)
         n_peak = int(peak_model.loc[peak_model["family"] == peaks.POOLED, "n_cells"].sum()) if len(peak_model) else 0
         cov_pct = 100.0 * float(peak_cov) if np.isfinite(peak_cov) else float("nan")
         speak_entry: dict = {"value": cov_pct, "n": n_peak}
-        if np.isfinite(cov_pct) and n_peak >= N_MIN and cov_pct < BOUNDS["S-peak"]:
-            _, fb_cov = peaks_r8.build_r8_peak_model(cat, peak_ids, q=peaks_r8.FALLBACK_Q, out=peak_out)
-            peak_q = peaks_r8.FALLBACK_Q
-            speak_entry["fallback_value"] = 100.0 * float(fb_cov) if np.isfinite(fb_cov) else float("nan")
-            speak_entry["fallback_q"] = peaks_r8.FALLBACK_Q
     else:
         speak_entry = {"value": float("nan"), "n": 0}
+    if _criterion_status("S-peak", speak_entry["value"], speak_entry["n"]) != "met":
+        peak_q = peaks_r8.FALLBACK_Q
+        if cat is not None:
+            _, fb_cov = peaks_r8.build_r8_peak_model(cat, peak_ids, q=peaks_r8.FALLBACK_Q, out=peak_out)
+            speak_entry["fallback_value"] = 100.0 * float(fb_cov) if np.isfinite(fb_cov) else float("nan")
+            speak_entry["fallback_q"] = peaks_r8.FALLBACK_Q
 
     # Soak LOO (S-soak)
     soak_state = None
@@ -431,7 +476,7 @@ def nested_select(
         "P4-a": {"value": float(p4_stats["P4-a"]), "n": n_lm},
         "P4-b": {"value": float(p4_stats["P4-b"]), "n": n_lm},
         "P4-c": p4c,
-        "S-seen": {"value": float(nest_loco.loo_coverage_pct), "n": int(len(nest_loco.pred))},
+        "S-seen": {"value": float(nest_loco.loo_coverage_pct), "n": int(nest_loco.k_models)},
         "S-peak": speak_entry,
         "S-soak": soak_entry,
         "power_variant": [final_power[0], bool(final_power[1]), bool(final_power[2]), float(final_power[3])],
@@ -572,6 +617,7 @@ def build_parser() -> argparse.ArgumentParser:
 def run_cli(args: argparse.Namespace) -> int:
     """Execute parsed `r8` subcommand arguments (`nested-select` or `exit-checks`)."""
     if args.r8_cmd == "nested-select":
+        check_prereg()
         out_dir = Path(args.out)
         if args.r7_tables:
             r7_dir = HERE / "reports" / "r7"
@@ -591,6 +637,7 @@ def run_cli(args: argparse.Namespace) -> int:
         return 0
 
     if args.r8_cmd == "exit-checks":
+        check_prereg()
         in_dir = Path(args.in_dir)
         res_path = in_dir / "nested_results.json"
         if res_path.is_file():
