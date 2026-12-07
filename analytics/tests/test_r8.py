@@ -1,0 +1,286 @@
+"""Tests for R8 runner (`r8.py`): pre-registration guard, nested-select, exit checks, rules, and CLI."""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import cli
+import lm
+import peaks
+import peaks_r8
+import r7
+import r8
+import r8data
+import soak_r8
+
+REPO = Path(__file__).resolve().parents[2]
+A = REPO / "analytics" / "reports" / "r7"
+
+
+def test_bounds_in_the_code_equal_the_protocol_section():
+    sec = r8.prereg_section(Path(r8.PLAN).read_text())
+    for cid, b in r8.BOUNDS.items():
+        row = next(l for l in sec.splitlines() if l.startswith(f"| {cid} |"))
+        assert re.search(rf"(?<![\d.]){b:g}(\.0)? %", row), cid
+
+
+def test_prereg_section_is_byte_identical_to_the_commit():
+    at_commit = subprocess.run(
+        ["git", "show", f"{r8.PREREG_COMMIT}:docs/superpowers/plans/2026-12-06-r8-implementation.md"],
+        capture_output=True,
+        text=True,
+        cwd=REPO,
+    )
+    assert at_commit.returncode == 0, "the pre-registration commit is not in this clone: fetch it, do not skip"
+    assert r8.prereg_section(at_commit.stdout) == r8.prereg_section(Path(r8.PLAN).read_text())
+
+
+def test_header_line():
+    assert r8.header_line().startswith(f"prereg_commit {r8.PREREG_COMMIT} plan docs/superpowers/plans/2026-12-06-r8-implementation.md")
+    assert r8.header_line("exploratory").endswith(" exploratory")
+
+
+def _res(**over):
+    base = {
+        "P3-b": 7.1415,
+        "P3-a_cal": 7.0782,
+        "P3-a": 15.2574,
+        "P4-a": 5.6574,
+        "P4-b": 2.9938,
+        "P4-c": 3.0,
+        "S-seen": 94.6237,
+        "S-peak": 96.0,
+        "S-soak": 1.2,
+    }
+    return {k: {"value": over.get(k, v), "n": 36} for k, v in base.items()}
+
+
+def test_exit_statuses_on_the_evidence_numbers():
+    d = r8.exit_checks(_res()).set_index("criterion_id")
+    assert list(d.index) == list(r8.CRITERIA)
+    assert d["status"].to_dict() == {
+        "P3-b": "met",
+        "P3-a_cal": "met",
+        "P3-a": "not met",
+        "P4-a": "met",
+        "P4-b": "met",
+        "P4-c": "met",
+        "S-seen": "met",
+        "S-peak": "met",
+        "S-soak": "met",
+    }
+
+
+@pytest.mark.parametrize("cid,bound", [("P3-b", 8.0), ("P3-a_cal", 8.0), ("P4-a", 10.0), ("P4-b", 15.0), ("P4-c", 5.0), ("S-soak", 3.0)])
+def test_upper_bounds_are_inclusive(cid, bound):
+    assert r8.exit_checks(_res(**{cid: bound})).set_index("criterion_id").loc[cid, "status"] == "met"
+    assert r8.exit_checks(_res(**{cid: bound + 1e-6})).set_index("criterion_id").loc[cid, "status"] == "not met"
+
+
+@pytest.mark.parametrize("cid,bound", [("S-seen", 90.0), ("S-peak", 94.0)])
+def test_lower_bounds_are_inclusive(cid, bound):
+    assert r8.exit_checks(_res(**{cid: bound})).set_index("criterion_id").loc[cid, "status"] == "met"
+    assert r8.exit_checks(_res(**{cid: bound - 1e-6})).set_index("criterion_id").loc[cid, "status"] == "not met"
+
+
+def test_nan_and_few_rows_are_not_evaluable():
+    r = _res()
+    r["P3-b"] = {"value": float("nan"), "n": 28}
+    r["P4-a"] = {"value": 5.0, "n": 2}
+    d = r8.exit_checks(r).set_index("criterion_id")
+    assert d.loc["P3-b", "status"] == "not evaluable" and d.loc["P4-a", "status"] == "not evaluable"
+
+
+def test_absent_criterion_is_not_evaluable():
+    r = _res()
+    del r["S-soak"]
+    d = r8.exit_checks(r).set_index("criterion_id")
+    assert d.loc["S-soak", "status"] == "not evaluable"
+    assert np.isnan(d.loc["S-soak", "value_pct"])
+    assert int(d.loc["S-soak", "n"]) == 0
+
+
+def test_rules_all_met_and_each_miss_flips_exactly_its_fields():
+    ok = r8.freeze_rules(r8.exit_checks(_res(**{"P3-a": 5.0})))
+    want_ok = {
+        "int8_cal_enabled": True,
+        "int8_blind_enabled": True,
+        "vit_supported": True,
+        "llm_blind_candidate": True,
+        "llm_calibrated_enabled": True,
+        "fp16_enabled": False,
+        "seen_band": "conformal",
+        "peak_q": 0.975,
+        "soak_enabled": True,
+        "train_precisions": ["fp32", "int8"],
+        "capped_families": [],
+        "margin": 0.25,
+        "schema": "r8-rules-1",
+    }
+    assert {k: ok[k] for k in want_ok} == want_ok
+    flips = {
+        "P3-b": {"vit_supported": False, "capped_families": ["vit", "swin", "maxvit"]},
+        "P3-a_cal": {"int8_cal_enabled": False},
+        "P3-a": {"int8_blind_enabled": False, "train_precisions": ["fp32"]},
+        "P4-a": {"llm_blind_candidate": False},
+        "P4-b": {"llm_blind_candidate": False},
+        "P4-c": {"llm_calibrated_enabled": False},
+        "S-seen": {"seen_band": "max"},
+        "S-peak": {"peak_q": 0.985},
+        "S-soak": {"soak_enabled": False},
+    }
+    for cid, change in flips.items():
+        miss = {
+            "P3-b": 9.0,
+            "P3-a_cal": 9.0,
+            "P3-a": 11.0,
+            "P4-a": 11.0,
+            "P4-b": 16.0,
+            "P4-c": 6.0,
+            "S-seen": 80.0,
+            "S-peak": 90.0,
+            "S-soak": 4.0,
+        }[cid]
+        got = r8.freeze_rules(r8.exit_checks(_res(**{"P3-a": 5.0, cid: miss})))
+        want = {**ok, **change}
+        assert {k: v for k, v in got.items() if k != "statuses"} == {k: v for k, v in want.items() if k != "statuses"}, cid
+
+
+def test_rules_refuse_a_missing_or_duplicated_criterion():
+    df = r8.exit_checks(_res())
+    with pytest.raises(ValueError, match="P4-c"):
+        r8.freeze_rules(df[df["criterion_id"] != "P4-c"])
+    with pytest.raises(ValueError, match="P3-b"):
+        r8.freeze_rules(pd.concat([df, df[df["criterion_id"] == "P3-b"]]))
+
+
+def test_not_evaluable_never_enables():
+    r = _res()
+    r["S-soak"] = {"value": float("nan"), "n": 0}
+    assert r8.freeze_rules(r8.exit_checks(r))["soak_enabled"] is False
+
+
+def test_nested_select_reproduces_the_evidence_on_the_r7_tables(tmp_path):
+    T = pd.read_csv(A / "mode_a_configs_r7.csv")
+    LT = pd.read_csv(A / "lm_table.csv")
+    res = r8.nested_select(T, LT, out=tmp_path)
+    assert res["P3-b"]["value"] == pytest.approx(7.1415, abs=0.01) and res["P3-a_cal"]["value"] == pytest.approx(7.0782, abs=0.01)
+    assert res["P3-a"]["value"] == pytest.approx(15.2574, abs=0.02) and res["P4-a"]["value"] == pytest.approx(5.6574, abs=0.01)
+    assert res["P4-b"]["value"] == pytest.approx(2.9938, abs=0.01) and res["S-seen"]["value"] == pytest.approx(94.6237, abs=0.02)
+    assert (tmp_path / "lm_r8_model.json").is_file() and json.loads((tmp_path / "lm_r8_model.json").read_text())["combo"] == ["SepQ_const", "wbs", True]
+    assert (tmp_path / "nested_select.csv").is_file()
+    assert (tmp_path / "mode_a_configs_r8.csv").is_file() and (tmp_path / "lm_table_r8.csv").is_file()
+    # With cat=None, peak and soak are not evaluable
+    ex = r8.exit_checks(res).set_index("criterion_id")
+    assert ex.loc["S-peak", "status"] == "not evaluable"
+    assert ex.loc["S-soak", "status"] == "not evaluable"
+    assert ex.loc["P4-c", "status"] == "not evaluable"
+
+
+def test_p4c_pairs_rule_and_label(tmp_path):
+    T = pd.read_csv(A / "mode_a_configs_r7.csv")
+    LT = pd.read_csv(A / "lm_table.csv")
+    # Build synthetic per-cell LM frame matching LT's gated configs with 2 repeats each (except one single-cell config).
+    gated = LT[LT["quant"].isin(lm.GATED_QUANTS)].reset_index(drop=True)
+    # Use known LOMO-style power from LT itself perturbed slightly so P4-c is well below 5%
+    cell_rows = []
+    for idx, row in gated.iterrows():
+        n_rep = 1 if idx == 0 else 2
+        for rep in range(n_rep):
+            d = {c: row[c] for c in lm.DESCRIPTOR_COLUMNS}
+            d["cell_id"] = f"c_{idx}_{rep}"
+            d["repeat"] = rep
+            for ph in ("decode", "prefill"):
+                d[f"{ph}_ms_per_token"] = float(row[f"{ph}_ms_per_token"]) * (1.0 + (0.005 if rep == 0 else -0.005))
+                d[f"{ph}_P_W"] = float(row[f"{ph}_P_W"])
+                d[f"{ph}_mJ_per_token"] = d[f"{ph}_ms_per_token"] * d[f"{ph}_P_W"]
+            cell_rows.append(d)
+    lm_cells = pd.DataFrame(cell_rows)
+    res = r8.nested_select(T, LT, lm_cells=lm_cells, out=tmp_path)
+    assert res["P4-c"]["n"] == 2 * (len(gated) - 1)
+    assert np.isfinite(res["P4-c"]["value"])
+    ex = r8.exit_checks(res).set_index("criterion_id")
+    assert list(r8.exit_checks(res).columns) == r7.EXIT_COLUMNS
+    assert "repeat-latency surrogate" in ex.loc["P4-c", "criterion"]
+    assert "repeat-latency surrogate" in ex.loc["P4-c", "note"]
+
+
+def test_s_peak_fallback_refits_at_0985_and_records_both(tmp_path, monkeypatch):
+    T = pd.read_csv(A / "mode_a_configs_r7.csv")
+    LT = pd.read_csv(A / "lm_table.csv")
+    cat = pd.DataFrame({"cell_id": ["c1", "c2", "c3", "c4"], "source": ["r8a"] * 4, "path": ["p"] * 4})
+    monkeypatch.setattr(r8data, "peak_cell_ids", lambda c: list(c["cell_id"]))
+
+    calls = []
+
+    def fake_peak(c, ids, q=peaks_r8.PEAK_Q, out=None):
+        calls.append(q)
+        m = pd.DataFrame(
+            [{"family": peaks.POOLED, "kind": "infer", "r_p99_10ms": 1.5, "r_max_1ms": 1.8 if q == peaks_r8.PEAK_Q else 2.2, "n_cells": 20}]
+        )
+        if out is not None:
+            m.to_csv(out, index=False)
+        return m, (0.91 if q == peaks_r8.PEAK_Q else 0.96)
+
+    monkeypatch.setattr(peaks_r8, "build_r8_peak_model", fake_peak)
+    res = r8.nested_select(T, LT, cat=cat, out=tmp_path)
+    assert calls == [peaks_r8.PEAK_Q, peaks_r8.FALLBACK_Q]
+    assert res["S-peak"]["value"] == pytest.approx(91.0)
+    assert res["S-peak"]["fallback_value"] == pytest.approx(96.0)
+    assert res["S-peak"]["n"] == 20
+    ex = r8.exit_checks(res)
+    assert ex.set_index("criterion_id").loc["S-peak", "status"] == "not met"
+    assert r8.freeze_rules(ex)["peak_q"] == pytest.approx(peaks_r8.FALLBACK_Q)
+    written = pd.read_csv(tmp_path / "peak_model_r8.csv")
+    assert written.iloc[0]["r_max_1ms"] == pytest.approx(2.2)
+
+
+def test_s_soak_writes_model_and_evaluates_loo(tmp_path, monkeypatch):
+    T = pd.read_csv(A / "mode_a_configs_r7.csv")
+    LT = pd.read_csv(A / "lm_table.csv")
+    cat = pd.DataFrame({"cell_id": ["r8soak_yolo11s_640_t4_2400_r00"], "source": ["r8soak"], "path": ["p"]})
+    der = pd.DataFrame({"cell_id": ["r8soak_yolo11s_640_t4_2400_r00"], "mode": ["forward"]})
+    monkeypatch.setattr(r8data, "peak_cell_ids", lambda c: [])
+    monkeypatch.setattr(peaks_r8, "build_r8_peak_model", lambda c, ids, q=peaks_r8.PEAK_Q, out=None: (pd.DataFrame(columns=peaks.PEAK_MODEL_COLS), float("nan")))
+
+    runs = pd.DataFrame(
+        [
+            {"run_id": "M3B", "truth_J": 10000.0 * 1.01, "pred_no_soak_J": 10000.0, "infer_duty": 0.22, "idle_share": 0.78},
+            {"run_id": "r8soak_1", "truth_J": 12000.0 * 1.057, "pred_no_soak_J": 12000.0, "infer_duty": 1.0, "idle_share": 0.0},
+            {"run_id": "r8soak_2", "truth_J": 14000.0 * 1.057, "pred_no_soak_J": 14000.0, "infer_duty": 1.0, "idle_share": 0.0},
+        ]
+    )
+    monkeypatch.setattr(r8, "_build_long_runs_with_pred", lambda c, d, t, sm, ub: runs)
+    res = r8.nested_select(T, LT, cat=cat, der=der, out=tmp_path)
+    assert res["S-soak"]["n"] == 3
+    assert res["S-soak"]["value"] <= 3.0
+    sm_doc = json.loads((tmp_path / "soak_model.json").read_text())
+    loaded = soak_r8.SoakModel.from_state(sm_doc)
+    assert loaded.f_soak == pytest.approx(1.057, abs=1e-2)
+    ex = r8.exit_checks(res)
+    assert ex.set_index("criterion_id").loc["S-soak", "status"] == "met"
+
+
+def test_cli_r8_subcommands_are_registered():
+    a = cli.build_parser().parse_args(["r8", "nested-select", "--r7-tables", "--out", "/tmp/x"])
+    assert a.fn is cli.cmd_r8 and a.r8_cmd == "nested-select" and a.r7_tables is True and a.out == "/tmp/x"
+    assert cli.build_parser().parse_args(["r8", "exit-checks", "--in", "/tmp/x"]).r8_cmd == "exit-checks"
+
+
+def test_cli_r8_nested_select_and_exit_checks_roundtrip(tmp_path):
+    rc1 = cli.main(["r8", "nested-select", "--r7-tables", "--out", str(tmp_path)])
+    assert rc1 == 0
+    assert (tmp_path / "nested_select.csv").is_file()
+    assert (tmp_path / "lm_r8_model.json").is_file()
+    rc2 = cli.main(["r8", "exit-checks", "--in", str(tmp_path)])
+    assert rc2 == 0
+    ex = pd.read_csv(tmp_path / "exit_checks.csv")
+    assert list(ex.columns) == r7.EXIT_COLUMNS
+    assert list(ex["criterion_id"]) == list(r8.CRITERIA)
+    assert set(ex["status"]) <= set(r7.EXIT_STATUSES)
