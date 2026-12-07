@@ -507,7 +507,11 @@ class UnseenBlind:
         )
 
         if slomo_frame is None:
-            slomo_frame = pd.DataFrame({"pred_E_M1_fp32only": _slomo_m1_fp32only(table)})
+            slomo_frame = pd.DataFrame({"pred_E_M1_fp32only": _slomo_m1_fp32only(table)}, index=table.index)
+        elif len(slomo_frame) != len(table) or not slomo_frame.index.equals(table.index):
+            raise ValueError(
+                f"slomo_frame must be row-aligned with table (got len={len(slomo_frame)}, expected {len(table)} with matching index)"
+            )
         stats = unseen_stats(table, slomo_frame)
         self.bands_ = {
             "core_fp32": float(stats["core_fp32"]["qcf"]),
@@ -532,9 +536,13 @@ class UnseenBlind:
         return np.maximum(mm.M4Physics.latency_design(df, beta=1.0, hooks=False, attn=False) @ self.lat_coef_, FLOOR)
 
     def band(self, group: str) -> float:
-        """Return the S-LOMO log-scale conformal half-width (`qcf`) for `group` (`core` or `vit`)."""
+        """Return the S-LOMO log-scale conformal half-width (`qcf`) for `group`.
+
+        Accepted groups: `'core'`, `'core_fp32'`, `'vit'`, `'vit_fp32'`, `'all'`, `'fp32_113'`.
+        """
         _need_fit(self)
         key = self._GROUP_MAP.get(group)
         if key is None:
-            raise ValueError(f"unknown UnseenBlind band group {group!r}; expected 'core' or 'vit'")
+            accepted = ", ".join(repr(g) for g in self._GROUP_MAP)
+            raise ValueError(f"unknown UnseenBlind band group {group!r}; expected one of {accepted}")
         return float(self.bands_[key])
