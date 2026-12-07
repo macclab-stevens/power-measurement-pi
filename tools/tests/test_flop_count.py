@@ -51,7 +51,7 @@ NEW_KEYS = {"resnet101": "resnet101", "regnet_y_1_6gf": "regnety16", "efficientn
 def test_keys_keep_every_old_entry_and_map_every_lockbox6_name():
     assert all(fc.KEYS[k] == v for k, v in OLD_KEYS.items())
     assert all(fc.KEYS[k] == v for k, v in NEW_KEYS.items())
-    assert len(fc.KEYS) == len(OLD_KEYS) + len(NEW_KEYS)
+    assert len(fc.KEYS) >= len(OLD_KEYS) + len(NEW_KEYS)  # R8 adds 6 lockbox-7 entries (tested in test_flop_count_keys_r8.py)
 
 
 def test_llm_holdout_configs_are_json_with_a_model_type():

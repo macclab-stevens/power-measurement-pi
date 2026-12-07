@@ -1,0 +1,42 @@
+{
+ "name": "M4A",
+ "phases": [
+  {
+   "kind": "idle",
+   "duration_s": 60
+  },
+  {
+   "kind": "load",
+   "model": "yolo11n.pt",
+   "imgsz": 640
+  },
+  {
+   "kind": "repeat",
+   "times": 8,
+   "phases": [
+    {
+     "kind": "infer",
+     "model": "yolo11n.pt",
+     "n_images": 140,
+     "gap_s": 0.0
+    },
+    {
+     "kind": "radio",
+     "duration_s": 20,
+     "mode": "tx",
+     "target": "10.155.36.63:9999",
+     "mbps": 5
+    },
+    {
+     "kind": "camera",
+     "duration_s": 15,
+     "fps": 5
+    }
+   ]
+  },
+  {
+   "kind": "idle",
+   "duration_s": 62
+  }
+ ]
+}

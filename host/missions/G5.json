@@ -1,0 +1,29 @@
+{
+ "name": "G5",
+ "phases": [
+  {
+   "kind": "idle",
+   "duration_s": 22
+  },
+  {
+   "kind": "repeat",
+   "times": 3,
+   "phases": [
+    {
+     "kind": "generate",
+     "model": "hf-config:gemma3-550m",
+     "prompt_tokens": 256,
+     "new_tokens": 96,
+     "requests": 1
+    }
+   ]
+  },
+  {
+   "kind": "radio",
+   "duration_s": 20,
+   "mode": "tx",
+   "target": "10.155.36.63:9999",
+   "mbps": 5
+  }
+ ]
+}

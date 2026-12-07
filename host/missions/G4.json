@@ -1,0 +1,30 @@
+{
+ "name": "G4",
+ "phases": [
+  {
+   "kind": "idle",
+   "duration_s": 62
+  },
+  {
+   "kind": "repeat",
+   "times": 6,
+   "phases": [
+    {
+     "kind": "generate",
+     "model": "hf-config:qwen3-430m",
+     "prompt_tokens": 256,
+     "new_tokens": 64,
+     "requests": 1,
+     "gap_s": 25
+    }
+   ]
+  },
+  {
+   "kind": "radio",
+   "duration_s": 30,
+   "mode": "tx",
+   "target": "10.155.36.63:9999",
+   "mbps": 5
+  }
+ ]
+}

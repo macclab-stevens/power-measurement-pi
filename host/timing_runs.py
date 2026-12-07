@@ -313,6 +313,61 @@ def estimate_wall_s(specs: list[dict], keys: dict | None = None) -> float:
                for s in specs)
 
 
+# ---- R8 Holdout-2 + LM calibration timing specs --------------------------------------------------------------------------
+R8_SETS = ("images", "images_subs", "missions", "lm_holdout2", "lm_calib")
+R8_LM_CALIB_STEMS = ("smollm2-135m", "smollm2-360m", "gemma-3-270m", "qwen2.5-0.5b", "tinyllama-1.1b", "qwen3-0.6b", "qwen3-0.25b")
+R8_MISSIONS = (("yolo11n.pt", 640, 2400), ("torchvision:convnext_tiny", 320, 2000), ("torchvision:swin_t", 288, 2000),
+               ("torchvision:mobilenet_v3_large", 224, 1500), ("yolo11s.pt", 640, 2400))
+
+
+def _lm_spec_r8(stem: str, quant: str, seq: int, mhz: int, mode: str) -> dict:
+    """R8 LM timing spec using matrix_r8h.lm_times_r8h (same P7-2 frames, warmup and cool-down rules as _lm_spec)."""
+    import math
+    import matrix_r8h as r8h
+    import matrix_v7 as m7
+    import matrix_v8 as m8
+    p, d = r8h.lm_times_r8h(stem, quant, seq, mhz)
+    t = p if mode == "prefill" else d
+    cool = LM_COOLDOWN_HOT_S if m8.is_hot(quant, mhz) else LM_COOLDOWN_S
+    return {**{c: "" for c in SPEC_COLS}, "model": f"hf-config:{stem}", "imgsz": "0", "cpu_mhz": str(mhz), "threads": "4", "quant": quant,
+            "batch": "1", "frames": str(m7.lm_hot_frames(t)), "warmup": str(max(1, min(5, math.ceil(5.0 / t)))), "fan": "full",
+            "task": "lm", "seq": str(seq), "gen": str(m7.LM_GEN), "mode": mode, "cooldown_s": str(cool)}
+
+
+def build_r8_specs(keys: dict | None = None) -> dict[str, list[dict]]:
+    """{set: specs} of the five R8 timing-day sets: images (24), images_subs (24), missions (5), lm_holdout2 (20), lm_calib (84)."""
+    import matrix_r8h as r8h
+    import matrix_v8 as m8
+    images = [_image_spec(model, imgsz, mhz, m8.QUANT_OF[variant], r8h.est_ms_r8h(model, imgsz))
+              for _uid, model, _s, imgsz, mhz, variant, _g in r8h.LOCKBOX7]
+    images_subs = [_image_spec(model, imgsz, mhz, m8.QUANT_OF[variant], r8h.est_ms_r8h(model, imgsz))
+                   for uid, *_ in r8h.LOCKBOX7
+                   for model, _s, imgsz, mhz, variant in (r8h.SUBSTITUTES[uid],)]
+    missions = [_image_spec(model, imgsz, mhz, "fp32", r8h.est_ms_r8h(model, imgsz)) for model, imgsz, mhz in R8_MISSIONS]
+    lm_hold = [(stem, q, seq, mhz) for _uid, stem, q, seq, mhz in r8h.LM_HOLDOUT2]
+    lm_calib = [(stem, q, 128, mhz) for stem in R8_LM_CALIB_STEMS for q in ("fp32", "int8-dynamic") for mhz in (1500, 2000, 2400)]
+    lm = lambda cfgs: [_lm_spec_r8(*c, mode) for c in cfgs for mode in ("prefill", "decode")]  # noqa: E731
+    return {"images": images, "images_subs": images_subs, "missions": missions, "lm_holdout2": lm(lm_hold), "lm_calib": lm(lm_calib)}
+
+
+def _spec_t_r8_s(spec: dict) -> float:
+    import matrix_r8h as r8h
+    mhz = int(spec["cpu_mhz"] or 2400)
+    if spec.get("task") == "lm":
+        p, d = r8h.lm_times_r8h(spec["model"].split(":", 1)[1], spec["quant"], int(spec["seq"]), mhz)
+        return p if spec["mode"] == "prefill" else d
+    try:
+        return r8h.est_ms_r8h(spec["model"], int(spec["imgsz"])) * 2400.0 / mhz / 1000.0
+    except (KeyError, IndexError, StopIteration):
+        return 12.0 / max(1, int(spec["frames"]))
+
+
+def estimate_wall_r8(specs: list[dict], keys: dict | None = None) -> float:
+    """Rough wall time of running R8 `specs`: cool-down + LOAD_S + heat_soak + (warmup + frames) x t."""
+    return sum(float(s["cooldown_s"] or 0) + LOAD_S + float(s["heat_soak_s"] or 0) + (int(s["warmup"]) + int(s["frames"])) * _spec_t_r8_s(s)
+               for s in specs)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -333,7 +388,20 @@ def main(argv=None) -> int:
     p.add_argument("--include-substitutes", action="store_true", help="also p7_images_subs.csv: the four substitute image specs")
     p.add_argument("--repro-specs", default=str(REPRO_SPECS))
     p.add_argument("--r6-specs", default=str(R6_SPECS))
+    r8s = sub.add_parser("specs-r8", help="write the five R8 timing spec CSVs (r8_<set>.csv)")
+    r8s.add_argument("--out-dir", required=True)
     a = ap.parse_args(argv)
+    if a.cmd == "specs-r8":
+        sets = build_r8_specs()
+        Path(a.out_dir).mkdir(parents=True, exist_ok=True)
+        total = 0.0
+        for name, specs in sets.items():
+            write_specs(specs, Path(a.out_dir) / f"r8_{name}.csv")
+            w = estimate_wall_r8(specs)
+            total += w if name != "images_subs" else 0.0
+            print(f"r8_{name}.csv: {len(specs)} specs, est wall {w / 60:.0f} min")
+        print(f"estimated wall time of the primary R8 timing sets: {total / 3600:.1f} h")
+        return 0
     if a.cmd == "specs-p7":
         try:
             sets = build_p7_specs(a.repro_specs, a.r6_specs)
