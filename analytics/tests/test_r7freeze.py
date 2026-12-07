@@ -204,9 +204,9 @@ def test_widen_is_per_side_and_leaves_nan_alone():
 # ------------------------------------------------------------------ sources, FAMILY, lockbox-6 registry
 
 def test_sources_tails():
-    assert data.SOURCES[-7:] == ("v6", "lockbox5", "mission2", "v7", "lockbox6", "mission3", "lmhold")
+    assert data.SOURCES[10:17] == ("v6", "lockbox5", "mission2", "v7", "lockbox6", "mission3", "lmhold")
     assert set(("lockbox6", "mission3", "lmhold")) <= set(data.HOLDOUT_SOURCES) and "v7" not in data.HOLDOUT_SOURCES
-    assert data.HOLDOUT_SOURCES[-3:] == ("lockbox6", "mission3", "lmhold")
+    assert data.HOLDOUT_SOURCES[7:10] == ("lockbox6", "mission3", "lmhold")
 
 
 OLD_FAMILY = {**{m: "yolo" for m in ("yolov8n", "yolov8s", "yolov8m", "yolo11n", "yolo11s", "yolo11m", "yolo12n", "yolo12s", "yolo12m", "yolov8l")},
@@ -223,7 +223,8 @@ P7_FAMILY = {"resnet101": "resnet", "wresnet50": "resnet", "resnext101": "resnet
 
 def test_family_labels_are_new_keys_only():
     assert all(mode_a_models.FAMILY[k] == v for k, v in OLD_FAMILY.items())
-    assert {k: v for k, v in mode_a_models.FAMILY.items() if k not in OLD_FAMILY} == P7_FAMILY
+    r8_holdout2 = {"resnet152", "wresnet101", "mnasnet13", "vgg19", "swinv2b", "vitl16", "yolo11n-seg"}                     # R8 Task 3 adds the holdout-2 labels
+    assert {k: v for k, v in mode_a_models.FAMILY.items() if k not in OLD_FAMILY and k not in r8_holdout2} == P7_FAMILY
     assert all(mode_a_models.family_of(k) == v for k, v in P7_FAMILY.items())
 
 

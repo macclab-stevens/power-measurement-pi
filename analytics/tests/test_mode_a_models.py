@@ -524,7 +524,9 @@ def test_family_of_and_table():
     assert mm.family_of("yolo11s") == "yolo" and mm.family_of("effb0") == "mobile" and mm.family_of("mbv3") == "mobile"
     assert mm.family_of("maxvitt") == "maxvit" and mm.family_of("swins") == "swin"
     assert mm.family_of("never_seen") == "never_seen"
-    assert sum(f == "yolo" for f in mm.FAMILY.values()) == 10 and sum(f == "mobile" for f in mm.FAMILY.values()) == 14
+    r8_holdout2 = {"resnet152", "wresnet101", "mnasnet13", "vgg19", "swinv2b", "vitl16", "yolo11n-seg"}                     # R8 Task 3 adds the holdout-2 labels
+    fam = {k: v for k, v in mm.FAMILY.items() if k not in r8_holdout2}
+    assert sum(f == "yolo" for f in fam.values()) == 10 and sum(f == "mobile" for f in fam.values()) == 14
     assert mm.family_of("regnety800") == "regnet" and mm.family_of("vitl32") == "vit"
     assert mm.family_of("densenet121") == "densenet121"     # lockbox 4 unseen family: its own
     assert mm.family_of("squeezenet10") == mm.family_of("squeezenet11") == "squeezenet"

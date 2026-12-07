@@ -443,6 +443,13 @@ FAMILY: dict[str, str] = {
     **{m: "vgg" for m in ("vgg16", "vgg11")},
     "inceptionv3": "inception",
     "alexnet": "alexnet",
+    # R8 holdout 2
+    **{m: "resnet" for m in ("resnet152", "wresnet101")},
+    "mnasnet13": "mobile",
+    "vgg19": "vgg",
+    "swinv2b": "swin",
+    "vitl16": "vit",
+    "yolo11n-seg": "yolo",
 }
 
 

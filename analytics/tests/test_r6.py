@@ -16,7 +16,7 @@ PRED_COLS = ["y_pred", "lo90", "hi90", "lo90_cf", "hi90_cf"]
 
 
 def test_sources_and_holdouts_cover_the_r6_sources():
-    assert data.SOURCES[-7:-3] == ("v6", "lockbox5", "mission2", "v7")
+    assert data.SOURCES[10:14] == ("v6", "lockbox5", "mission2", "v7")
     assert {"lockbox5", "mission2"} <= set(data.HOLDOUT_SOURCES) and "v6" not in data.HOLDOUT_SOURCES
     assert set(r6.HOLDOUTS) == {"lockbox", "lockbox5", "mission2"} and "lockbox4" in r6.TRAIN_SOURCES
     assert r6.TRAIN_SOURCES == r5.TRAIN_SOURCES + ("lockbox4",)
