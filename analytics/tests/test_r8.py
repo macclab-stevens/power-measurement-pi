@@ -46,6 +46,54 @@ def test_header_line():
     assert r8.header_line("exploratory").endswith(" exploratory")
 
 
+def test_check_prereg_passes_on_real_plan():
+    r8.check_prereg()
+
+
+def test_check_prereg_raises_on_drift_missing_heading_and_unavailable_git(tmp_path, monkeypatch):
+    real_text = Path(r8.PLAN).read_text()
+    sec = r8.prereg_section(real_text)
+    drifted_sec = sec[:-1] + ("X" if sec[-1] != "X" else "Y")
+    drifted = tmp_path / "drifted.md"
+    drifted.write_text(real_text.replace(sec, drifted_sec, 1))
+    with pytest.raises(RuntimeError) as e_drift:
+        r8.check_prereg(drifted)
+    assert r8.PREREG_COMMIT in str(e_drift.value) and str(drifted) in str(e_drift.value)
+
+    no_head = tmp_path / "no_heading.md"
+    no_head.write_text(real_text.replace(r8.PREREG_HEADING, "## Removed heading", 1))
+    with pytest.raises(RuntimeError) as e_head:
+        r8.check_prereg(no_head)
+    assert r8.PREREG_COMMIT in str(e_head.value) and str(no_head) in str(e_head.value)
+
+    monkeypatch.setattr(r8, "PREREG_COMMIT", "0000000000000000000000000000000000000000")
+    with pytest.raises(RuntimeError) as e_commit:
+        r8.check_prereg()
+    assert "0000000000000000000000000000000000000000" in str(e_commit.value)
+
+
+def test_cli_nested_select_and_exit_checks_fail_closed_before_io(tmp_path, monkeypatch):
+    real_text = Path(r8.PLAN).read_text()
+    sec = r8.prereg_section(real_text)
+    drifted_sec = sec.replace("94 %", "95 %", 1)
+    assert drifted_sec != sec
+    drifted = tmp_path / "drifted_plan.md"
+    drifted.write_text(real_text.replace(sec, drifted_sec, 1))
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    monkeypatch.setattr(r8, "PLAN", drifted)
+
+    ns_args = cli.build_parser().parse_args(["r8", "nested-select", "--r7-tables", "--out", str(out_dir)])
+    with pytest.raises(RuntimeError):
+        r8.run_cli(ns_args)
+    assert list(out_dir.iterdir()) == []
+
+    ec_args = cli.build_parser().parse_args(["r8", "exit-checks", "--in", str(out_dir)])
+    with pytest.raises(RuntimeError):
+        r8.run_cli(ec_args)
+    assert list(out_dir.iterdir()) == []
+
+
 def _res(**over):
     base = {
         "P3-b": 7.1415,
@@ -241,12 +289,97 @@ def test_s_peak_fallback_refits_at_0985_and_records_both(tmp_path, monkeypatch):
     assert written.iloc[0]["r_max_1ms"] == pytest.approx(2.2)
 
 
+@pytest.mark.parametrize("cov,n_cells", [(float("nan"), 20), (0.98, 2)])
+def test_s_peak_not_evaluable_uses_fallback_q_and_agrees_with_rules(tmp_path, monkeypatch, cov, n_cells):
+    T = pd.read_csv(A / "mode_a_configs_r7.csv")
+    LT = pd.read_csv(A / "lm_table.csv")
+    cat = pd.DataFrame({"cell_id": ["c1", "c2", "c3", "c4"], "source": ["r8a"] * 4, "path": ["p"] * 4})
+    monkeypatch.setattr(r8data, "peak_cell_ids", lambda c: list(c["cell_id"]))
+
+    calls = []
+
+    def fake_peak(c, ids, q=peaks_r8.PEAK_Q, out=None):
+        calls.append(q)
+        m = pd.DataFrame(
+            [{"family": peaks.POOLED, "kind": "infer", "r_p99_10ms": 1.5, "r_max_1ms": 1.8 if q == peaks_r8.PEAK_Q else 2.2, "n_cells": n_cells}]
+        )
+        if out is not None:
+            m.to_csv(out, index=False)
+        return m, cov
+
+    monkeypatch.setattr(peaks_r8, "build_r8_peak_model", fake_peak)
+    res = r8.nested_select(T, LT, cat=cat, out=tmp_path)
+    assert calls == [peaks_r8.PEAK_Q, peaks_r8.FALLBACK_Q]
+    assert res["peak_q"] == pytest.approx(peaks_r8.FALLBACK_Q)
+    written = pd.read_csv(tmp_path / "peak_model_r8.csv")
+    assert written.iloc[0]["r_max_1ms"] == pytest.approx(2.2)
+    ex = r8.exit_checks(res)
+    assert ex.set_index("criterion_id").loc["S-peak", "status"] == "not evaluable"
+    assert r8.freeze_rules(ex)["peak_q"] == pytest.approx(res["peak_q"])
+
+
+def test_s_peak_met_agrees_with_rules(tmp_path, monkeypatch):
+    T = pd.read_csv(A / "mode_a_configs_r7.csv")
+    LT = pd.read_csv(A / "lm_table.csv")
+    cat = pd.DataFrame({"cell_id": ["c1", "c2", "c3", "c4"], "source": ["r8a"] * 4, "path": ["p"] * 4})
+    monkeypatch.setattr(r8data, "peak_cell_ids", lambda c: list(c["cell_id"]))
+
+    def fake_peak(c, ids, q=peaks_r8.PEAK_Q, out=None):
+        m = pd.DataFrame(
+            [{"family": peaks.POOLED, "kind": "infer", "r_p99_10ms": 1.5, "r_max_1ms": 1.8, "n_cells": 20}]
+        )
+        if out is not None:
+            m.to_csv(out, index=False)
+        return m, 0.96
+
+    monkeypatch.setattr(peaks_r8, "build_r8_peak_model", fake_peak)
+    res = r8.nested_select(T, LT, cat=cat, out=tmp_path)
+    rules = r8.freeze_rules(r8.exit_checks(res))
+    assert res["peak_q"] == pytest.approx(peaks_r8.PEAK_Q)
+    assert res["peak_q"] == pytest.approx(rules["peak_q"])
+
+
+def test_s_seen_n_counts_models_and_two_models_is_not_evaluable(tmp_path):
+    T = pd.read_csv(A / "mode_a_configs_r7.csv")
+    LT = pd.read_csv(A / "lm_table.csv")
+    two = ["resnet18", "vitb16"]
+    T2 = T[T["base_model"].isin(two)].reset_index(drop=True)
+    fp_t4, _, multi = r8.r8seen.seen_pool(T2)
+    assert multi == two and len(fp_t4) >= 3
+    res = r8.nested_select(T2, LT, out=tmp_path)
+    assert res["S-seen"]["n"] == 2
+    ex = r8.exit_checks(res).set_index("criterion_id")
+    assert ex.loc["S-seen", "status"] == "not evaluable"
+
+
+def test_nested_select_forwards_der_to_peak_cell_ids(tmp_path, monkeypatch):
+    T = pd.read_csv(A / "mode_a_configs_r7.csv")
+    LT = pd.read_csv(A / "lm_table.csv")
+    cat = pd.DataFrame({"cell_id": ["c1"], "source": ["r8a"], "path": ["p"]})
+    der = pd.DataFrame({"cell_id": ["c1"], "mode": ["forward"]})
+    seen_der = []
+
+    def fake_peak_ids(c, *, der=None):
+        seen_der.append(der)
+        return []
+
+    monkeypatch.setattr(r8data, "peak_cell_ids", fake_peak_ids)
+    monkeypatch.setattr(
+        peaks_r8,
+        "build_r8_peak_model",
+        lambda c, ids, q=peaks_r8.PEAK_Q, out=None: (pd.DataFrame(columns=peaks.PEAK_MODEL_COLS), float("nan")),
+    )
+    monkeypatch.setattr(r8, "_build_long_runs_with_pred", lambda c, d, t, sm, ub: pd.DataFrame(columns=list(soak_r8.RUN_COLS)))
+    r8.nested_select(T, LT, cat=cat, der=der, out=tmp_path)
+    assert len(seen_der) == 1 and seen_der[0] is der
+
+
 def test_s_soak_writes_model_and_evaluates_loo(tmp_path, monkeypatch):
     T = pd.read_csv(A / "mode_a_configs_r7.csv")
     LT = pd.read_csv(A / "lm_table.csv")
     cat = pd.DataFrame({"cell_id": ["r8soak_yolo11s_640_t4_2400_r00"], "source": ["r8soak"], "path": ["p"]})
     der = pd.DataFrame({"cell_id": ["r8soak_yolo11s_640_t4_2400_r00"], "mode": ["forward"]})
-    monkeypatch.setattr(r8data, "peak_cell_ids", lambda c: [])
+    monkeypatch.setattr(r8data, "peak_cell_ids", lambda c, *, der=None: [])
     monkeypatch.setattr(peaks_r8, "build_r8_peak_model", lambda c, ids, q=peaks_r8.PEAK_Q, out=None: (pd.DataFrame(columns=peaks.PEAK_MODEL_COLS), float("nan")))
 
     runs = pd.DataFrame(
