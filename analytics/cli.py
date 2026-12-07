@@ -775,11 +775,19 @@ def cmd_opsum_lomo(args) -> int:
 
 def add_r8_args(p) -> None:
     import r8
+    import r8freeze
+
     r8.add_subcommands(p)
+    sub = next(a for a in p._actions if isinstance(a, argparse._SubParsersAction))
+    r8freeze.add_freeze_subcommand(sub)
 
 
 def cmd_r8(args) -> int:
-    """Run R8 nested-select or exit-checks subcommands."""
+    """Run R8 nested-select, exit-checks, or freeze subcommands."""
+    if args.r8_cmd == "freeze":
+        import r8freeze
+
+        return r8freeze.run_cli_freeze(args)
     import r8
     return r8.run_cli(args)
 
