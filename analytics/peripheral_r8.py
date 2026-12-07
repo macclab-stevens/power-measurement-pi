@@ -30,6 +30,8 @@ R8P_UNITS = (
     ("camera", 5.0, NAN, NAN, 2000),
     ("radio", NAN, "tx", 5.0, 2000),
     ("radio", NAN, "tx", 5.0, 1500),
+    ("radio", NAN, "idle", 0.0, 2000),          # radio idle (associated): the P7-5 Wi-Fi association delta at 2000 / 1500 MHz
+    ("radio", NAN, "idle", 0.0, 1500),
 )
 PREFIX = "r8p_"
 R7_PERIPHERAL_CSV = r7.OUT / "peripheral_power.csv"

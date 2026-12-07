@@ -123,13 +123,28 @@ def test_non_r8p_cell_id_raises():
 
 
 def test_units_constant_matches_cell_rows_nan_layout():
-    assert len(peripheral_r8.R8P_UNITS) == 3
-    got = {(u[0], u[4]) for u in peripheral_r8.R8P_UNITS}
-    assert got == {("camera", 2000), ("radio", 2000), ("radio", 1500)}
+    assert len(peripheral_r8.R8P_UNITS) == 5
+    assert {(u[0], u[2] if isinstance(u[2], str) else None, u[3] if u[0] == "radio" else None, u[4]) for u in peripheral_r8.R8P_UNITS} == {
+        ("camera", None, None, 2000), ("radio", "tx", 5.0, 2000), ("radio", "tx", 5.0, 1500), ("radio", "idle", 0.0, 2000), ("radio", "idle", 0.0, 1500)}
     for u in peripheral_r8.R8P_UNITS:
         assert len(u) == len(peripheral.UNIT_KEYS)
     assert r8data.R8P_CELL_IDS == tuple(f"r8p_{a}_{m}_r{r:02d}" for a, m in
-                                        (("camera_fps5", 2000), ("radio_tx5", 2000), ("radio_tx5", 1500)) for r in (0, 1))
+                                        (("camera_fps5", 2000), ("radio_tx5", 2000), ("radio_tx5", 1500), ("radio_idle", 2000),
+                                         ("radio_idle", 1500)) for r in (0, 1))
+
+
+def test_radio_idle_units_are_accepted_and_define_the_wifi_association_delta():
+    """Block 1d second part: radio idle (associated, mbps 0 as `peripheral.cell_rows` writes it) at 2000 / 1500 MHz makes the P7-5 delta
+    defined at those clocks (it is None without the row)."""
+    idle2000, idle1500 = ("radio", NAN, "idle", 0.0, 2000), ("radio", NAN, "idle", 0.0, 1500)
+    rows = pd.concat([_good(), _rows({idle2000: [("r8p_radio_idle_2000_r00", 4.55, True), ("r8p_radio_idle_2000_r01", 4.56, True)],
+                                      idle1500: [("r8p_radio_idle_1500_r00", 4.00, True), ("r8p_radio_idle_1500_r01", 4.01, True)]})],
+                     ignore_index=True)
+    assert peripheral.wifi_assoc_delta_W(_r7(), 2000, idle_W=4.4765) is None
+    t = peripheral_r8.build_peripheral_r8(rows, _r7())
+    assert len(t) == len(_r7()) + 5
+    assert peripheral.wifi_assoc_delta_W(t, 2000, idle_W=4.4765) == pytest.approx(4.555 - 4.4765)
+    assert peripheral.wifi_assoc_delta_W(t, 1500, idle_W=3.9218) == pytest.approx(4.005 - 3.9218)
     assert r8data.PERIPHERAL_SOURCES_R8 == ("r8p",)
 
 
@@ -159,7 +174,7 @@ def test_peripheral_rows_r8_passes_the_catalogue_cells_and_qc(monkeypatch):
 
 def test_peripheral_rows_r8_missing_expected_cell_raises(monkeypatch):
     _patch_rows(monkeypatch, r8data.R8P_CELL_IDS)
-    with pytest.raises(lb.LockboxError, match="r8p_radio_tx5_1500_r01"):
+    with pytest.raises(lb.LockboxError, match=r8data.R8P_CELL_IDS[-1]):
         peripheral_r8.peripheral_rows_r8(_cat(r8data.R8P_CELL_IDS[:-1]), pd.DataFrame())
 
 

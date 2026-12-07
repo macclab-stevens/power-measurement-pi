@@ -93,3 +93,17 @@ def test_block1d_peripheral_fill_cells():
         assert ("--allow-wifi" in a) == (c in rad) and c["timeout_s"] >= 900
     v7 = Path(__file__).resolve().parents[1] / "missions"
     assert json.loads((v7 / "r7p_radio_tx5.json").read_text())["phases"][0]["mbps"] == 5
+
+
+def test_block1d_radio_idle_cells():
+    """Block 1d, second part (controller ruling 2026-12-07): radio idle (associated) at 2000 and 1500 MHz, so the P7-5 Wi-Fi association
+    delta (radio idle minus the R6 idle at the mission clock) is defined for M4B, M4C, M4V and G6; its own group, so r8p-radio stays as run."""
+    idle = r8.cells("r8p-idle")
+    assert sorted(c["cell_id"] for c in idle) == ["r8p_radio_idle_1500_r00", "r8p_radio_idle_1500_r01",
+                                                  "r8p_radio_idle_2000_r00", "r8p_radio_idle_2000_r01"]
+    for c in idle:
+        a = c["args"]
+        assert c["family"] == "r8p" and c["model_key"] == "r7p_radio_idle" and "--allow-wifi" in a
+        assert a[a.index("--mission") + 1] == "host/missions/r7p_radio_idle.json" and a[a.index("--cpu-mhz") + 1] == str(c["cpu_mhz"])
+    assert [c["cell_id"] for c in r8.cells("r8p-radio")] == [json.loads(l)["cell_id"] for l in
+            (Path(__file__).resolve().parents[1] / "manifests_r8b1d" / "r8p-radio.jsonl").read_text().splitlines()]

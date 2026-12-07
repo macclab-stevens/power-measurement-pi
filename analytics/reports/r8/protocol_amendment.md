@@ -30,6 +30,11 @@
     matches the clock exactly, so the freeze dry run refused all four profiles ("no peripheral data").
     - The missing units were measured as training data before the freeze: source `r8p`, cells `r8p_camera_fps5_2000`,
       `r8p_radio_tx5_2000` and `r8p_radio_tx5_1500`, 2 repeats each, with R7's own 60 s single-phase profiles.
+    - Radio idle (associated) was measured too, `r8p_radio_idle_2000` and `r8p_radio_idle_1500`, 2 repeats each. The P7-5
+      Wi-Fi association delta (radio idle minus the R6 idle at the mission clock) is otherwise undefined at those clocks, and
+      `mission.compose` would then price M4B, M4C and G6 without it and without a flag.
+    - The R8 mission composers carry the R6 frozen idle table that the delta is defined against, as the R7 freeze did
+      (`lockbox6._r6_idle`).
     - The R8 freeze prices missions with `reports/r8/peripheral_power_r8.csv`: the R7 rows unchanged, then the new units,
       built by the R7 P5 rules (`cli.py r8 peripheral`).
     - The decision came from the profiles and the table's coverage, not from any holdout-2 outcome. No holdout, rule,

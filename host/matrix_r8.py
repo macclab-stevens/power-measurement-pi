@@ -38,9 +38,11 @@ SOAK_MIN = 35
 # mission4 M4B / M4V and G6 run camera fps 5 and radio tx 5 Mbit/s at 2000 MHz, M4C radio tx 5 at 1500 MHz; R7's peripheral
 # table has camera at 1500 / 2400 and radio at 2400 only, and `mission.compose` matches the clock exactly. Same single-phase
 # 60 s profiles as R7 (host/missions/r7p_*.json); camera cells Wi-Fi off, radio cells --allow-wifi; source / family r8p.
-PERIPHERAL_GROUPS = ("r8p", "r8p-radio")
+# r8p-idle (second part): radio idle (associated) at 2000 / 1500 MHz, which the P7-5 Wi-Fi association delta of those missions needs.
+PERIPHERAL_GROUPS = ("r8p", "r8p-radio", "r8p-idle")
 R8P_UNITS = {"r8p": [("r7p_camera_fps5", "camera", 2000)],
-             "r8p-radio": [("r7p_radio_tx5", "radio", 2000), ("r7p_radio_tx5", "radio", 1500)]}
+             "r8p-radio": [("r7p_radio_tx5", "radio", 2000), ("r7p_radio_tx5", "radio", 1500)],
+             "r8p-idle": [("r7p_radio_idle", "radio", 2000), ("r7p_radio_idle", "radio", 1500)]}
 
 # ---- Block 1a: 24 vision fill configurations (rev1_block1a_fill.csv with already_in_r7 == False) ----------------------
 # (short, run model string, imgsz, MHz, variant "" | "int8d")
