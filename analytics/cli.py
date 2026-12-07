@@ -790,6 +790,8 @@ def add_r8_args(p) -> None:
     r8.add_subcommands(p)
     sub = next(a for a in p._actions if isinstance(a, argparse._SubParsersAction))
     r8freeze.add_freeze_subcommand(sub)
+    pp = sub.add_parser("peripheral", help="build the R8 peripheral table (R7 rows + the Block 1d units) from the packaged r8p cells")
+    pp.add_argument("--out", default=str(r8.OUT), help=f"output directory (default {r8.OUT})")
 
 
 def cmd_r8(args) -> int:
@@ -798,6 +800,10 @@ def cmd_r8(args) -> int:
         import r8freeze
 
         return r8freeze.run_cli_freeze(args)
+    if args.r8_cmd == "peripheral":
+        import peripheral_r8
+
+        return peripheral_r8.cmd_peripheral(args)
     import r8
     return r8.run_cli(args)
 

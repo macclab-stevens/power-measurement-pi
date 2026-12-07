@@ -35,7 +35,7 @@ def real_r8():
 
 def test_r7_defaults_unchanged():
     assert data.SOURCES[:17] == OLD_SOURCES and data.HOLDOUT_SOURCES[:10] == OLD_HOLDOUTS
-    assert data.SOURCES[17:] == ("r8a", "r8lm", "r8soak", "lockbox7", "mission4", "lmhold2")
+    assert data.SOURCES[17:] == ("r8a", "r8lm", "r8soak", "r8p", "lockbox7", "mission4", "lmhold2")
     assert data.HOLDOUT_SOURCES[10:] == ("lockbox7", "mission4", "lmhold2")
     assert r7freeze.FROZEN_HOLDOUTS == ("lockbox", "lockbox6", "mission3", "lmhold") and r7freeze.PREFIX_SOURCES == ("v1", "v2", "lockbox")
     assert [mm.family_of(m) for m in ("resnet50", "swint", "yolo11n", "vgg16", "alexnet", "maxvitt", "vitl32")] == [

@@ -10,7 +10,7 @@ import pyarrow.parquet as pq
 import settings
 
 SOURCES = ("v1", "v2", "v3", "v4", "lockbox", "lockbox2", "lockbox3", "v5", "lockbox4", "mission", "v6", "lockbox5", "mission2", "v7", "lockbox6", "mission3", "lmhold",
-           "r8a", "r8lm", "r8soak", "lockbox7", "mission4", "lmhold2")
+           "r8a", "r8lm", "r8soak", "r8p", "lockbox7", "mission4", "lmhold2")
 # never training data in R1-R3: every fit and table excludes them. R4 (r4.py) trains on the hooks-off cells of lockbox 2,
 # which was scored once with the frozen R3 models; lockbox 3 is R4's own holdout. R5 (r5.py) trains on lockbox 2 and 3;
 # lockbox4 and mission are R5's holdouts. R6 (r6.py) trains on lockbox 4 too; lockbox5 and mission2 are R6's holdouts (v6 is
