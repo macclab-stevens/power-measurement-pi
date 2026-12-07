@@ -753,3 +753,18 @@ def test_shared_exclusions_file_applies_each_entry_to_its_own_scorer_only(tmp_pa
     assert vis_rec["sha256"] == lm_rec["sha256"] != "absent"
     with pytest.raises(lb.LockboxError, match="r8a_d"):
         r8score.load_exclusions_checked(_ex_file(tmp_path, {"r8a_d": {"reason": "x"}}), cat, ("lockbox7", "mission4"))
+
+
+def test_every_holdout2_vision_request_has_a_static_op_graph():
+    """The freeze refuses a holdout-2 (model, imgsz) with no op graph (lockbox6.check_op_graphs), so every lockbox-7 candidate, substitute and
+    mission-4 model phase needs one in r8freeze.DEFAULT_OP_GRAPH_DIRS. swinv2t 224 was measured in lockbox 5 but never op-profiled."""
+    import json, types, mission, r7freeze, r8freeze, settings
+    h = lockbox7.host()
+    want = {(c["model"], int(c["imgsz"])) for c in lockbox7.all_candidate_configs()}
+    for name, mhz, _, _, _ in h.MISSIONS4:
+        prof = mission.expand_profile(json.loads((settings.HERE.parent / "host" / "missions" / f"{name}.json").read_text()), mhz, "full",
+                                      r7freeze.RIG, "swap")
+        want |= {(ph["model"], int(ph["imgsz"])) for ph in mission.expand_repeats(prof["phases"]) if ph["kind"] in mission.MODEL_KINDS}
+    assert ("swinv2t", 224) in want
+    found = lockbox6.check_op_graphs(types.SimpleNamespace(op_graph_dirs=r8freeze.DEFAULT_OP_GRAPH_DIRS), want)
+    assert set(found) == want
