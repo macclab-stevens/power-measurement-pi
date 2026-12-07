@@ -343,6 +343,37 @@ def _text_sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _timing_record(tdir: Path, records) -> dict:
+    """{"dir", "files": {name relative to dir: {"path", "sha256"}}} of every timing file the records were built from (the freeze's evidence, as
+    `lockbox7` records its image timing files)."""
+    files: dict = {}
+    for r in records:
+        for src in r.sources:
+            p = Path(src)
+            try:
+                name = str(p.relative_to(tdir))
+            except ValueError:
+                name = p.name
+            files[name] = {"path": str(p), "sha256": _sha(p)}
+    return {"dir": str(tdir), "files": dict(sorted(files.items()))}
+
+
+def check_timing_files(man: dict, tdir: Path, records) -> None:
+    """LockboxError when the LM timing files the records are built from are not exactly the files the freeze recorded (`man["timing_lm"]`), or when
+    one of them is missing or has another sha256."""
+    rec = man.get("timing_lm")
+    if not isinstance(rec, dict) or not isinstance(rec.get("files"), dict) or not rec["files"]:
+        raise lb.LockboxError("lmhold2_frozen.json records no LM timing files (timing_lm)")
+    want = {n: f["sha256"] for n, f in rec["files"].items()}
+    bad = sorted(n for n, h in want.items() if not (tdir / n).is_file() or _sha(tdir / n) != h)
+    if bad:
+        raise lb.LockboxError(f"LM timing files {bad} are missing or changed since the freeze")
+    got = _timing_record(tdir, records)["files"]
+    extra = sorted(set(got) - set(want))
+    if extra:
+        raise lb.LockboxError(f"LM timing files {extra} were not part of the freeze")
+
+
 def prepare_freeze(
     *,
     planned_start: str,
@@ -407,6 +438,7 @@ def prepare_freeze(
     if lm_model is None:
         raise lb.LockboxError(f"failed to load LM model from {lm_json_p}")
 
+    vision_man_path = (Path(vision["out"]) if vision is not None else fdir) / lockbox7.FILES["manifest"]
     cfgs, gens, default_matrix = registry()
     mat_path = Path(matrix_path) if matrix_path is not None else default_matrix
     man_dir = Path(manifests_dir or r8freeze.MANIFESTS_DIR)
@@ -422,6 +454,7 @@ def prepare_freeze(
     if not lmt_all:
         raise lb.LockboxError(f"no usable LM timing records in {tdir}" + (f" ({notes[0]})" if notes else ""))
     latest_utc = r8freeze.check_24h_timing_separation(list(lmt_all.values()), planned_start)
+    timing_rec = _timing_record(tdir, lmt_all.values())
 
     uncal = {k: r for k, r in lmt_all.items() if not r.calibrated}
     lmt = {k: r for k, r in lmt_all.items() if r.calibrated}
@@ -455,6 +488,7 @@ def prepare_freeze(
         "prereg_commit": r8.PREREG_COMMIT,
         "planned_start": planned_start,
         "latest_timing_utc": latest_utc,
+        "timing_lm": timing_rec,
         "p7_2_status": "pending",
         "rules": rules,
         "rules_file": rules_rec,
@@ -469,7 +503,8 @@ def prepare_freeze(
             "calibrated_ok": bool(lm_model.r8_meta_["calibrated_ok"]),
         },
         "lm_calibration": {"path": str(cal_path), "sha256": cal["sha256"], "modes": cal["modes"]},
-        "pinned_to_vision_manifest": pinned,
+        "pinned_to_vision_manifest": _sha(vision_man_path) if vision is None else None,   # filled by write_freeze when the vision file is not written yet
+        "pinned_files": pinned,
         "matrix_r8h": {"path": str(mat_path), "sha256": _sha(mat_path)},
         "manifests_r8": {g: {"path": str(man_dir / f"{g}.jsonl"), "sha256": _sha(man_dir / f"{g}.jsonl")} for g in ("lmh2", "lmgen2")},
         "no_timed_request": absent,
@@ -482,13 +517,21 @@ def prepare_freeze(
     texts[MANIFEST_NAME] = man_txt
     for name, text in texts.items():                                      # before the first write of either freeze
         r8freeze.check_no_forbidden_wording(text, name)
-    return {"pred": pred, "gen": gen, "peaks": pk, "manifest": man, "out": out_dir, "texts": texts, "margin": float(margin), "dry_run": dry_run}
+    return {"pred": pred, "gen": gen, "peaks": pk, "manifest": man, "out": out_dir, "texts": texts, "margin": float(margin), "dry_run": dry_run,
+            "vision_manifest_path": vision_man_path}
 
 
 def write_freeze(prep: dict) -> dict:
     """Write the prepared LLM freeze files (`prepare_freeze`); the checks have all passed already."""
     out_dir: Path = prep["out"]
     out_dir.mkdir(parents=True, exist_ok=True)
+    if prep["manifest"].get("pinned_to_vision_manifest") is None:                       # the vision freeze is written first: pin the file as written
+        vp = Path(prep["vision_manifest_path"])
+        if not vp.is_file():
+            raise lb.LockboxError(f"the vision manifest {vp} does not exist: write the vision freeze first")
+        prep["manifest"]["pinned_to_vision_manifest"] = _sha(vp)
+        prep["texts"][MANIFEST_NAME] = json.dumps(prep["manifest"], indent=2, sort_keys=True, default=str) + "\n"
+        r8freeze.check_no_forbidden_wording(prep["texts"][MANIFEST_NAME], MANIFEST_NAME)
     for name in (PRED_NAME, GEN_NAME, PEAK_PRED_NAME, MANIFEST_NAME):
         (out_dir / name).write_text(prep["texts"][name])
     if not prep["dry_run"]:
@@ -542,6 +585,22 @@ def _read_frozen(frozen: Path) -> tuple:
     return man, man_path, *out
 
 
+def check_score_pins(man: dict, vision_frozen=None) -> None:
+    """LockboxError when the vision manifest file differs from `man["pinned_to_vision_manifest"]` or the frozen peak model file differs from
+    `man["peak_model"]["sha256"]` (the two files the LLM predictions were built on)."""
+    vp = Path(vision_frozen or lockbox7.OUT) / lockbox7.FILES["manifest"]
+    want = man.get("pinned_to_vision_manifest")
+    if not isinstance(want, str) or not want:
+        raise lb.LockboxError("lmhold2_frozen.json does not pin the vision manifest (pinned_to_vision_manifest)")
+    if not vp.is_file() or _sha(vp) != want:
+        raise lb.LockboxError(f"the vision manifest {vp} is missing or changed since the LLM freeze")
+    pm = man.get("peak_model") or {}
+    if not pm.get("path") or not pm.get("sha256"):
+        raise lb.LockboxError("lmhold2_frozen.json records no peak model pin (peak_model)")
+    if not Path(pm["path"]).is_file() or _sha(pm["path"]) != pm["sha256"]:
+        raise lb.LockboxError(f"the peak model {pm['path']} is missing or changed since the freeze")
+
+
 def recompute_tiers_r8(man: dict, pred: pd.DataFrame, gen: pd.DataFrame, vision_frozen=None, timing_lm=None) -> tuple[dict, dict]:
     """({(id, request): tier}, {(profile, request): mission tier}) recomputed with the freeze's own row code (`_config_rows`, `_mission_rows`) from
     the frozen inputs: the LM model and the LM calibration (each checked against the manifest's sha256), the vision freeze's bundle (`vision_frozen`,
@@ -558,7 +617,10 @@ def recompute_tiers_r8(man: dict, pred: pd.DataFrame, gen: pd.DataFrame, vision_
     bundle = r8freeze.load_bundle_r8(Path(vision_frozen or lockbox7.OUT) / lockbox7.FILES["manifest"])
     pm = peaks.load_peak_model(Path(man["peak_model"]["path"]), explicit=True)
     notes: list = []
-    lmt_all = r8freeze.load_lm_timings_r8(Path(timing_lm) if timing_lm is not None else DEFAULT_TIMING_LM(), notes, cal_p)
+    tdir = Path(timing_lm) if timing_lm is not None else Path((man.get("timing_lm") or {}).get("dir") or DEFAULT_TIMING_LM())
+    check_timing_files(man, tdir, ())                                                 # every recorded file present and unchanged, before loading
+    lmt_all = r8freeze.load_lm_timings_r8(tdir, notes, cal_p)
+    check_timing_files(man, tdir, lmt_all.values())                                   # and no file outside the freeze's set
     uncal = {k: r for k, r in lmt_all.items() if not r.calibrated}
     lmt = {k: r for k, r in lmt_all.items() if r.calibrated}
     cfgs, gens, _ = registry()
@@ -610,8 +672,10 @@ def score(allow_code_change: bool = False, out=None, frozen=None, vision_frozen=
     man, man_path, pred, gen, ppred = _read_frozen(frozen)
     code = checks.check_code(man["code"], allow_code_change)
     label, exploratory = r8score.label_of(code)
+    check_score_pins(man, vision_frozen)
     cat = _catalogue()
-    cells = lockbox6.holdout_cells(cat, (HOLDOUT_CONFIG,), lockbox6.load_exclusions(lockbox7.EXCLUSIONS))
+    ex_map, ex_rec = r8score.load_exclusions_checked(lockbox7.EXCLUSIONS, cat, (HOLDOUT_CONFIG,))
+    cells = lockbox6.holdout_cells(cat, (HOLDOUT_CONFIG,), ex_map)
     excluded = cells.attrs["excluded"]
     if cells.empty:
         raise lb.LockboxError(f"no {HOLDOUT_CONFIG} cells under {settings.data_root() / HOLDOUT_CONFIG / 'cells'}")
@@ -643,15 +707,15 @@ def score(allow_code_change: bool = False, out=None, frozen=None, vision_frozen=
     status.update({(r.profile, r.request): r.p7_2_status for r in gen.drop_duplicates(["profile", "request"]).itertuples()})
     pk["p7_2_status"] = [status.get((i, r), "") for i, r in zip(pk["id"], pk["request"])]
     frames = {"energy": energy, "missions": missions, "peaks": pk, "refusals": lockbox6.refusal_frame(energy, missions)}
-    text = render(frames, truth, man, label, dropped, excluded, len(cfg_s) + len(gen_s))
+    text = render(frames, truth, man, label, dropped, excluded, len(cfg_s) + len(gen_s), ex_rec)
     r8score.check_report_wording(text, REPORT_NAME)
-    r8score.publish(out, frames, "lmhold2", {META_NAME: r8score.meta_json(label, exploratory, code)}, REPORT_NAME, text)
+    r8score.publish(out, frames, "lmhold2", {META_NAME: r8score.meta_json(label, exploratory, code, ex_rec)}, REPORT_NAME, text)
     runlog.append({"command": "lmhold2-score", "label": label, "n_cells": len(cells), "n_scored_config_cells": len(cfg_s), "n_scored_gen_cells": len(gen_s),
                    "n_dropped": len(dropped), "n_excluded": len(excluded), "manifest_sha256": _sha(man_path)})
     return {**frames, "truth": truth, "label": label, "report": text, "dropped": dropped}
 
 
-def render(frames: dict, truth: pd.DataFrame, man: dict, label: str, dropped: list, excluded: list, n_scored: int) -> str:
+def render(frames: dict, truth: pd.DataFrame, man: dict, label: str, dropped: list, excluded: list, n_scored: int, exclusions: dict | None = None) -> str:
     """lmhold2.md: header (measured after the freeze), truth, energy / missions / peaks per request and tier, the exploratory rows, refusals with
     their exploratory ape, the P7-2 status of the gated rows and the LLM flag from this holdout alone (`cli.py battery-ready --round r8` joins it
     with lockbox 7)."""
@@ -665,7 +729,8 @@ def render(frames: dict, truth: pd.DataFrame, man: dict, label: str, dropped: li
     p7 = gated["p7_2_status"].astype(str).replace("", "none").value_counts() if len(gated) else pd.Series(dtype=int)
     head = r8score.header(label, "LLM holdout 2 and generate missions G4-G6 (R8)", man, f"{n_scored} scored cells of lmhold2")
     L = [head + "Excluded by `host/r8_exclusions.json`: " + (", ".join(excluded) or "none") + ". Dropped (not QC-primary, alignment): "
-         + ("; ".join(f"{c} ({w})" for c, w in dropped) or "none") + ".\n",
+         + ("; ".join(f"{c} ({w})" for c, w in dropped) or "none") + ".\n"
+         + (r8score.exclusions_line(exclusions) if exclusions is not None else ""),
          "## Truth (mean mJ per token over the scorable cells of a configuration)\n\n" + lb2._md(truth.drop(columns=["cell_ids"], errors="ignore")),
          "## Energy, per request, tier and phase (percent in APE)\n\n" + lb2._md(lmhold._agg(en, "ape", ["request", "tier", "phase"]), pct=("median_ape", "max_ape", "coverage")),
          "## Missions G4-G6, per request and tier (the band is the LM LOMO band)\n\n"

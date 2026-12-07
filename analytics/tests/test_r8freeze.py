@@ -960,3 +960,6 @@ def test_a_successful_dry_run_writes_the_same_files_as_before(r7_tables, precomp
     )
     pd.testing.assert_frame_equal(again["pred"], res["llm"]["pred"])
     pd.testing.assert_frame_equal(again["gen"], res["llm"]["gen"])
+    pd.testing.assert_frame_equal(again["peaks"], res["llm"]["peaks"])
+    assert again["manifest"]["pinned_to_vision_manifest"] == man["pinned_to_vision_manifest"] == r8freeze._sha256_bytes((out_root / "frozen" / "lockbox7_frozen.json").read_bytes())
+    assert again["manifest"]["timing_lm"]["files"] == man["timing_lm"]["files"]

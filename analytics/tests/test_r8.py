@@ -385,9 +385,9 @@ def test_s_soak_writes_model_and_evaluates_loo(tmp_path, monkeypatch):
 
     runs = pd.DataFrame(
         [
-            {"run_id": "M3B", "truth_J": 10000.0 * 1.01, "pred_no_soak_J": 10000.0, "infer_duty": 0.22, "idle_share": 0.78},
-            {"run_id": "r8soak_1", "truth_J": 12000.0 * 1.057, "pred_no_soak_J": 12000.0, "infer_duty": 1.0, "idle_share": 0.0},
-            {"run_id": "r8soak_2", "truth_J": 14000.0 * 1.057, "pred_no_soak_J": 14000.0, "infer_duty": 1.0, "idle_share": 0.0},
+            {"run_id": "M3B", "source": "mission3", "duration_s": 2400.0, "truth_J": 10000.0 * 1.01, "pred_no_soak_J": 10000.0, "infer_duty": 0.22, "idle_share": 0.78},
+            {"run_id": "r8soak_1", "source": "r8soak", "duration_s": 2100.0, "truth_J": 12000.0 * 1.057, "pred_no_soak_J": 12000.0, "infer_duty": 1.0, "idle_share": 0.0},
+            {"run_id": "r8soak_2", "source": "r8soak", "duration_s": 2100.0, "truth_J": 14000.0 * 1.057, "pred_no_soak_J": 14000.0, "infer_duty": 1.0, "idle_share": 0.0},
         ]
     )
     monkeypatch.setattr(r8, "_build_long_runs_with_pred", lambda c, d, t, npw, slm, nl: runs)
@@ -399,6 +399,13 @@ def test_s_soak_writes_model_and_evaluates_loo(tmp_path, monkeypatch):
     assert loaded.f_soak == pytest.approx(1.057, abs=1e-2)
     ex = r8.exit_checks(res)
     assert ex.set_index("criterion_id").loc["S-soak", "status"] == "met"
+    sr = pd.read_csv(tmp_path / "soak_runs.csv")
+    assert list(sr.columns) == ["run_id", "source", "duration_s", "truth_J", "pred_no_soak_J", "infer_duty", "idle_share", "signed_err", "ape"]
+    assert list(sr["run_id"]) == ["M3B", "r8soak_1", "r8soak_2"] and list(sr["source"]) == ["mission3", "r8soak", "r8soak"]
+    loo = soak_r8.loo_long_runs(runs).set_index("run_id")
+    assert sr.set_index("run_id")["ape"].to_dict() == pytest.approx(loo["ape"].to_dict())
+    assert sr.set_index("run_id")["signed_err"].to_dict() == pytest.approx(loo["signed_err"].to_dict())
+    assert (tmp_path / "soak_runs.csv").stat().st_mtime_ns <= (tmp_path / "nested_results.json").stat().st_mtime_ns
 
 
 def test_cli_r8_subcommands_are_registered():
@@ -439,8 +446,8 @@ def test_soak_model_written_only_with_n_min_runs_else_null(tmp_path, monkeypatch
     der = pd.DataFrame({"cell_id": ["c1"], "mode": ["forward"]})
     _stub_peaks(monkeypatch)
     runs = pd.DataFrame([
-        {"run_id": "M3B", "truth_J": 10100.0, "pred_no_soak_J": 10000.0, "infer_duty": 0.22, "idle_share": 0.78},
-        {"run_id": "r8soak_1", "truth_J": 12684.0, "pred_no_soak_J": 12000.0, "infer_duty": 1.0, "idle_share": 0.0},
+        {"run_id": "M3B", "source": "mission3", "duration_s": 2400.0, "truth_J": 10100.0, "pred_no_soak_J": 10000.0, "infer_duty": 0.22, "idle_share": 0.78},
+        {"run_id": "r8soak_1", "source": "r8soak", "duration_s": 2100.0, "truth_J": 12684.0, "pred_no_soak_J": 12000.0, "infer_duty": 1.0, "idle_share": 0.0},
     ])
     monkeypatch.setattr(r8, "_build_long_runs_with_pred", lambda c, d, t, npw, slm, nl: runs)
     (tmp_path / "soak_model.json").write_text("{}")                      # a stale file of an earlier run must not survive
@@ -449,6 +456,8 @@ def test_soak_model_written_only_with_n_min_runs_else_null(tmp_path, monkeypatch
     assert res["soak_model"] is None and res["S-soak"]["n"] == 2
     doc = json.loads((tmp_path / "nested_results.json").read_text())
     assert doc["soak_model"] is None and doc["mode"] == "real"
+    sr = pd.read_csv(tmp_path / "soak_runs.csv")                          # the runs are listed; no leave-one-out below N_MIN
+    assert list(sr["run_id"]) == ["M3B", "r8soak_1"] and sr["ape"].isna().all() and sr["signed_err"].isna().all()
 
 
 def test_nested_results_is_written_last_and_atomically(tmp_path, monkeypatch):
@@ -523,6 +532,7 @@ def test_long_run_predictions_come_from_the_freeze_composition(monkeypatch):
     monkeypatch.setattr(r8freeze, "blind_per_image_r8", fake_blind)
     out = r8._build_long_runs_with_pred(cat, der, pd.DataFrame(), None, None, None).set_index("run_id")
     assert out.loc["M3B", "pred_no_soak_J"] == 4800.0
+    assert out.loc["M3B", "source"] == "mission3" and out.loc["s1", "duration_s"] == 2100.0
     assert out.loc["s1", "pred_no_soak_J"] == pytest.approx(1000.0 * 8000.0 / 1000.0)
     assert seen["args"] == ("CTX", [("yolo11s", 640, "fp32")], 2400)
 

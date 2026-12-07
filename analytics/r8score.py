@@ -8,6 +8,7 @@ atomic write whose last file is the report (its presence is the "scored" marker)
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -137,5 +138,35 @@ def publish(out, frames: dict, prefix: str, extras: dict, report_name: str, repo
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def meta_json(label: str, exploratory: bool, code: dict) -> str:
-    return json.dumps({"exploratory": bool(exploratory), "label": label, "changed_files": code["changed_files"], "relation": code["relation"]}, indent=2) + "\n"
+def load_exclusions_checked(path, cat: pd.DataFrame, sources) -> tuple[dict, dict]:
+    """(exclusions, record) of the optional `host/r8_exclusions.json`: `exclusions` is the "cells" mapping (as `lockbox6.load_exclusions`), `record` is
+    {"sha256": the file's sha256 or "absent", "excluded": {cell id: reason}} for the score meta and the report. LockboxError when an entry has no
+    non-empty reason or names a cell id that is not a cell of `sources` in the catalogue `cat`."""
+    p = Path(path)
+    if not p.is_file():
+        return {}, {"sha256": "absent", "excluded": {}}
+    raw = p.read_bytes()
+    cells = json.loads(raw).get("cells") or {}
+    known = set(cat[cat["source"].isin(tuple(sources))]["cell_id"])
+    excluded = {}
+    for cid, rec in sorted(cells.items()):
+        reason = str(rec.get("reason") or "").strip() if isinstance(rec, dict) else ""
+        if not reason:
+            raise lb.LockboxError(f"{p}: the exclusion of {cid} has no reason")
+        if cid not in known:
+            raise lb.LockboxError(f"{p}: {cid} is not a holdout-2 cell of {', '.join(sorted(sources))}")
+        excluded[cid] = reason
+    return dict(cells), {"sha256": hashlib.sha256(raw).hexdigest(), "excluded": excluded}
+
+
+def exclusions_line(record: dict) -> str:
+    """One report line for an exclusions `record` (`load_exclusions_checked`): the file's sha256 or `absent` and the excluded ids with their reasons."""
+    ex = "; ".join(f"{c} ({w})" for c, w in record["excluded"].items()) or "none"
+    return f"Exclusions file sha256: {record['sha256']}. Excluded cells and reasons: {ex}.\n"
+
+
+def meta_json(label: str, exploratory: bool, code: dict, exclusions: dict | None = None) -> str:
+    d = {"exploratory": bool(exploratory), "label": label, "changed_files": code["changed_files"], "relation": code["relation"]}
+    if exclusions is not None:
+        d["exclusions"] = exclusions
+    return json.dumps(d, indent=2) + "\n"

@@ -961,7 +961,8 @@ def score(seed: int, allow_code_change: bool = False, out=None, frozen=None) -> 
     bundle = _bundle(man_path)
     pred, mpred, ppred = (pd.read_csv(frozen / FILES[k]) for k in ("pred", "mission", "peaks"))
     cat = _catalogue()
-    cells = lockbox6.holdout_cells(cat, SCORE_SOURCES, lockbox6.load_exclusions(EXCLUSIONS))
+    ex_map, ex_rec = r8score.load_exclusions_checked(EXCLUSIONS, cat, SCORE_SOURCES)
+    cells = lockbox6.holdout_cells(cat, SCORE_SOURCES, ex_map)
     excluded = cells.attrs["excluded"]
     for s in SCORE_SOURCES:
         if cells[cells["source"] == s].empty:
@@ -1000,9 +1001,9 @@ def score(seed: int, allow_code_change: bool = False, out=None, frozen=None) -> 
     peaks_df["p7_2_status"] = [status.get((i, r), "") for i, r in zip(peaks_df["id"], peaks_df["request"])]
     frames = {"energy": energy, "missions": missions, "peaks": peaks_df, "refusals": lockbox6.refusal_frame(energy, missions),
               "exploratory": lockbox6.exploratory_frame(energy)}
-    text = render(frames, truth, phases, man, label, dropped, excluded, qc_df)
+    text = render(frames, truth, phases, man, label, dropped, excluded, qc_df, ex_rec)
     r8score.check_report_wording(text, REPORT_NAME)
-    r8score.publish(out, frames, "lockbox7", {"lockbox7_score_meta.json": r8score.meta_json(label, exploratory, code), PHASE_SCORES: phases}, REPORT_NAME, text)
+    r8score.publish(out, frames, "lockbox7", {"lockbox7_score_meta.json": r8score.meta_json(label, exploratory, code, ex_rec), PHASE_SCORES: phases}, REPORT_NAME, text)
     runlog.append({"command": "lockbox7-score", "seed": seed, "label": label, "n_cells": len(cells), "n_scored_image_cells": len(li_s),
                    "n_scored_mission_cells": len(mi_s), "n_dropped": len(dropped), "n_excluded": len(excluded), "manifest_sha256": _sha(man_path)})
     return {**frames, "truth": truth, "phases": phases, "label": label, "report": text, "dropped": dropped}
@@ -1017,7 +1018,7 @@ def _flag_table(frames: dict, man: dict) -> str:
     return lb2._md(pd.DataFrame(rows))
 
 
-def render(frames: dict, truth: pd.DataFrame, phases: pd.DataFrame, man: dict, label: str, dropped: list, excluded: list, qc_df) -> str:
+def render(frames: dict, truth: pd.DataFrame, phases: pd.DataFrame, man: dict, label: str, dropped: list, excluded: list, qc_df, exclusions: dict | None = None) -> str:
     """lockbox7.md: header (measured after the freeze), truth, energy per request and tier, missions, peaks, refusals with their exploratory ape,
     wide-band coverage, the P7-2 status of the gated rows, phase-kind errors and the lockbox-7-only flags (the LLM holdout is a separate report)."""
     import lockbox2 as lb2
@@ -1037,7 +1038,8 @@ def render(frames: dict, truth: pd.DataFrame, phases: pd.DataFrame, man: dict, l
     p7 = gated["p7_2_status"].astype(str).replace("", "none").value_counts() if len(gated) else pd.Series(dtype=int)
     head = r8score.header(label, "Lockbox 7 and mission holdout 4 (R8)", man, "Vision (lockbox7) and missions M4A-M4L (mission4)")
     L = [head + "Excluded by `host/r8_exclusions.json`: " + (", ".join(excluded) or "none") + ". Dropped (not QC-primary, alignment, P5 filters): "
-         + ("; ".join(f"{c} ({w})" for c, w in dropped) or "none") + ".\n",
+         + ("; ".join(f"{c} ({w})" for c, w in dropped) or "none") + ".\n"
+         + (r8score.exclusions_line(exclusions) if exclusions is not None else ""),
          "## Truth (mean energy per image over the scorable cells)\n\n" + lb2._md(truth.drop(columns=["cell_ids"], errors="ignore")),
          "## Energy, per request and tier (percent in APE)\n\n" + lb2._md(agg(en, "ape", "covered", ["request", "tier"]), pct=("median_ape", "max_ape", "coverage")),
          "## Missions, per request and tier\n\n" + lb2._md(agg(ms[ms["cell_id"] != ""], "ape", "covered", ["request", "tier"]), pct=("median_ape", "max_ape", "coverage")),

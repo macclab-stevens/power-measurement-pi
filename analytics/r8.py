@@ -254,7 +254,7 @@ def _build_long_runs_with_pred(
 
     lr = r8data.long_runs(cat, der)
     if lr.empty:
-        return pd.DataFrame(columns=list(soak_r8.RUN_COLS))
+        return pd.DataFrame(columns=list(SOAK_RUN_COLS))
     provisional = freeze_rules(pd.DataFrame({"criterion_id": list(CRITERIA), "status": ["not met"] * len(CRITERIA)}))
     ctx = r8freeze.fit_ctx_r8(table, None, provisional, nested_p=nest_p, slomo_df=slomo_df, nest_loco=nest_loco)
     composers = r8freeze.composers_r8(cat, der, table, r8data.r8_qc_primary(cat, der))
@@ -281,12 +281,25 @@ def _build_long_runs_with_pred(
             raise lb.LockboxError(f"long run {r.run_id}: no-soak prediction {pred0!r} is not a positive finite energy")
         rows.append({
             "run_id": r.run_id,
+            "source": r.source,
+            "duration_s": float(r.duration_s),
             "truth_J": float(r.truth_J),
             "pred_no_soak_J": pred0,
             "infer_duty": float(r.infer_duty),
             "idle_share": float(r.idle_share),
         })
-    return pd.DataFrame(rows, columns=list(soak_r8.RUN_COLS))
+    return pd.DataFrame(rows, columns=list(SOAK_RUN_COLS))
+
+
+SOAK_RUN_COLS = ("run_id", "source", "duration_s", "truth_J", "pred_no_soak_J", "infer_duty", "idle_share")   # the long-run frame; soak_r8.RUN_COLS is a subset
+
+
+def _soak_runs_frame(runs: pd.DataFrame, loo: pd.DataFrame | None) -> pd.DataFrame:
+    """`soak_runs.csv`: one row per long run (`SOAK_RUN_COLS`) plus the leave-one-out `signed_err` and `ape` when `loo` exists (else empty)."""
+    df = runs.reindex(columns=list(SOAK_RUN_COLS)).reset_index(drop=True)
+    if loo is not None:
+        return df.merge(loo[["run_id", "signed_err", "ape"]], on="run_id", how="left")
+    return df.assign(signed_err=float("nan"), ape=float("nan"))
 
 
 def _nested_picks_frame(
@@ -364,7 +377,7 @@ def nested_select(
     out_dir = Path(out) if out is not None else None
     if out_dir is not None:
         out_dir.mkdir(parents=True, exist_ok=True)
-        for stale in ("nested_results.json", "soak_model.json"):          # a crashed rerun must not leave a previous run's result behind
+        for stale in ("nested_results.json", "soak_model.json", "soak_runs.csv"):          # a crashed rerun must not leave a previous run's result behind
             (out_dir / stale).unlink(missing_ok=True)
         table.to_csv(out_dir / "mode_a_configs_r8.csv", index=False)
         lm_table.to_csv(out_dir / "lm_table_r8.csv", index=False)
@@ -422,9 +435,11 @@ def nested_select(
     # Soak LOO (S-soak): the soak model is fitted and written only when there are N_MIN long runs
     soak_state = None
     soak_entry = {"value": float("nan"), "n": 0}
+    soak_runs_df = None
     if cat is not None and der is not None:
         runs = _build_long_runs_with_pred(cat, der, table, nest_p, slomo_df, nest_loco)
         soak_entry = {"value": float("nan"), "n": int(len(runs))}
+        loo = None
         if len(runs) >= N_MIN:
             soak_state = soak_r8.fit_soak(runs).state()
             loo = soak_r8.loo_long_runs(runs)
@@ -438,6 +453,7 @@ def nested_select(
                     "loo_max_ape_pct": soak_entry["value"],
                 }
                 (out_dir / "soak_model.json").write_text(json.dumps(soak_doc, indent=2) + "\n")
+        soak_runs_df = _soak_runs_frame(runs, loo)
 
     results: dict = {
         "P3-b": {"value": float(p_stats["vit_max_ape_pct"]), "n": int(p_stats["n_vit"])},
@@ -465,6 +481,8 @@ def nested_select(
         picks_df.to_csv(out_dir / "nested_select.csv", index=False)
         _nested_power_frame(table, nest_p).to_csv(out_dir / "nested_power_pred.csv", index=False)
         _nested_lm_frame(lm_table, nest_lm).to_csv(out_dir / "nested_lm_pred.csv", index=False)
+        if soak_runs_df is not None:
+            soak_runs_df.to_csv(out_dir / "soak_runs.csv", index=False)
 
         ex_df = exit_checks(results)
         st_map = dict(zip(ex_df["criterion_id"], ex_df["status"]))

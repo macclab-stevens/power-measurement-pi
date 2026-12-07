@@ -405,10 +405,17 @@ def _lm_world(tmp_path, monkeypatch, *, frozen_ns=FROZEN_NS, early=False, tiers_
     (tmp_path / "rules.json").write_text(json.dumps(rules))
     (tmp_path / "lm_r8_model.json").write_text("{}")
     sha = lmhold2._sha
+    vdir = tmp_path / "vision"
+    vdir.mkdir()
+    (vdir / lockbox7.FILES["manifest"]).write_text('{"v": 1}')
+    (tmp_path / "peak_model_r8.csv").write_text("family,kind\n")
+    monkeypatch.setattr(lockbox7, "OUT", vdir)
     man = {"schema": lmhold2.SCHEMA, "frozen_at_ns": frozen_ns, "margin": 0.25, "rules": rules, "code": {"commit": "abc123", "files": {}, "dependency_files": {}},
            "rules_file": {"path": str(tmp_path / "rules.json"), "sha256": sha(tmp_path / "rules.json")},
            "lm_model": {"path": str(tmp_path / "lm_r8_model.json"), "sha256": sha(tmp_path / "lm_r8_model.json")},
            "latest_timing_utc": latest_utc,
+           "pinned_to_vision_manifest": sha(vdir / lockbox7.FILES["manifest"]),
+           "peak_model": {"path": str(tmp_path / "peak_model_r8.csv"), "sha256": sha(tmp_path / "peak_model_r8.csv")},
            "predictions_sha256": sha(fz / lmhold2.PRED_NAME), "gen_predictions_sha256": sha(fz / lmhold2.GEN_NAME),
            "peak_predictions_sha256": sha(fz / lmhold2.PEAK_PRED_NAME)}
     (fz / lmhold2.MANIFEST_NAME).write_text(json.dumps(man))
@@ -499,6 +506,61 @@ def test_report_header_says_measured_after_the_freeze(tmp_path, monkeypatch):
     assert (out / "lmhold2.md").read_text().startswith(r8.header_line("exploratory") + "\n")
 
 
+def _ex_file(tmp_path, cells):
+    ex = tmp_path / "ex.json"
+    ex.write_text(json.dumps({"cells": cells}))
+    return ex
+
+
+def test_score_meta_says_absent_when_there_is_no_exclusions_file(tmp_path, monkeypatch):
+    fz, out = _lm_world(tmp_path, monkeypatch)
+    lmhold2.score(frozen=fz, out=out)
+    assert json.loads((out / "lmhold2_score_meta.json").read_text())["exclusions"] == {"sha256": "absent", "excluded": {}}
+    assert "Exclusions file sha256: absent" in (out / "lmhold2.md").read_text()
+
+
+def test_score_records_the_exclusions_file_sha_and_ids_in_meta_and_report(tmp_path, monkeypatch):
+    import hashlib
+    fz, out = _lm_world(tmp_path, monkeypatch)
+    ex = _ex_file(tmp_path, {"h21_r2": {"reason": "ssh login"}})
+    monkeypatch.setattr(lockbox7, "EXCLUSIONS", ex)
+    lmhold2.score(frozen=fz, out=out)
+    sha = hashlib.sha256(ex.read_bytes()).hexdigest()
+    assert json.loads((out / "lmhold2_score_meta.json").read_text())["exclusions"] == {"sha256": sha, "excluded": {"h21_r2": "ssh login"}}
+    text = (out / "lmhold2.md").read_text()
+    assert sha in text and "h21_r2 (ssh login)" in text
+
+
+@pytest.mark.parametrize("entry", [{}, {"reason": ""}, {"reason": "  "}, None])
+def test_score_refuses_an_exclusion_without_a_reason(tmp_path, monkeypatch, entry):
+    fz, out = _lm_world(tmp_path, monkeypatch)
+    monkeypatch.setattr(lockbox7, "EXCLUSIONS", _ex_file(tmp_path, {"h21_r2": entry}))
+    with pytest.raises(lb.LockboxError, match="reason"):
+        lmhold2.score(frozen=fz, out=out)
+    assert not out.exists()
+
+
+def test_score_refuses_an_exclusion_naming_an_unknown_cell(tmp_path, monkeypatch):
+    fz, out = _lm_world(tmp_path, monkeypatch)
+    monkeypatch.setattr(lockbox7, "EXCLUSIONS", _ex_file(tmp_path, {"l7_c01": {"reason": "wrong set"}}))
+    with pytest.raises(lb.LockboxError, match="l7_c01"):
+        lmhold2.score(frozen=fz, out=out)
+    assert not out.exists()
+
+
+def test_score_refuses_a_changed_vision_manifest_or_peak_model(tmp_path, monkeypatch):
+    fz, out = _lm_world(tmp_path / "a", monkeypatch)
+    (lockbox7.OUT / lockbox7.FILES["manifest"]).write_text('{"v": 2}')
+    with pytest.raises(lb.LockboxError, match="vision manifest"):
+        lmhold2.score(frozen=fz, out=out)
+    assert not out.exists()
+    fz, out = _lm_world(tmp_path / "b", monkeypatch)
+    (tmp_path / "b" / "peak_model_r8.csv").write_text("family,kind\nx,y\n")
+    with pytest.raises(lb.LockboxError, match="peak model"):
+        lmhold2.score(frozen=fz, out=out)
+    assert not out.exists()
+
+
 def test_score_cli(tmp_path, monkeypatch, capsys):
     fz, out = _lm_world(tmp_path, monkeypatch)
     monkeypatch.setattr(lmhold2, "OUT", fz)
@@ -516,3 +578,38 @@ def test_the_frozen_llm_tiers_recompute_to_themselves_on_a_real_dry_run_freeze(e
     cfg, mis = lmhold2.recompute_tiers_r8(man, pred, gen, vision_frozen=env.tmp / "frozen", timing_lm=env.t_lm)
     assert cfg == {(r.id, r.request): r.tier for r in pred.drop_duplicates(["id", "request"]).itertuples()}
     assert mis == {(r.profile, r.request): r.tier for r in gen.drop_duplicates(["profile", "request"]).itertuples()}
+
+
+def test_the_freeze_records_the_lm_timing_files_and_the_vision_manifest_sha(env):
+    env()
+    fz = env.tmp / "frozen_llm"
+    man = json.loads((fz / lmhold2.MANIFEST_NAME).read_text())
+    rec = man["timing_lm"]
+    assert rec["dir"] == str(env.t_lm) and rec["files"]
+    for name, f in rec["files"].items():
+        assert f["sha256"] == lmhold2._sha(env.t_lm / name)
+    assert man["pinned_to_vision_manifest"] == lmhold2._sha(env.tmp / "frozen" / lockbox7.FILES["manifest"])
+
+
+def _recompute(env):
+    fz = env.tmp / "frozen_llm"
+    man = json.loads((fz / lmhold2.MANIFEST_NAME).read_text())
+    pred, gen = pd.read_csv(fz / lmhold2.PRED_NAME), pd.read_csv(fz / lmhold2.GEN_NAME)
+    return lmhold2.recompute_tiers_r8(man, pred, gen, vision_frozen=env.tmp / "frozen", timing_lm=env.t_lm)
+
+
+def test_a_changed_or_missing_lm_timing_file_refuses_the_score(env):
+    env()
+    _recompute(env)                                                                   # the unchanged set passes
+    f = sorted(env.t_lm.glob("*.json"))[0]
+    keep = f.read_text()
+    d = json.loads(keep)
+    d["latency_ms_per_frame"]["mean"] = float(d["latency_ms_per_frame"]["mean"]) + 1.0
+    f.write_text(json.dumps(d))
+    with pytest.raises(lb.LockboxError, match="timing"):
+        _recompute(env)
+    f.write_text(keep)
+    _recompute(env)
+    f.unlink()
+    with pytest.raises(lb.LockboxError, match="timing"):
+        _recompute(env)

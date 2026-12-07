@@ -596,6 +596,50 @@ def test_score_honours_exclusions(tmp_path, monkeypatch):
     assert e.loc[("C06", "spec"), "truth"] == pytest.approx(200.0) and "l7_c06b" in (out / "lockbox7.md").read_text()
 
 
+def _ex_file(tmp_path, cells):
+    ex = tmp_path / "ex.json"
+    ex.write_text(json.dumps({"cells": cells}))
+    return ex
+
+
+def test_score_meta_says_absent_when_there_is_no_exclusions_file(tmp_path, monkeypatch):
+    fz, out = _score_world(tmp_path, monkeypatch)
+    lockbox7.score(7, frozen=fz, out=out)
+    meta = json.loads((out / "lockbox7_score_meta.json").read_text())
+    assert meta["exclusions"] == {"sha256": "absent", "excluded": {}}
+    assert "Exclusions file sha256: absent" in (out / "lockbox7.md").read_text()
+
+
+def test_score_records_the_exclusions_file_sha_and_ids_in_meta_and_report(tmp_path, monkeypatch):
+    import hashlib
+    fz, out = _score_world(tmp_path, monkeypatch)
+    ex = _ex_file(tmp_path, {"l7_c06b": {"reason": "ssh login"}})
+    monkeypatch.setattr(lockbox7, "EXCLUSIONS", ex)
+    lockbox7.score(7, frozen=fz, out=out)
+    sha = hashlib.sha256(ex.read_bytes()).hexdigest()
+    meta = json.loads((out / "lockbox7_score_meta.json").read_text())
+    assert meta["exclusions"] == {"sha256": sha, "excluded": {"l7_c06b": "ssh login"}}
+    text = (out / "lockbox7.md").read_text()
+    assert sha in text and "l7_c06b (ssh login)" in text
+
+
+@pytest.mark.parametrize("entry", [{}, {"reason": ""}, {"reason": "   "}, None])
+def test_score_refuses_an_exclusion_without_a_reason(tmp_path, monkeypatch, entry):
+    fz, out = _score_world(tmp_path, monkeypatch)
+    monkeypatch.setattr(lockbox7, "EXCLUSIONS", _ex_file(tmp_path, {"l7_c06b": entry}))
+    with pytest.raises(lb.LockboxError, match="reason"):
+        lockbox7.score(7, frozen=fz, out=out)
+    assert not out.exists()
+
+
+def test_score_refuses_an_exclusion_naming_an_unknown_cell(tmp_path, monkeypatch):
+    fz, out = _score_world(tmp_path, monkeypatch)
+    monkeypatch.setattr(lockbox7, "EXCLUSIONS", _ex_file(tmp_path, {"l7_nope": {"reason": "typo"}}))
+    with pytest.raises(lb.LockboxError, match="l7_nope"):
+        lockbox7.score(7, frozen=fz, out=out)
+    assert not out.exists()
+
+
 def test_score_cli(tmp_path, monkeypatch, capsys):
     fz, out = _score_world(tmp_path, monkeypatch)
     monkeypatch.setattr(lockbox7, "OUT", fz)
