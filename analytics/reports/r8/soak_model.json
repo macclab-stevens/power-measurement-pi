@@ -1,0 +1,8 @@
+{
+  "schema": "r8-soak-1",
+  "protocol_commit": "8529abced68cea05044164388493d86e3a865a07",
+  "f_soak": 1.0000000000023506,
+  "idle_ratio": 0.9828148045546742,
+  "n_runs": 3,
+  "loo_max_ape_pct": 6.043025884512665
+}
