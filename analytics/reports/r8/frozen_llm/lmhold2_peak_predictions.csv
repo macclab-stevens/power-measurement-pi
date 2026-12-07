@@ -1,0 +1,47 @@
+holdout,id,request,phase,tier,role,family,pred_mean_W,r_max_1ms,pred_peak_W,p7_2_status
+lmhold2,H21,spec,prefill,blind-supported,gated,llm,12.834473359189275,1.5028631188014834,19.288456660765746,not applicable
+lmhold2,H21,spec,decode,blind-supported,gated,llm,9.09048175805719,1.2720874301237983,11.56388757819424,not applicable
+lmhold2,H21,timed,prefill,calibrated,gated,llm,12.834473359189275,1.5028631188014834,19.288456660765746,pending
+lmhold2,H21,timed,decode,calibrated,gated,llm,9.09048175805719,1.2720874301237983,11.56388757819424,pending
+lmhold2,H22,spec,prefill,blind-supported,gated,llm,8.13152836330441,1.5028631188014834,12.220574076698387,not applicable
+lmhold2,H22,spec,decode,blind-supported,gated,llm,7.85882673646205,1.2720874301237983,9.997114706974207,not applicable
+lmhold2,H22,timed,prefill,calibrated,gated,llm,8.13152836330441,1.5028631188014834,12.220574076698387,pending
+lmhold2,H22,timed,decode,calibrated,gated,llm,7.85882673646205,1.2720874301237983,9.997114706974207,pending
+lmhold2,H23,spec,prefill,blind-supported,gated,llm,12.82620796288413,1.5028631188014834,19.276034901496462,not applicable
+lmhold2,H23,spec,decode,blind-supported,gated,llm,9.076676176472244,1.2720874301237983,11.54632567139448,not applicable
+lmhold2,H23,timed,prefill,calibrated,gated,llm,12.82620796288413,1.5028631188014834,19.276034901496462,pending
+lmhold2,H23,timed,decode,calibrated,gated,llm,9.076676176472244,1.2720874301237983,11.54632567139448,pending
+lmhold2,H24,spec,prefill,blind-supported,gated,llm,5.787582083146594,1.5028631188014834,8.697943659797277,not applicable
+lmhold2,H24,spec,decode,blind-supported,gated,llm,5.571318592493052,1.2720874301237983,7.087204350725424,not applicable
+lmhold2,H24,timed,prefill,calibrated,gated,llm,5.787582083146594,1.5028631188014834,8.697943659797277,pending
+lmhold2,H24,timed,decode,calibrated,gated,llm,5.571318592493052,1.2720874301237983,7.087204350725424,pending
+lmhold2,H25,spec,prefill,blind-supported,gated,llm,9.82977721795712,1.5028631188014834,14.772809646902807,not applicable
+lmhold2,H25,spec,decode,blind-supported,gated,llm,7.652655492423918,1.2720874301237983,9.734846858980312,not applicable
+lmhold2,H25,timed,prefill,calibrated,gated,llm,9.82977721795712,1.5028631188014834,14.772809646902807,pending
+lmhold2,H25,timed,decode,calibrated,gated,llm,7.652655492423918,1.2720874301237983,9.734846858980312,pending
+lmhold2,H26,spec,prefill,blind-supported,gated,llm,10.355198518088852,1.5028631188014834,15.56244594070351,not applicable
+lmhold2,H26,spec,decode,blind-supported,gated,llm,7.672113399597047,1.2720874301237983,9.759599018111766,not applicable
+lmhold2,H26,timed,prefill,calibrated,gated,llm,10.355198518088852,1.5028631188014834,15.56244594070351,pending
+lmhold2,H26,timed,decode,calibrated,gated,llm,7.672113399597047,1.2720874301237983,9.759599018111766,pending
+lmhold2,H27,spec,prefill,blind-supported,gated,llm,10.17884772898959,1.5028631188014834,15.29741484379469,not applicable
+lmhold2,H27,spec,decode,blind-supported,gated,llm,9.548775361402985,1.2720874301237983,12.146877110316566,not applicable
+lmhold2,H27,timed,prefill,calibrated,gated,llm,10.17884772898959,1.5028631188014834,15.29741484379469,pending
+lmhold2,H27,timed,decode,calibrated,gated,llm,9.548775361402985,1.2720874301237983,12.146877110316566,pending
+lmhold2,H28,spec,prefill,blind-supported,gated,llm,6.687978350639889,1.5028631188014834,10.051116002519464,not applicable
+lmhold2,H28,spec,decode,blind-supported,gated,llm,5.716650689849885,1.2720874301237983,7.2720794849665795,not applicable
+lmhold2,H28,timed,prefill,calibrated,gated,llm,6.687978350639889,1.5028631188014834,10.051116002519464,pending
+lmhold2,H28,timed,decode,calibrated,gated,llm,5.716650689849885,1.2720874301237983,7.2720794849665795,pending
+lmhold2,H29,spec,prefill,blind-supported,gated,llm,12.83374033182109,1.5028631188014834,19.287355020969027,not applicable
+lmhold2,H29,spec,decode,blind-supported,gated,llm,9.089261641809637,1.2720874301237983,11.562335483652436,not applicable
+lmhold2,H29,timed,prefill,calibrated,gated,llm,12.83374033182109,1.5028631188014834,19.287355020969027,pending
+lmhold2,H29,timed,decode,calibrated,gated,llm,9.089261641809637,1.2720874301237983,11.562335483652436,pending
+lmhold2,H30,spec,prefill,blind-supported,gated,llm,8.131273263524134,1.5028631188014834,12.220190696646997,not applicable
+lmhold2,H30,spec,decode,blind-supported,gated,llm,7.8583834864175115,1.2720874301237983,9.996550854164147,not applicable
+lmhold2,H30,timed,prefill,calibrated,gated,llm,8.131273263524134,1.5028631188014834,12.220190696646997,pending
+lmhold2,H30,timed,decode,calibrated,gated,llm,7.8583834864175115,1.2720874301237983,9.996550854164147,pending
+lmgen2,G4,spec,mission,blind-supported,gated,llm,10.17884772898959,1.5028631188014834,15.29741484379469,not applicable
+lmgen2,G4,timed,mission,calibrated,gated,llm,10.17884772898959,1.5028631188014834,15.29741484379469,pending
+lmgen2,G5,spec,mission,blind-supported,gated,llm,12.83374033182109,1.5028631188014834,19.287355020969027,not applicable
+lmgen2,G5,timed,mission,calibrated,gated,llm,12.83374033182109,1.5028631188014834,19.287355020969027,pending
+lmgen2,G6,spec,mission,blind-supported,gated,llm,9.82977721795712,1.5028631188014834,14.772809646902807,not applicable
+lmgen2,G6,timed,mission,calibrated,gated,llm,9.82977721795712,1.5028631188014834,14.772809646902807,pending

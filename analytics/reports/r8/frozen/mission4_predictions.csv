@@ -1,0 +1,305 @@
+profile,i,label,kind,model,imgsz,E_J,lo_J,hi_J,duration_s,Wh,board_J,flags,request,tier,quote_tier,group,role,complete,p7_2_status,reason
+M4A,0,mission:0:idle,idle,,,284.6359835160972,279.57580847132255,289.7877450669568,60.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,1,mission:1:load,swap,yolo11n,640.0,2.8850021565679564,1.5378296661449373,5.412327273063096,0.33591223387267816,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,2,mission:2:infer,infer,yolo11n,640.0,374.1326873583498,307.1485080819815,455.72504526904515,26.220605097988077,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,3,mission:3:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,4,mission:4:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,5,mission:5:infer,infer,yolo11n,640.0,374.1326873583498,307.1485080819815,455.72504526904515,26.220605097988077,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,6,mission:6:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,7,mission:7:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,8,mission:8:infer,infer,yolo11n,640.0,374.1326873583498,307.1485080819815,455.72504526904515,26.220605097988077,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,9,mission:9:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,10,mission:10:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,11,mission:11:infer,infer,yolo11n,640.0,374.1326873583498,307.1485080819815,455.72504526904515,26.220605097988077,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,12,mission:12:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,13,mission:13:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,14,mission:14:infer,infer,yolo11n,640.0,374.1326873583498,307.1485080819815,455.72504526904515,26.220605097988077,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,15,mission:15:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,16,mission:16:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,17,mission:17:infer,infer,yolo11n,640.0,374.1326873583498,307.1485080819815,455.72504526904515,26.220605097988077,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,18,mission:18:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,19,mission:19:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,20,mission:20:infer,infer,yolo11n,640.0,374.1326873583498,307.1485080819815,455.72504526904515,26.220605097988077,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,21,mission:21:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,22,mission:22:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,23,mission:23:infer,infer,yolo11n,640.0,374.1326873583498,307.1485080819815,455.72504526904515,26.220605097988077,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,24,mission:24:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,25,mission:25:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,26,mission:26:idle,idle,,,294.1168864723649,288.88816271513093,299.44024737870365,62.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4A,,TOTAL,TOTAL,,,5023.195113579453,4479.672015939485,5683.660091279106,612.1007530177773,1.3953319759942926,4690.541918869454,Wi-Fi associated for the whole mission: +0.06 W x 452 s added (P7-5),spec,blind-supported,blind-supported,core,gated,True,,
+M4A,0,mission:0:idle,idle,,,284.6359835160972,279.57580847132255,289.7877450669568,60.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,1,mission:1:load,swap,yolo11n,640.0,2.8850021565679564,1.5378296661449373,5.412327273063096,0.33591223387267816,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,2,mission:2:infer,infer,yolo11n,640.0,391.72223791350103,363.14528260667095,422.5479966985057,38.29324886485089,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,3,mission:3:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,4,mission:4:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,5,mission:5:infer,infer,yolo11n,640.0,391.72223791350103,363.14528260667095,422.5479966985057,38.29324886485089,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,6,mission:6:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,7,mission:7:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,8,mission:8:infer,infer,yolo11n,640.0,391.72223791350103,363.14528260667095,422.5479966985057,38.29324886485089,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,9,mission:9:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,10,mission:10:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,11,mission:11:infer,infer,yolo11n,640.0,391.72223791350103,363.14528260667095,422.5479966985057,38.29324886485089,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,12,mission:12:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,13,mission:13:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,14,mission:14:infer,infer,yolo11n,640.0,391.72223791350103,363.14528260667095,422.5479966985057,38.29324886485089,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,15,mission:15:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,16,mission:16:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,17,mission:17:infer,infer,yolo11n,640.0,391.72223791350103,363.14528260667095,422.5479966985057,38.29324886485089,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,18,mission:18:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,19,mission:19:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,20,mission:20:infer,infer,yolo11n,640.0,391.72223791350103,363.14528260667095,422.5479966985057,38.29324886485089,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,21,mission:21:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,22,mission:22:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,23,mission:23:infer,infer,yolo11n,640.0,391.72223791350103,363.14528260667095,422.5479966985057,38.29324886485089,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,24,mission:24:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,25,mission:25:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,26,mission:26:idle,idle,,,294.1168864723649,288.88816271513093,299.44024737870365,62.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4A,,TOTAL,TOTAL,,,5169.939566743052,4920.713538043291,5437.020698099441,708.6819031526798,1.4360943240952921,4827.568451457187,Wi-Fi associated for the whole mission: +0.06 W x 549 s added (P7-5),timed,calibrated,calibrated,core,gated,True,pending,
+M4B,0,mission:0:idle,idle,,,140.24210318917167,137.74892020500263,142.7804114736574,32.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,1,mission:1:load,swap,convnextt,320.0,6.766986440092643,3.6070934901326694,12.695014866030952,1.1117844825035594,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,2,mission:2:infer,infer,convnextt,320.0,407.3421926448672,334.4122312143165,496.1770127432605,56.0480601139116,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,3,mission:3:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,4,mission:4:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,5,mission:5:infer,infer,convnextt,320.0,407.3421926448672,334.4122312143165,496.1770127432605,56.0480601139116,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,6,mission:6:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,7,mission:7:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,8,mission:8:infer,infer,convnextt,320.0,407.3421926448672,334.4122312143165,496.1770127432605,56.0480601139116,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,9,mission:9:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,10,mission:10:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,11,mission:11:infer,infer,convnextt,320.0,407.3421926448672,334.4122312143165,496.1770127432605,56.0480601139116,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,12,mission:12:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,13,mission:13:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,14,mission:14:infer,infer,convnextt,320.0,407.3421926448672,334.4122312143165,496.1770127432605,56.0480601139116,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,15,mission:15:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,16,mission:16:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,17,mission:17:idle,idle,,,144.6190398475482,142.04804496701354,147.2365683827859,33.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4B,,TOTAL,TOTAL,,,3156.953318527091,2783.597106351798,3611.611625860939,521.3520850520616,0.8769314773686364,2947.8890510214565,Wi-Fi associated for the whole mission: +0.02 W x 421 s added (P7-5),spec,blind-supported,blind-supported,core,gated,True,,
+M4B,0,mission:0:idle,idle,,,140.24210318917167,137.74892020500263,142.7804114736574,32.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,1,mission:1:load,swap,convnextt,320.0,6.766986440092643,3.6070934901326694,12.695014866030952,1.1117844825035594,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,2,mission:2:infer,infer,convnextt,320.0,355.72837728007266,329.77724927403744,383.7216747998271,39.414678527697674,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,3,mission:3:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,4,mission:4:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,5,mission:5:infer,infer,convnextt,320.0,355.72837728007266,329.77724927403744,383.7216747998271,39.414678527697674,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,6,mission:6:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,7,mission:7:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,8,mission:8:infer,infer,convnextt,320.0,355.72837728007266,329.77724927403744,383.7216747998271,39.414678527697674,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,9,mission:9:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,10,mission:10:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,11,mission:11:infer,infer,convnextt,320.0,355.72837728007266,329.77724927403744,383.7216747998271,39.414678527697674,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,12,mission:12:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,13,mission:13:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,14,mission:14:infer,infer,convnextt,320.0,355.72837728007266,329.77724927403744,383.7216747998271,39.414678527697674,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,15,mission:15:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,16,mission:16:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,17,mission:17:idle,idle,,,144.6190398475482,142.04804496701354,147.2365683827859,33.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4B,,TOTAL,TOTAL,,,2896.9333963763775,2753.7116220292764,3052.3053811072973,438.18517712099197,0.8047037212156604,2705.0885391934376,Wi-Fi associated for the whole mission: +0.02 W x 338 s added (P7-5),timed,calibrated,calibrated,core,gated,True,pending,
+M4C,0,mission:0:idle,idle,,,1141.9162850905934,1121.6156322439008,1162.5843690733673,296.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4C,1,mission:1:load,swap,mbv3l,224.0,1.699912359429232,0.9061260665699372,3.1890728413530565,0.3680112084035267,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4C,2,mission:2:infer,infer,mbv3l,224.0,166.67297446516633,136.83208437633328,203.0216856206193,22.964791040496053,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4C,3,mission:3:radio,radio,,,86.02095923196366,83.44033045500474,88.60158800892258,20.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4C,4,mission:4:camera,camera,,,60.14593042917906,58.684670258457054,61.60719059990107,15.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4C,5,mission:5:infer,infer,mbv3l,224.0,166.67297446516633,136.83208437633328,203.0216856206193,22.964791040496053,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4C,6,mission:6:radio,radio,,,86.02095923196366,83.44033045500474,88.60158800892258,20.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4C,7,mission:7:camera,camera,,,60.14593042917906,58.684670258457054,61.60719059990107,15.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4C,8,mission:8:infer,infer,mbv3l,224.0,166.67297446516633,136.83208437633328,203.0216856206193,22.964791040496053,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4C,9,mission:9:radio,radio,,,86.02095923196366,83.44033045500474,88.60158800892258,20.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4C,10,mission:10:camera,camera,,,60.14593042917906,58.684670258457054,61.60719059990107,15.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4C,11,mission:11:infer,infer,mbv3l,224.0,166.67297446516633,136.83208437633328,203.0216856206193,22.964791040496053,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4C,12,mission:12:radio,radio,,,86.02095923196366,83.44033045500474,88.60158800892258,20.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4C,13,mission:13:camera,camera,,,60.14593042917906,58.684670258457054,61.60719059990107,15.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4C,14,mission:14:idle,idle,,,1141.9162850905934,1121.6156322439008,1162.5843690733673,296.0,,,,spec,blind-supported,blind-supported,core,gated,True,,
+M4C,,TOTAL,TOTAL,,,3609.5862507174884,3424.5824713408447,3813.4736561025657,824.2271753703876,1.0026628474215245,3370.547079287249,Wi-Fi associated for the whole mission: +0.10 W x 744 s added (P7-5),spec,blind-supported,blind-supported,core,gated,True,,
+M4C,0,mission:0:idle,idle,,,1141.9162850905934,1121.6156322439008,1162.5843690733673,296.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4C,1,mission:1:load,swap,mbv3l,224.0,1.699912359429232,0.9061260665699372,3.1890728413530565,0.3680112084035267,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4C,2,mission:2:infer,infer,mbv3l,224.0,155.53814522432668,144.19131271295842,167.77789288861646,27.070143242547662,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4C,3,mission:3:radio,radio,,,86.02095923196366,83.44033045500474,88.60158800892258,20.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4C,4,mission:4:camera,camera,,,60.14593042917906,58.684670258457054,61.60719059990107,15.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4C,5,mission:5:infer,infer,mbv3l,224.0,155.53814522432668,144.19131271295842,167.77789288861646,27.070143242547662,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4C,6,mission:6:radio,radio,,,86.02095923196366,83.44033045500474,88.60158800892258,20.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4C,7,mission:7:camera,camera,,,60.14593042917906,58.684670258457054,61.60719059990107,15.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4C,8,mission:8:infer,infer,mbv3l,224.0,155.53814522432668,144.19131271295842,167.77789288861646,27.070143242547662,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4C,9,mission:9:radio,radio,,,86.02095923196366,83.44033045500474,88.60158800892258,20.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4C,10,mission:10:camera,camera,,,60.14593042917906,58.684670258457054,61.60719059990107,15.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4C,11,mission:11:infer,infer,mbv3l,224.0,155.53814522432668,144.19131271295842,167.77789288861646,27.070143242547662,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4C,12,mission:12:radio,radio,,,86.02095923196366,83.44033045500474,88.60158800892258,20.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4C,13,mission:13:camera,camera,,,60.14593042917906,58.684670258457054,61.60719059990107,15.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4C,14,mission:14:idle,idle,,,1141.9162850905934,1121.6156322439008,1162.5843690733673,296.0,,,,timed,calibrated,calibrated,core,gated,True,pending,
+M4C,,TOTAL,TOTAL,,,3566.6509372754963,3416.5108482358355,3718.8486654808376,840.6485841785941,0.9907363714654156,3330.455089438987,Wi-Fi associated for the whole mission: +0.10 W x 761 s added (P7-5),timed,calibrated,calibrated,core,gated,True,pending,
+M4V,0,mission:0:idle,idle,,,135.86516653043816,133.44979544264106,138.3242545641655,31.0,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,1,mission:1:load,swap,swint,288.0,6.712339907592751,3.5779645487074543,12.592496773434673,1.1031870488178255,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,2,mission:2:infer,infer,swint,288.0,399.3496016042002,319.47968128336015,499.18700200525024,26.85222702207489,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,3,mission:3:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,4,mission:4:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,5,mission:5:infer,infer,swint,288.0,399.3496016042002,319.47968128336015,499.18700200525024,26.85222702207489,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,6,mission:6:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,7,mission:7:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,8,mission:8:infer,infer,swint,288.0,399.3496016042002,319.47968128336015,499.18700200525024,26.85222702207489,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,9,mission:9:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,10,mission:10:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,11,mission:11:infer,infer,swint,288.0,399.3496016042002,319.47968128336015,499.18700200525024,26.85222702207489,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,12,mission:12:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,13,mission:13:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,14,mission:14:infer,infer,swint,288.0,399.3496016042002,319.47968128336015,499.18700200525024,26.85222702207489,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,15,mission:15:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,16,mission:16:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,17,mission:17:idle,idle,,,135.86516653043816,133.44979544264106,138.3242545641655,31.0,,,,spec,wide,wide,vit,exploratory,True,,
+M4V,,TOTAL,TOTAL,,,3100.3101023527756,2695.344157909055,3607.3645190744314,372.3643221591923,0.8611972506535488,2894.9969427362407,Wi-Fi associated for the whole mission: +0.02 W x 272 s added (P7-5);wide tier: band widened to at least ±M,spec,wide,wide,vit,exploratory,True,,
+M4V,0,mission:0:idle,idle,,,135.86516653043816,133.44979544264106,138.3242545641655,31.0,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,1,mission:1:load,swap,swint,288.0,6.712339907592751,3.5779645487074543,12.592496773434673,1.1031870488178255,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,2,mission:2:infer,infer,swint,288.0,380.5552614096648,304.4442091277319,475.694076762081,41.10679574148205,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,3,mission:3:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,4,mission:4:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,5,mission:5:infer,infer,swint,288.0,380.5552614096648,304.4442091277319,475.694076762081,41.10679574148205,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,6,mission:6:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,7,mission:7:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,8,mission:8:infer,infer,swint,288.0,380.5552614096648,304.4442091277319,475.694076762081,41.10679574148205,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,9,mission:9:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,10,mission:10:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,11,mission:11:infer,infer,swint,288.0,380.5552614096648,304.4442091277319,475.694076762081,41.10679574148205,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,12,mission:12:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,13,mission:13:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,14,mission:14:infer,infer,swint,288.0,380.5552614096648,304.4442091277319,475.694076762081,41.10679574148205,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,15,mission:15:radio,radio,,,96.32262927860653,93.43295040024833,99.21230815696472,20.0,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,16,mission:16:camera,camera,,,67.42348555841387,65.81389330033552,69.03307781649222,15.0,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,17,mission:17:idle,idle,,,135.86516653043816,133.44979544264106,138.3242545641655,31.0,,,,timed,wide,wide,vit,exploratory,True,pending,
+M4V,,TOTAL,TOTAL,,,3008.0102477588302,2620.563595609796,3492.5924162631172,443.6371657562281,0.8355584021552306,2808.809500821417,Wi-Fi associated for the whole mission: +0.02 W x 344 s added (P7-5);wide tier: band widened to at least ±M,timed,wide,wide,vit,exploratory,True,pending,
+M4L,0,mission:0:idle,idle,,,1398.6420808775515,1373.7774321188044,1423.9567666972089,295.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,1,mission:1:load,swap,yolo11s,640.0,7.710031266141066,4.109776757353165,14.464187627348677,0.8609171335370129,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,2,mission:2:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,3,mission:3:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,4,mission:4:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,5,mission:5:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,6,mission:6:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,7,mission:7:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,8,mission:8:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,9,mission:9:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,10,mission:10:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,11,mission:11:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,12,mission:12:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,13,mission:13:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,14,mission:14:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,15,mission:15:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,16,mission:16:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,17,mission:17:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,18,mission:18:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,19,mission:19:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,20,mission:20:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,21,mission:21:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,22,mission:22:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,23,mission:23:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,24,mission:24:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,25,mission:25:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,26,mission:26:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,27,mission:27:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,28,mission:28:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,29,mission:29:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,30,mission:30:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,31,mission:31:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,32,mission:32:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,33,mission:33:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,34,mission:34:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,35,mission:35:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,36,mission:36:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,37,mission:37:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,38,mission:38:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,39,mission:39:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,40,mission:40:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,41,mission:41:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,42,mission:42:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,43,mission:43:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,44,mission:44:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,45,mission:45:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,46,mission:46:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,47,mission:47:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,48,mission:48:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,49,mission:49:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,50,mission:50:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,51,mission:51:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,52,mission:52:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,53,mission:53:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,54,mission:54:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,55,mission:55:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,56,mission:56:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,57,mission:57:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,58,mission:58:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,59,mission:59:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,60,mission:60:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,61,mission:61:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,62,mission:62:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,63,mission:63:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,64,mission:64:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,65,mission:65:infer,infer,yolo11s,640.0,716.7951096991867,588.461142219553,873.1166638305809,49.269825055788736,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,66,mission:66:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,67,mission:67:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,68,mission:68:idle,idle,,,1398.6420808775515,1373.7774321188044,1423.9567666972089,295.0,,,,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,,TOTAL,TOTAL,,,22605.37966635344,16954.03474976508,28256.724582941803,2444.7970683608887,6.279272129542623,21108.37395711543,Wi-Fi associated for the whole mission: +0.06 W x 2005 s added (P7-5);longer than 30 min: soak (thermal drift) not modelled;longer than 30 min (D3 = B);wide tier: band widened to at least ±M,spec,wide,wide,core,exploratory,True,,longer than 30 min (D3 = B)
+M4L,0,mission:0:idle,idle,,,1398.6420808775515,1373.7774321188044,1423.9567666972089,295.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,1,mission:1:load,swap,yolo11s,640.0,7.710031266141066,4.109776757353165,14.464187627348677,0.8609171335370129,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,2,mission:2:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,3,mission:3:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,4,mission:4:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,5,mission:5:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,6,mission:6:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,7,mission:7:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,8,mission:8:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,9,mission:9:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,10,mission:10:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,11,mission:11:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,12,mission:12:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,13,mission:13:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,14,mission:14:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,15,mission:15:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,16,mission:16:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,17,mission:17:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,18,mission:18:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,19,mission:19:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,20,mission:20:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,21,mission:21:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,22,mission:22:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,23,mission:23:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,24,mission:24:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,25,mission:25:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,26,mission:26:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,27,mission:27:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,28,mission:28:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,29,mission:29:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,30,mission:30:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,31,mission:31:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,32,mission:32:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,33,mission:33:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,34,mission:34:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,35,mission:35:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,36,mission:36:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,37,mission:37:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,38,mission:38:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,39,mission:39:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,40,mission:40:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,41,mission:41:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,42,mission:42:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,43,mission:43:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,44,mission:44:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,45,mission:45:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,46,mission:46:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,47,mission:47:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,48,mission:48:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,49,mission:49:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,50,mission:50:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,51,mission:51:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,52,mission:52:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,53,mission:53:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,54,mission:54:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,55,mission:55:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,56,mission:56:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,57,mission:57:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,58,mission:58:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,59,mission:59:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,60,mission:60:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,61,mission:61:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,62,mission:62:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,63,mission:63:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,64,mission:64:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,65,mission:65:infer,infer,yolo11s,640.0,657.9045901989327,609.9090764123887,709.677010138742,62.18080494736997,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,66,mission:66:radio,radio,,,104.50936946506837,101.37408838111632,107.64465054902043,20.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,67,mission:67:camera,camera,,,73.02540210328618,71.23949116048726,74.8113130460851,15.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,68,mission:68:idle,idle,,,1398.6420808775515,1373.7774321188044,1423.9567666972089,295.0,,,,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)
+M4L,,TOTAL,TOTAL,,,21327.516503640956,15995.637377730716,26659.395629551196,2728.838625975676,5.924310139900266,19915.135272223717,Wi-Fi associated for the whole mission: +0.06 W x 2289 s added (P7-5);longer than 30 min: soak (thermal drift) not modelled;longer than 30 min (D3 = B);wide tier: band widened to at least ±M,timed,wide,wide,core,exploratory,True,pending,longer than 30 min (D3 = B)

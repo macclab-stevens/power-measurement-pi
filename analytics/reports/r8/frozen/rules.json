@@ -1,0 +1,32 @@
+{
+  "capped_families": [
+    "vit",
+    "swin",
+    "maxvit"
+  ],
+  "fp16_enabled": false,
+  "int8_blind_enabled": false,
+  "int8_cal_enabled": false,
+  "llm_blind_candidate": true,
+  "llm_calibrated_enabled": true,
+  "margin": 0.25,
+  "peak_q": 0.975,
+  "schema": "r8-rules-1",
+  "seen_band": "conformal",
+  "soak_enabled": false,
+  "statuses": {
+    "P3-a": "not met",
+    "P3-a_cal": "not met",
+    "P3-b": "not met",
+    "P4-a": "met",
+    "P4-b": "met",
+    "P4-c": "met",
+    "S-peak": "met",
+    "S-seen": "met",
+    "S-soak": "not met"
+  },
+  "train_precisions": [
+    "fp32"
+  ],
+  "vit_supported": false
+}
