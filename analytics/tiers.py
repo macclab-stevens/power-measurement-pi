@@ -421,7 +421,8 @@ def _scored_holdouts(frames: dict):
     return got or None
 
 
-def split_flags(frames: dict, m: float = MARGIN, frozen_m: float | None = None) -> dict:
+def split_flags(frames: dict, m: float = MARGIN, frozen_m: float | None = None,
+                holdout_sets: tuple[str, str] = ("lockbox6", "lmhold")) -> dict:
     """{flag: {"ready", "gates": [{gate, passed, value, p7_2}], "note", "exploratory", "p7_2"}} for BATTERY_READY_CALIBRATED / _CORE / _VIT / _LLM,
     the table of P7-6 exactly. Frames (`energy`, `missions`, `peaks`, from `read_score_frames`) carry `role`, `request`, `tier` and, for the
     group flags, `group`; a frame without one of those columns makes every gate that needs it not evaluable (nothing is pooled). Rows with
@@ -440,7 +441,7 @@ def split_flags(frames: dict, m: float = MARGIN, frozen_m: float | None = None) 
     llm_cal = frames.get("llm_calibrated_enabled", True)
     out = {}
     for name, (tier, request, group) in {"CALIBRATED": (CALIBRATED, "timed", None), **{k: (BLIND, "spec", g) for k, g in FLAG_GROUP.items()}}.items():
-        need = {"lmhold"} if name == "LLM" else {"lockbox6"} | ({"lmhold"} if name == "CALIBRATED" and llm_cal else set())
+        need = {holdout_sets[1]} if name == "LLM" else {holdout_sets[0]} | ({holdout_sets[1]} if name == "CALIBRATED" and llm_cal else set())
         missing = sorted(need - scored) if scored is not None else []
         if missing:
             gates = [_fail(g, f"{NOT_EVALUABLE}: {', '.join(missing)} not scored") for g in ("G-cal" if name == "CALIBRATED" else "G-blind", "G-band", "G-peak")]
@@ -468,14 +469,14 @@ def _frozen(d: Path) -> dict:
     return {"frozen_m": float(r["margin"]), "llm_calibrated_enabled": bool(r["llm_calibrated_enabled"])}
 
 
-def read_score_frames(out_dir=None):
+def read_score_frames(out_dir=None, prefixes: tuple[str, ...] = ("lockbox6", "lmhold")):
     """The score frames of `out_dir` (default reports/r7): `lockbox6_{energy,missions,peaks}.csv` and `lmhold_*` concatenated into one frame each
     (a `holdout` column marks the rows), plus `scored` (the sets whose three files exist: a partial set counts as not scored) and the freeze's
     `frozen_m` / `llm_calibrated_enabled` when `frozen/rules.json` exists, and `exploratory` / `exploratory_label` from the `<set>_score_meta.json`
     sidecars `score` writes (True when any set was scored with --allow-code-change, or has no sidecar: fail safe). None when no set is scored (then `battery-ready` says so)."""
     d = Path(out_dir or OUT)
     scored, parts, expl, labels = set(), {k: [] for k in SCORE_FILES}, False, []
-    for prefix in ("lockbox6", "lmhold"):
+    for prefix in prefixes:
         names = {k: n.replace("lockbox6", prefix) for k, n in SCORE_FILES.items()}
         if all((d / n).is_file() for n in names.values()):
             scored.add(prefix)
