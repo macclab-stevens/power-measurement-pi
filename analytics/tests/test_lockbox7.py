@@ -290,3 +290,316 @@ def test_no_timing_change_note_allows_row_in_both_requests(env, tmp_path):
     c01_timed = pred[(pred["id"] == "C01") & (pred["request"] == "timed")].iloc[0]
     assert c01_timed["tier"] != tiers.CALIBRATED
     assert "no timing file for C01" in str(c01_timed["change"])
+
+
+# ================================================================== Task 12: scoring (synthetic frozen outputs and synthetic measured cells)
+
+import datetime as dt  # noqa: E402
+import hashlib  # noqa: E402
+
+import cli  # noqa: E402
+import data  # noqa: E402
+import derive  # noqa: E402
+import lmhold  # noqa: E402
+import lockbox4  # noqa: E402
+import lockbox6  # noqa: E402
+import lockbox_checks as checks  # noqa: E402
+import r8score  # noqa: E402
+import synth_holdout as sh  # noqa: E402
+
+UTC = dt.timezone.utc
+FIRST_CELL = dt.datetime(2026, 12, 12, 0, 0, 0, tzinfo=UTC)
+FIRST_NS = int(FIRST_CELL.timestamp() * 1e9)
+FROZEN_NS = FIRST_NS - 3600 * 10**9
+IDLE = {"kind": "idle", "duration_s": 5}
+CAMERA = {"kind": "camera", "fps": 15, "duration_s": 3, "fps_ok": True}
+RADIO = {"kind": "radio", "mode": "tx", "duration_s": 3, "rate_ok": True, "wlan0_state": "up", "egress_dev": "wlan0", "bound_dev": "wlan0"}
+M4A_SEGS = [("sync:start", 1.0, 5.0), ("mission:0:idle", 2.0, 4.0), ("mission:1:camera", 2.0, 5.0), ("mission:2:radio", 2.0, 6.0), ("sync:end", 1.0, 5.0)]
+STAMP = {"started_utc": "2026-12-11T00:00:00+00:00"}
+
+
+def _pred_rows7():
+    """Frozen vision rows: C01 (resnet50) blind-supported / calibrated, C06 as substituted (yolov8m 512 2000), I01 refused (int8, no cell)."""
+    base = dict(imgsz=224, cpu_mhz=2400, precision="fp32", seen_family=True, flagged=False, novelty=0.0, change="", latency_ms=10.0,
+                lo=float("nan"), hi=float("nan"), pred=float("nan"), family="f", reason="")
+
+    def row(i, model, quant, request, tier, role, pred, lo, hi, un, status="", **kw):
+        return {**base, "id": i, "config_key": f"{model}|{quant}", "model": model, "quant": quant, "group": "core", "request": request, "tier": tier,
+                "quote_tier": tier, "role": role, "pred": pred, "lo": lo, "hi": hi, "pred_unrestricted": un, "lo_unrestricted": 0.8 * un,
+                "hi_unrestricted": 1.2 * un, "p7_2_status": status, **kw}
+    return pd.DataFrame([
+        row("C01", "resnet50", "fp32", "spec", "blind-supported", "gated", 110.0, 90.0, 130.0, 110.0),
+        row("C01", "resnet50", "fp32", "timed", "calibrated", "gated", 104.0, 95.0, 113.0, 104.0, status="pending"),
+        row("C06", "yolov8m", "fp32", "spec", "blind-supported", "gated", 180.0, 150.0, 210.0, 180.0, imgsz=512, cpu_mhz=2000,
+            change="substitute C06 -> yolov8m@512"),
+        row("C06", "yolov8m", "fp32", "timed", "calibrated", "gated", 205.0, 190.0, 220.0, 205.0, status="pending", imgsz=512, cpu_mhz=2000),
+        row("I01", "shufv2x15", "int8-static", "spec", "refuse", "exploratory", float("nan"), float("nan"), float("nan"), 50.0, reason="int8 refused"),
+        row("I01", "shufv2x15", "int8-static", "timed", "refuse", "exploratory", float("nan"), float("nan"), float("nan"), 50.0, reason="int8 refused")])
+
+
+def _mpred7(profile="M4A", spec=("blind-supported", "gated", 30.0, 25.0, 35.0), timed=("calibrated", "gated", 30.0, 27.0, 33.0)):
+    rows = []
+    for request, (tier, role, e, lo, hi) in (("spec", spec), ("timed", timed)):
+        common = {"request": request, "tier": tier, "quote_tier": tier, "group": "core", "role": role, "complete": True,
+                  "p7_2_status": "pending" if (request == "timed" and tier == "calibrated") else "", "reason": ""}
+        for i, (kind, ee) in enumerate((("idle", 8.0), ("camera", 10.0), ("radio", 12.0))):
+            rows.append({"profile": profile, "i": i, "label": f"mission:{i}:{kind}", "kind": kind, "model": None, "imgsz": None, "E_J": ee, "lo_J": 0.9 * ee,
+                         "hi_J": 1.1 * ee, "duration_s": 2.0, "Wh": np.nan, "board_J": np.nan, "flags": "", **common})
+        rows.append({"profile": profile, "i": np.nan, "label": "TOTAL", "kind": "TOTAL", "model": None, "imgsz": None, "E_J": e, "lo_J": lo, "hi_J": hi,
+                     "duration_s": 6.0, "Wh": e / 3600, "board_J": e, "flags": "", **common})
+    return pd.DataFrame(rows)
+
+
+def _score_world(tmp_path, monkeypatch, *, frozen_ns=FROZEN_NS, early_cell=False, extra_cells=None, tiers_ok=True):
+    """A synthetic frozen folder with the lockbox-7 file names and manifest keys, synthetic cells under a tmp data root and the seams (`_bundle`,
+    `recompute_tiers_r8`, the code pin) replaced; the scorer's own logic runs on the real catalogue / derive / QC / trace code."""
+    root = tmp_path / "root"
+    root.mkdir(parents=True)
+    monkeypatch.setenv("ANALYTICS_DATA", str(root))
+    t0 = FIRST_NS
+    sh.image_cell(root, "lockbox7", "l7_c01", "resnet50", e_mJ=100.0, t0=(frozen_ns - 10**9) if early_cell else t0)
+    sh.image_cell(root, "lockbox7", "l7_c06a", "yolov8m", imgsz=512, mhz=2000, e_mJ=200.0, t0=t0 + 10**9)
+    sh.image_cell(root, "lockbox7", "l7_c06b", "yolov8m", imgsz=512, mhz=2000, e_mJ=210.0, repeat=2, t0=t0 + 2 * 10**9)
+    sh.mission_cell(root, "mission4", "m4_a1", "M4A", [IDLE, CAMERA, RADIO], M4A_SEGS, t0=t0 + 3 * 10**9)
+    for k, v in (extra_cells or {}).items():
+        sh.image_cell(root, "lockbox7", k, **v)
+    fz = tmp_path / "frozen"
+    fz.mkdir(parents=True)
+    pred, mp = _pred_rows7(), pd.concat([_mpred7(), _mpred7("M4L", spec=("wide", "exploratory", 100.0, 80.0, 120.0), timed=("wide", "exploratory", 100.0, 80.0, 120.0))])
+    pred.to_csv(fz / lockbox7.FILES["pred"], index=False)
+    mp.to_csv(fz / lockbox7.FILES["mission"], index=False)
+    pp = pd.DataFrame([{"holdout": h, "id": i, "request": r, "tier": t, "role": "gated", "pred_peak_W": w}
+                       for h, i, r, t, w in (("lockbox7", "C01", "spec", "blind-supported", 13.0), ("lockbox7", "C01", "timed", "calibrated", 11.0),
+                                             ("mission4", "M4A", "spec", "blind-supported", 16.0), ("mission4", "M4A", "timed", "calibrated", 14.0))])
+    pp.to_csv(fz / lockbox7.FILES["peaks"], index=False)
+    pd.DataFrame({"id": ["C01"]}).to_csv(fz / lockbox7.FILES["expected"], index=False)
+    rules = {"margin": 0.25, "llm_calibrated_enabled": True, "int8_cal_enabled": False}
+    (fz / lockbox7.FILES["rules"]).write_text(json.dumps(rules))
+    sha = lockbox7._sha
+    man = {"schema": lockbox7.SCHEMA, "frozen_at_ns": frozen_ns, "margin": 0.25, "rules": rules, "code": {"commit": "abc123", "files": {}, "dependency_files": {}},
+           "rules_json": {"sha256": sha(fz / lockbox7.FILES["rules"])}, "missions": {}, "latest_timing_utc": "2026-12-11T00:00:01+00:00",
+           "timing": {"images": {"dir": str(tmp_path / "ti"), "files": {"resnet50|224|fp32|2400": {"started_utc": "2026-12-11T00:00:00+00:00"},
+                                                                         "yolov8m|512|fp32|2000": {"started_utc": "2026-12-11T00:00:01+00:00"}}},
+                      "missions": {"dir": str(tmp_path / "tm"), "files": {"yolo11n|640|fp32|2400": {"started_utc": "2026-12-10T00:00:00+00:00"}}}},
+           "predictions": {k: {"sha256": sha(fz / lockbox7.FILES[k])} for k in ("pred", "mission", "peaks", "expected")}}
+    (fz / lockbox7.FILES["manifest"]).write_text(json.dumps(man))
+    monkeypatch.setattr(lockbox7, "_bundle", lambda m: {"rules": rules})
+    cfg = {(r.id, r.request): r.tier for r in pred.itertuples()}
+    mis = {(n, r): t for n, r, t in (("M4A", "spec", "blind-supported"), ("M4A", "timed", "calibrated"), ("M4L", "spec", "wide"), ("M4L", "timed", "wide"))}
+    if not tiers_ok:
+        cfg[("C06", "spec")] = "wide"
+    monkeypatch.setattr(lockbox7, "recompute_tiers_r8", lambda *a, **k: (cfg, mis))
+    monkeypatch.setattr(checks, "check_code", lambda pin, allow: {"changed_files": [], "relation": "same", "config_changed": False, "commit": "x"})
+    monkeypatch.setattr(runlog, "append", lambda rec, *a, **k: None)
+    monkeypatch.setattr(lockbox7, "EXCLUSIONS", tmp_path / "none.json")
+    return fz, tmp_path / "out"
+
+
+def test_score_refuses_before_the_freeze_and_when_outputs_exist(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANALYTICS_DATA", str(tmp_path / "root"))
+    with pytest.raises(lb.LockboxError, match="freeze lockbox 7 first"):
+        lockbox7.score(7, frozen=tmp_path / "nope", out=tmp_path / "out")
+    fz, out = _score_world(tmp_path / "w", monkeypatch)
+    lockbox7.score(7, frozen=fz, out=out)
+    with pytest.raises(lb.LockboxError, match="scored once"):
+        lockbox7.score(7, frozen=fz, out=out)
+    fz, out = _score_world(tmp_path / "x", monkeypatch)
+    with open(fz / lockbox7.FILES["pred"], "a") as fh:
+        fh.write("\n")
+    with pytest.raises(lb.LockboxError, match="changed since the freeze"):
+        lockbox7.score(7, frozen=fz, out=out)
+
+
+def test_score_refuses_a_cell_started_before_the_freeze_manifest_time(tmp_path, monkeypatch):
+    fz, out = _score_world(tmp_path, monkeypatch, early_cell=True)
+    with pytest.raises(lb.LockboxError, match=r"started before the freeze.*l7_c01"):
+        lockbox7.score(7, frozen=fz, out=out)
+    assert not out.exists()
+    # 1 s after the freeze is fine
+    fz, out = _score_world(tmp_path / "ok", monkeypatch, frozen_ns=FIRST_NS - 10**9)
+    assert lockbox7.score(7, frozen=fz, out=out)["label"].startswith("confirmatory")
+
+
+def test_score_aborts_on_a_refusal_correctness_difference_and_writes_nothing(tmp_path, monkeypatch):
+    fz, out = _score_world(tmp_path, monkeypatch, tiers_ok=False)
+    with pytest.raises(lb.LockboxError, match="refusal correctness"):
+        lockbox7.score(7, frozen=fz, out=out)
+    assert not out.exists()
+
+
+def test_frames_have_the_r7_columns_and_the_r8_holdout_names(tmp_path, monkeypatch):
+    fz, out = _score_world(tmp_path, monkeypatch)
+    res = lockbox7.score(7, frozen=fz, out=out)
+    assert list(res["energy"].columns) == lockbox6.ENERGY_COLS
+    assert list(res["missions"].columns) == lockbox6.MISSION_FRAME_COLS
+    assert list(res["peaks"].columns) == lockbox6.PEAK_FRAME_COLS
+    assert set(res["energy"]["holdout"]) == {"lockbox7"} and set(res["missions"]["holdout"]) == {"mission4"}
+    assert set(res["peaks"]["holdout"]) == {"lockbox7", "mission4"}
+    for n in ("energy", "missions", "peaks", "refusals", "exploratory"):
+        assert (out / f"lockbox7_{n}.csv").is_file()
+    for n in ("mission4_phase_scores.csv", "lockbox7_score_meta.json", "lockbox7.md"):
+        assert (out / n).is_file()
+    assert list(pd.read_csv(out / "lockbox7_energy.csv").columns) == lockbox6.ENERGY_COLS
+
+
+def test_score_uses_the_substituted_configuration_cells(tmp_path, monkeypatch):
+    """C06 was substituted (yolov8m 512 px 2000 MHz): its truth is the mean of the two yolov8m cells, scored against the frozen row."""
+    fz, out = _score_world(tmp_path, monkeypatch)
+    e = lockbox7.score(7, frozen=fz, out=out)["energy"].set_index(["id", "request"])
+    assert e.loc[("C06", "spec"), "truth"] == pytest.approx(205.0) and e.loc[("C06", "spec"), "n_cells"] == 2
+    assert e.loc[("C06", "spec"), "ape"] == pytest.approx(25 / 205) and bool(e.loc[("C06", "timed"), "covered"])
+    assert e.loc[("C01", "spec"), "ape"] == pytest.approx(0.1) and e.loc[("C01", "spec"), "role"] == "gated"
+    i = e.loc[("I01", "spec")]
+    assert i["n_cells"] == 0 and np.isnan(i["ape"]) and i["tier"] == "refuse"
+    # a cell of a configuration the freeze never predicted is an error, not a silent drop
+    fz, out = _score_world(tmp_path / "x", monkeypatch, extra_cells={"l7_zzz": dict(model="vgg11", e_mJ=50.0, repeat=3, t0=FIRST_NS + 5 * 10**9)})
+    with pytest.raises(lb.LockboxError, match="no frozen configuration"):
+        lockbox7.score(7, frozen=fz, out=out)
+
+
+def test_score_labels_p7_2_per_timed_row(tmp_path, monkeypatch):
+    fz, out = _score_world(tmp_path, monkeypatch)
+    res = lockbox7.score(7, frozen=fz, out=out)
+    e = res["energy"].set_index(["id", "request"])
+    assert e.loc[("C01", "timed"), "p7_2_status"] == "met"            # record exactly 24 h before the first cell
+    assert e.loc[("C06", "timed"), "p7_2_status"] == "not met"        # 23 h 59 min 59 s
+    assert e.loc[("C01", "spec"), "p7_2_status"] == "not applicable" and e.loc[("I01", "timed"), "p7_2_status"] == "not applicable"
+    m = res["missions"].set_index(["mission", "request"])
+    assert m.loc[("M4A", "timed"), "p7_2_status"] == "met" and m.loc[("M4A", "spec"), "p7_2_status"] == "not applicable"
+    pk = res["peaks"].set_index(["id", "request"])
+    assert pk.loc[("C01", "timed"), "p7_2_status"] == "met" and pk.loc[("M4A", "spec"), "p7_2_status"] == "not applicable"
+    assert pk.loc[("C01", "timed"), "covered"] == False  # noqa: E712  (measured 12 W > 11 W)
+
+
+def test_p7_2_label():
+    first = dt.datetime(2026, 12, 12, 0, 0, tzinfo=UTC)
+    assert r8score.p7_2_label("2026-12-11T00:01:00+00:00", first) == "not met"        # 23 h 59 min
+    assert r8score.p7_2_label("2026-12-11T00:00:00+00:00", first) == "met"            # 24 h 00 min
+    assert r8score.p7_2_label("2026-12-11T00:00:00+00:00", int(first.timestamp() * 1e9)) == "met"      # the first cell as ns
+    assert r8score.p7_2_label("2026-12-11T00:00:01+00:00", first) == "not met"
+    assert r8score.NOT_APPLICABLE == "not applicable"
+
+
+def test_report_header_says_measured_after_the_freeze(tmp_path, monkeypatch):
+    fz, out = _score_world(tmp_path, monkeypatch)
+    lockbox7.score(7, frozen=fz, out=out)
+    text = (out / "lockbox7.md").read_text()
+    assert text.startswith(r8.header_line() + "\n")
+    assert "measured after the freeze (tag r8-frozen" in text
+    for bad in ("sealed", "Ruling 82", "measured before the freeze"):
+        assert bad.lower() not in text.lower(), bad
+    fz, out = _score_world(tmp_path / "x", monkeypatch)
+    monkeypatch.setattr(checks, "check_code", lambda pin, allow: {"changed_files": ["analytics/x.py"], "relation": "same", "config_changed": False, "commit": "x"})
+    res = lockbox7.score(7, allow_code_change=True, frozen=fz, out=out)
+    assert res["label"].startswith("EXPLORATORY") and (out / "lockbox7.md").read_text().startswith(r8.header_line("exploratory") + "\n")
+    assert json.loads((out / "lockbox7_score_meta.json").read_text())["exploratory"] is True
+
+
+def test_score_honours_exclusions(tmp_path, monkeypatch):
+    fz, out = _score_world(tmp_path, monkeypatch)
+    ex = tmp_path / "ex.json"
+    ex.write_text(json.dumps({"cells": {"l7_c06b": {"reason": "ssh login"}}}))
+    monkeypatch.setattr(lockbox7, "EXCLUSIONS", ex)
+    e = lockbox7.score(7, frozen=fz, out=out)["energy"].set_index(["id", "request"])
+    assert e.loc[("C06", "spec"), "truth"] == pytest.approx(200.0) and "l7_c06b" in (out / "lockbox7.md").read_text()
+
+
+def test_score_cli(tmp_path, monkeypatch, capsys):
+    fz, out = _score_world(tmp_path, monkeypatch)
+    monkeypatch.setattr(lockbox7, "OUT", fz)
+    monkeypatch.setattr(lockbox7, "SCORE_OUT", out)
+    assert lockbox7.main(["score"]) == 0 and "confirmatory" in capsys.readouterr().out
+    assert lockbox7.main(["score"]) == 1 and "scored once" in capsys.readouterr().err
+
+
+def _handmade(**kw):
+    """energy / missions / peaks frames with the columns the gates read (the R7 frame schema, R8 holdout names)."""
+    en, ms, pk = [], [], []
+    for i, ape in enumerate(kw.get("cal", ())):
+        en.append({"holdout": "lockbox7", "id": f"K{i}", "group": "core", "request": "timed", "tier": "calibrated", "role": "gated", "ape": ape, "p7_2_status": "met"})
+    for i, ape in enumerate(kw.get("blind", ())):
+        en.append({"holdout": "lockbox7", "id": f"B{i}", "group": "core", "request": "spec", "tier": "blind-supported", "role": "gated", "ape": ape, "p7_2_status": "not applicable"})
+    for i, (cov, hw) in enumerate(kw.get("llm_band", ())):
+        ms.append({"holdout": "lmgen2", "mission": f"G{i}", "cell_id": f"g{i}", "group": "llm", "request": "spec", "tier": "blind-supported", "role": "gated",
+                   "covered": cov, "half_width_rel": hw, "p7_2_status": "not applicable"})
+    for i, cov in enumerate(kw.get("mission_cov", ())):
+        ms.append({"holdout": "mission4", "mission": "M4A", "cell_id": f"m{i}", "group": "core", "request": "spec", "tier": "blind-supported", "role": "gated",
+                   "covered": cov, "half_width_rel": 0.05, "p7_2_status": "not applicable"})
+    for i, cov in enumerate(kw.get("peak_cov", ())):
+        pk.append({"holdout": "lockbox7", "id": f"P{i}", "cell_id": f"p{i}", "group": "core", "request": "spec", "tier": "blind-supported", "role": "gated",
+                   "covered": cov, "p7_2_status": "not applicable"})
+    return {"energy": pd.DataFrame(en), "missions": pd.DataFrame(ms), "peaks": pd.DataFrame(pk), "scored": {"lockbox7", "lmhold2"}, "llm_calibrated_enabled": True,
+            "frozen_m": 0.25}
+
+
+def _flags(fr):
+    return tiers.split_flags(fr, 0.25, 0.25, holdout_sets=("lockbox7", "lmhold2"))
+
+
+def _gate_of(fl, flag, gate):
+    return next(g for g in fl[flag]["gates"] if g["gate"] == gate)
+
+
+def test_gates_on_a_handmade_frame_set():
+    assert _gate_of(_flags(_handmade(cal=[0.10, 0.11, 0.12])), "BATTERY_READY_CALIBRATED", "G-cal")["passed"]            # worst 12 % <= 12.5 %
+    assert not _gate_of(_flags(_handmade(cal=[0.10, 0.11, 0.12, 0.13])), "BATTERY_READY_CALIBRATED", "G-cal")["passed"]
+    assert "not evaluable" in _gate_of(_flags(_handmade(cal=[0.10, 0.11])), "BATTERY_READY_CALIBRATED", "G-cal")["value"]
+    assert _gate_of(_flags(_handmade(blind=[0.1] * 9 + [0.249])), "BATTERY_READY_CORE", "G-blind")["passed"]
+    assert not _gate_of(_flags(_handmade(blind=[0.1] * 9 + [0.251])), "BATTERY_READY_CORE", "G-blind")["passed"]
+    assert _gate_of(_flags(_handmade(mission_cov=[True] * 4 + [False])), "BATTERY_READY_CORE", "G-band")["passed"]                # 4/5
+    assert not _gate_of(_flags(_handmade(mission_cov=[True] * 3 + [False] * 2)), "BATTERY_READY_CORE", "G-band")["passed"]       # 3/5
+    assert _gate_of(_flags(_handmade(peak_cov=[True] * 9 + [False])), "BATTERY_READY_CORE", "G-peak")["passed"]                   # 0.90
+    assert not _gate_of(_flags(_handmade(peak_cov=[True] * 899 + [False] * 101)), "BATTERY_READY_CORE", "G-peak")["passed"]       # 0.899
+    llm = _flags(_handmade(llm_band=[(True, 0.09)] * 3))
+    g = _gate_of(llm, "BATTERY_READY_LLM", "G-band")
+    assert not g["passed"] and "median half-width 9.0 %" in g["value"]                                                          # limit 0.25 / 3 = 8.33 %
+    assert _gate_of(_flags(_handmade(llm_band=[(True, 0.0833)] * 3)), "BATTERY_READY_LLM", "G-band")["passed"]
+
+
+def _write_frames(d: Path, prefix: str, fr: dict, meta=True):
+    for k in ("energy", "missions", "peaks"):
+        df = fr[k]
+        df.to_csv(d / f"{prefix}_{k}.csv", index=False)
+    if meta:
+        (d / f"{prefix}_score_meta.json").write_text(json.dumps({"exploratory": False, "label": "confirmatory"}))
+
+
+def test_battery_ready_r8_cli(tmp_path, capsys):
+    fr = _handmade(cal=[0.1] * 3, blind=[0.1] * 4, mission_cov=[True] * 4, peak_cov=[True] * 10)
+    en = fr["energy"]
+    _write_frames(tmp_path, "lockbox7", {"energy": en, "missions": fr["missions"][fr["missions"]["holdout"] == "mission4"], "peaks": fr["peaks"]})
+    llm_en = pd.DataFrame([{"holdout": "lmhold2", "id": f"H{i}", "group": "llm", "request": "spec", "tier": "blind-supported", "role": "gated", "ape": 0.1,
+                            "p7_2_status": "not applicable"} for i in range(3)])
+    llm_ms = pd.DataFrame([{"holdout": "lmgen2", "mission": f"G{i}", "cell_id": f"g{i}", "group": "llm", "request": "spec", "tier": "blind-supported",
+                            "role": "gated", "covered": True, "half_width_rel": 0.09, "p7_2_status": "not applicable"} for i in range(3)])
+    llm_pk = pd.DataFrame([{"holdout": "lmhold2", "id": f"H{i}", "cell_id": f"c{i}", "group": "llm", "request": "spec", "tier": "blind-supported",
+                            "role": "gated", "covered": True, "p7_2_status": "not applicable"} for i in range(3)])
+    _write_frames(tmp_path, "lmhold2", {"energy": llm_en, "missions": llm_ms, "peaks": llm_pk})
+    assert cli.main(["battery-ready", "--round", "r8", "--scores", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    flags = [ln for ln in out.splitlines() if ln.startswith("BATTERY_READY_")]
+    assert [f.split(":")[0] for f in flags] == ["BATTERY_READY_CALIBRATED", "BATTERY_READY_CORE", "BATTERY_READY_VIT", "BATTERY_READY_LLM"]
+    assert "median half-width 9.0 %" in out and "BATTERY_READY_LLM: false" in out and "BATTERY_READY_CORE: true" in out
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert cli.main(["battery-ready", "--round", "r8", "--scores", str(empty)]) == 0
+    assert capsys.readouterr().out.strip() == tiers.NOT_SCORED
+
+
+def test_battery_ready_r6_and_r7_unchanged(capsys):
+    assert cli.main(["battery-ready", "--round", "r7", "--scores", str(r7.OUT / "rerun")]) == 0
+    assert capsys.readouterr().out == (r7.OUT / "rerun" / "battery_ready.txt").read_text()
+    assert cli.main(["battery-ready", "--round", "r6"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "BATTERY_READY: false (failed: G1, G2, G4)"
+
+
+def test_the_frozen_tiers_recompute_to_themselves_on_a_real_dry_run_freeze(env, tmp_path):
+    """The scorer's refusal-correctness recompute equals the freeze's own tiers: freeze (dry run), then `recompute_tiers_r8` on the written files."""
+    res = env()
+    frozen = tmp_path / "frozen"
+    man = json.loads((frozen / lockbox7.FILES["manifest"]).read_text())
+    pred, mpred = pd.read_csv(frozen / lockbox7.FILES["pred"]), pd.read_csv(frozen / lockbox7.FILES["mission"])
+    bundle = r8freeze.load_bundle_r8(frozen / lockbox7.FILES["manifest"])
+    cfg, mis = lockbox7.recompute_tiers_r8(bundle, man, pred, mpred)
+    assert cfg == {(r.id, r.request): r.tier for r in pred.itertuples()}
+    assert mis == {(r.profile, r.request): r.tier for r in mpred.drop_duplicates(["profile", "request"]).itertuples()}

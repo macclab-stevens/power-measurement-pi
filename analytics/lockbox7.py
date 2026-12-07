@@ -21,6 +21,7 @@ import pandas as pd
 
 import calibrated
 import data
+import derive
 import lm
 import lm_r8
 import lockbox as lb
@@ -35,6 +36,7 @@ import r7freeze
 import r8
 import r8data
 import r8freeze
+import r8score
 import runlog
 import settings
 import soak_r8
@@ -813,6 +815,204 @@ def freeze(**kwargs) -> dict:
     return write_freeze(prepare_freeze(**kwargs))
 
 
+# ------------------------------------------------------------------ score (Task 12): holdout 2 is scored once, after the freeze
+
+SCORE_OUT = r8.OUT                                              # where the score files and lockbox7.md go (reports/r8); tests monkeypatch it
+EXCLUSIONS = settings.HERE.parent / "host" / "r8_exclusions.json"   # optional, same shape as p7_exclusions.json; absent means no exclusions
+REPORT_NAME = "lockbox7.md"
+PHASE_SCORES = "mission4_phase_scores.csv"
+SCORE_SOURCES = (HOLDOUT, MISSION_HOLDOUT)
+FRAME_NAMES = ("energy", "missions", "peaks", "refusals", "exploratory")
+
+
+def _bundle(manifest) -> dict:
+    """The frozen R8 bundle (seam: tests replace it)."""
+    return r8freeze.load_bundle_r8(manifest)
+
+
+def _catalogue() -> pd.DataFrame:
+    return data.catalogue()
+
+
+def _check_manifest_files(man: dict, frozen: Path) -> None:
+    """LockboxError when a frozen prediction file, rules.json or a mission profile differs from the manifest's sha256."""
+    for k in ("pred", "mission", "peaks", "expected"):
+        if _sha(frozen / FILES[k]) != man["predictions"][k]["sha256"]:
+            raise lb.LockboxError(f"{frozen / FILES[k]} changed since the freeze")
+    if _sha(frozen / FILES["rules"]) != man["rules_json"]["sha256"]:
+        raise lb.LockboxError(f"{frozen / FILES['rules']} changed since the freeze")
+    for n, rec in man["missions"].items():
+        if _sha(settings.HERE.parent / rec["path"]) != rec["sha256"]:
+            raise lb.LockboxError(f"mission profile {rec['path']} changed since the freeze")
+
+
+def recompute_tiers_r8(bundle: dict, man: dict, pred: pd.DataFrame, mpred: pd.DataFrame, timing_images=None, timing_missions=None) -> tuple[dict, dict]:
+    """({(id, request): tier}, {(profile, request): mission tier}) recomputed from the frozen bundle and the timing files the manifest names (every
+    file's sha256 is checked against the record): the freeze's own `predict_per_image_r8` per configuration and request and `predict_mission_r8` per
+    profile and request, with the freeze's pairing of a request with its timing records (`predict_lockbox`, `predict_missions`)."""
+    ctx, rules = bundle["ctx"], bundle["rules"]
+    img_dir = Path(timing_images or man["timing"]["images"]["dir"])
+    mis_dir = Path(timing_missions or man["timing"]["missions"]["dir"])
+    warns: list = []
+    img_t = calibrated.load_timing_by_clock(img_dir, warns, quants=r7freeze.TIMING_QUANTS)
+    mis_t = calibrated.load_timing_by_clock(mis_dir, warns, quants=r7freeze.TIMING_QUANTS)
+    for grp, t in (("images", img_t), ("missions", mis_t)):
+        want = {k: v["sha256"] for k, v in man["timing"][grp]["files"].items() if v.get("sha256")}
+        got = {f"{(k[0][0] if isinstance(k[0], tuple) else k[0])}|{(k[0][1] if isinstance(k[0], tuple) else k[1])}|{(k[0][2] if isinstance(k[0], tuple) else k[2])}|{v.clock_mhz}": v.sha256
+               for k, v in t.items()}
+        bad = sorted(k for k, h in want.items() if got.get(k) != h)
+        if bad:
+            raise lb.LockboxError(f"timing files of {bad} changed since the freeze")
+    cfg: dict = {}
+    for r in pred.drop_duplicates(["id", "request"]).itertuples():
+        key = (r.model, int(r.imgsz), r.quant)
+        rec = _lookup_timing(img_t, key, int(r.cpu_mhz)) if r.request == "timed" else None
+        _, _, tier_map, _ = r8freeze.predict_per_image_r8(ctx, [key], int(r.cpu_mhz), rules, {key: rec} if rec is not None else {}, r.request)
+        cfg[(r.id, r.request)] = tier_map[key].tier
+    mis: dict = {}
+    clocks = {n: int(mhz) for n, mhz, *_ in host().MISSIONS4}
+    for name in sorted(set(mpred["profile"])):
+        mp = settings.HERE.parent / man["missions"][name]["path"]
+        prof = mission.expand_profile(json.loads(mp.read_text()), clocks[name], "full", r7freeze.RIG, "swap")
+        prof_t = {(k[0] if isinstance(k[0], tuple) else k): v for k, v in mis_t.items() if int(v.clock_mhz) == clocks[name]}
+        for request in ("spec", "timed"):
+            res = r8freeze.predict_mission_r8(prof, bundle, prof_t, request)
+            mis[(name, request)] = res["mission_tier"] or tiers.REFUSE
+    return cfg, mis
+
+
+def _record_times(man: dict) -> tuple[dict, dict]:
+    """({"model|imgsz|quant|mhz": started_utc} of the image timing records, {mhz: latest started_utc} of the mission timing records) the freeze pinned."""
+    img = {k: v["started_utc"] for k, v in man["timing"]["images"]["files"].items()}
+    mis: dict = {}
+    for k, v in man["timing"]["missions"]["files"].items():
+        mhz = int(k.rsplit("|", 1)[1])
+        if mhz not in mis or r8score._utc(v["started_utc"]) > r8score._utc(mis[mhz]):
+            mis[mhz] = v["started_utc"]
+    return img, mis
+
+
+def score(seed: int, allow_code_change: bool = False, out=None, frozen=None) -> dict:
+    """Score lockbox 7 and mission 4 once. Reads the frozen files of `frozen` (default `OUT`) and the measured cells (`host/r8_exclusions.json`
+    honoured), writes the five frames, `lockbox7_score_meta.json`, `mission4_phase_scores.csv` and `lockbox7.md` to `out` (default `SCORE_OUT`)
+    through a temporary folder, the report last, so a crash leaves nothing.
+
+    Order: report absent, the freeze manifest, the frozen files' sha256, the code pin, the cells, every cell started after the freeze manifest time
+    (the cells are measured after the freeze; no sealed measurement exists in R8), the frozen tiers recomputed (refusal correctness), QC, frames.
+    `role` and `tier` are the frozen ones, never re-derived from a number; a mission that is long, refused or exploratory is scored as it was
+    frozen. The P7-2 status of a timed row is computed here: `met` when its timing record started at least 24 h before the first holdout-2 cell of
+    the set, `not met` otherwise, `not applicable` for a request that used no record.
+
+    The code pin (`lockbox_checks.check_code`) covers every analytics `*.py`, uv.lock, pyproject.toml and config.toml: the freeze must be made
+    after the last analytics code commit, or this refuses (or, with `allow_code_change`, labels EVERY output exploratory)."""
+    out, frozen = Path(out or SCORE_OUT), Path(frozen or OUT)
+    if (out / REPORT_NAME).exists():
+        raise lb.LockboxError(f"{out / REPORT_NAME} exists: lockbox 7 is scored once")
+    man_path = frozen / FILES["manifest"]
+    if not man_path.is_file():
+        raise lb.LockboxError(f"{man_path} does not exist: freeze lockbox 7 first")
+    man = json.loads(man_path.read_text())
+    _check_manifest_files(man, frozen)
+    code = checks.check_code(man["code"], allow_code_change)
+    label, exploratory = r8score.label_of(code)
+    bundle = _bundle(man_path)
+    pred, mpred, ppred = (pd.read_csv(frozen / FILES[k]) for k in ("pred", "mission", "peaks"))
+    cat = _catalogue()
+    cells = lockbox6.holdout_cells(cat, SCORE_SOURCES, lockbox6.load_exclusions(EXCLUSIONS))
+    excluded = cells.attrs["excluded"]
+    for s in SCORE_SOURCES:
+        if cells[cells["source"] == s].empty:
+            raise lb.LockboxError(f"no {s} cells under {settings.data_root() / s / 'cells'}")
+    r8score.check_started_after(cells, man["frozen_at_ns"])
+    first = r8score.first_cell_utc(cells)
+    img_utc, mis_utc = _record_times(man)
+    clocks = {n: int(mhz) for n, mhz, *_ in host().MISSIONS4}
+    pred = r8score.relabel(pred, lambda r: img_utc.get(f"{r['model']}|{int(r['imgsz'])}|{r['quant']}|{int(r['cpu_mhz'])}"), first)
+    mpred = r8score.relabel(mpred, lambda r: mis_utc.get(clocks.get(r["profile"])), first, key=("profile", "request"))
+    der = derive.derive_all(cells)
+    cfg_tiers, mis_tiers = recompute_tiers_r8(bundle, man, pred, mpred)
+    lockbox6.refusal_check(pred, cfg_tiers)
+    lockbox6.refusal_check(mpred.rename(columns={"profile": "id"}), {(k[0], k[1]): v for k, v in mis_tiers.items()})
+    mrole = {(r.profile, r.request): ("gated" if (mpred[(mpred["profile"] == r.profile) & (mpred["request"] == r.request)]["role"] == "gated").any() else "exploratory")
+             for r in mpred.drop_duplicates(["profile", "request"]).itertuples()}
+    lockbox6.peak_check(ppred, {**cfg_tiers, **mis_tiers}, {**{(r.id, r.request): r.role for r in pred.itertuples()}, **mrole})
+    qc_df = lockbox6.holdout_qc(cells, der)
+    li, mi = cells[cells["source"] == HOLDOUT].reset_index(drop=True), cells[cells["source"] == MISSION_HOLDOUT].reset_index(drop=True)
+    li_s, mi_s = lockbox6.scorable(li, qc_df), lockbox6.scorable(mi, qc_df, peripheral_filters=True)
+    dropped = li_s.attrs["dropped"] + mi_s.attrs["dropped"]
+    truth = lockbox6.image_truth(li_s, der, qc_df)
+    energy = lockbox6.energy_frame(pred, truth, HOLDOUT)
+    missions = lockbox6.mission_frame(mi_s, mpred, MISSION_HOLDOUT)
+    phases = lockbox6.phase_frame(mi_s, mpred, MISSION_HOLDOUT)
+    status = {(r.id, r.request): r.p7_2_status for r in pred.itertuples()}
+    status.update({(r.profile, r.request): r.p7_2_status for r in mpred.drop_duplicates(["profile", "request"]).itertuples()})
+    imgc = lockbox6._image_cells(li_s, pred)
+    pk_i = lockbox6.peak_frame(imgc, ppred[ppred["holdout"] == HOLDOUT], lockbox6.IMAGE_PEAK_LABELS, HOLDOUT)
+    mg = dict(zip(missions["mission"], missions["group"]))
+    mic = mi_s.assign(pred_id=[lockbox6._mission_name(p) for p in mi_s["path"]], group=[mg.get(lockbox6._mission_name(p), "") for p in mi_s["path"]])
+    pk_m = lockbox6.peak_frame(mic, ppred[ppred["holdout"] == MISSION_HOLDOUT], lockbox6.MISSION_PEAK_LABELS, MISSION_HOLDOUT)
+    pk_m["group"] = [g or mg.get(i, "") for g, i in zip(pk_m["group"], pk_m["id"])]
+    pk_i["group"] = [g or dict(zip(pred["id"], pred["group"])).get(i, "") for g, i in zip(pk_i["group"], pk_i["id"])]
+    peaks_df = pd.concat([pk_i, pk_m], ignore_index=True)
+    peaks_df["p7_2_status"] = [status.get((i, r), "") for i, r in zip(peaks_df["id"], peaks_df["request"])]
+    frames = {"energy": energy, "missions": missions, "peaks": peaks_df, "refusals": lockbox6.refusal_frame(energy, missions),
+              "exploratory": lockbox6.exploratory_frame(energy)}
+    text = render(frames, truth, phases, man, label, dropped, excluded, qc_df)
+    r8score.check_report_wording(text, REPORT_NAME)
+    r8score.publish(out, frames, "lockbox7", {"lockbox7_score_meta.json": r8score.meta_json(label, exploratory, code), PHASE_SCORES: phases}, REPORT_NAME, text)
+    runlog.append({"command": "lockbox7-score", "seed": seed, "label": label, "n_cells": len(cells), "n_scored_image_cells": len(li_s),
+                   "n_scored_mission_cells": len(mi_s), "n_dropped": len(dropped), "n_excluded": len(excluded), "manifest_sha256": _sha(man_path)})
+    return {**frames, "truth": truth, "phases": phases, "label": label, "report": text, "dropped": dropped}
+
+
+def _flag_table(frames: dict, man: dict) -> str:
+    import lockbox2 as lb2
+    fr = {k: frames[k] for k in ("energy", "missions", "peaks")}
+    fl = tiers.split_flags({**fr, "scored": {"lockbox7"}, "llm_calibrated_enabled": bool(man["rules"]["llm_calibrated_enabled"]), "frozen_m": man["margin"]},
+                           man["margin"], man["margin"], holdout_sets=("lockbox7", "lmhold2"))
+    rows = [{"flag": k, "ready": r["ready"], "gate": g["gate"], "passed": g["passed"], "value": g["value"]} for k, r in fl.items() for g in r["gates"]]
+    return lb2._md(pd.DataFrame(rows))
+
+
+def render(frames: dict, truth: pd.DataFrame, phases: pd.DataFrame, man: dict, label: str, dropped: list, excluded: list, qc_df) -> str:
+    """lockbox7.md: header (measured after the freeze), truth, energy per request and tier, missions, peaks, refusals with their exploratory ape,
+    wide-band coverage, the P7-2 status of the gated rows, phase-kind errors and the lockbox-7-only flags (the LLM holdout is a separate report)."""
+    import lockbox2 as lb2
+    en, ms, pk = frames["energy"], frames["missions"], frames["peaks"]
+
+    def agg(df, ape, cov, by):
+        rows = []
+        for k, g in df.groupby(by, sort=True):
+            k = k if isinstance(k, tuple) else (k,)
+            a = g[ape].astype(float)
+            rows.append({**dict(zip(by, k)), "rows": len(g), "gated": int((g["role"] == "gated").sum()),
+                         "median_ape": float(a.median()) if a.notna().any() else float("nan"), "max_ape": float(a.max()) if a.notna().any() else float("nan"),
+                         "coverage": float(g[cov].dropna().astype(bool).mean()) if g[cov].notna().any() else float("nan")})
+        return pd.DataFrame(rows)
+    wide = en[(en["tier"] == tiers.WIDE) & en["covered"].notna()]
+    gated = pd.concat([en[en["role"] == "gated"], ms[(ms["role"] == "gated") & (ms["cell_id"] != "")]])
+    p7 = gated["p7_2_status"].astype(str).replace("", "none").value_counts() if len(gated) else pd.Series(dtype=int)
+    head = r8score.header(label, "Lockbox 7 and mission holdout 4 (R8)", man, "Vision (lockbox7) and missions M4A-M4L (mission4)")
+    L = [head + "Excluded by `host/r8_exclusions.json`: " + (", ".join(excluded) or "none") + ". Dropped (not QC-primary, alignment, P5 filters): "
+         + ("; ".join(f"{c} ({w})" for c, w in dropped) or "none") + ".\n",
+         "## Truth (mean energy per image over the scorable cells)\n\n" + lb2._md(truth.drop(columns=["cell_ids"], errors="ignore")),
+         "## Energy, per request and tier (percent in APE)\n\n" + lb2._md(agg(en, "ape", "covered", ["request", "tier"]), pct=("median_ape", "max_ape", "coverage")),
+         "## Missions, per request and tier\n\n" + lb2._md(agg(ms[ms["cell_id"] != ""], "ape", "covered", ["request", "tier"]), pct=("median_ape", "max_ape", "coverage")),
+         "## Peaks, per request and tier (coverage = measured peak inside the envelope)\n\n"
+         + lb2._md(pk.groupby(["request", "tier"]).agg(rows=("id", "size"), coverage=("covered", lambda x: float(x.dropna().astype(bool).mean())
+                                                                                         if x.notna().any() else float("nan"))).reset_index(), pct=("coverage",)),
+         "## Refusals (frozen reason; exploratory APE of the unrestricted prediction: what the refusal avoided)\n\n"
+         + lb2._md(frames["refusals"].drop(columns=["holdout"]), pct=("ape_unrestricted",)),
+         "## Wide-tier band coverage (exploratory, never gated)\n\n"
+         + (f"{int(wide['covered'].astype(bool).sum())} of {len(wide)} wide rows have the truth inside the widened band.\n" if len(wide) else "_no scored wide rows_\n"),
+         "## P7-2 status of the gated rows (24 h between the timing record and the first holdout-2 cell; carried, nothing excluded)\n\n"
+         + ("".join(f"- {k}: {v} rows\n" for k, v in p7.items()) or "_no gated rows_\n"),
+         "## Phase-kind errors (mission cells; percent)\n\n"
+         + "".join(f"### {r} request\n\n" + lb2._md(lockbox4.kind_table(phases[phases["request"] == r]), pct=("median_ape",)) + "\n" for r in ("spec", "timed")),
+         "## Flags from lockbox 7 alone (the LLM holdout is a separate report; `cli.py battery-ready --round r8` reads every score file)\n\n" + _flag_table(frames, man)]
+    return "\n".join(L)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="R8 lockbox-7 / mission-4 freeze")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -821,6 +1021,8 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("--margin", type=float, default=0.25)
     f.add_argument("--seed", type=int, default=0)
     f.add_argument("--dry-run", action="store_true")
+    q = sub.add_parser("score", help="score the frozen holdout-2 vision and mission-4 predictions against the measured cells (once)")
+    q.add_argument("--allow-code-change", action="store_true", help="score although the code changed since the freeze (outputs say EXPLORATORY)")
     return p
 
 
@@ -828,6 +1030,15 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "freeze":
         freeze(planned_start=args.planned_start, margin=args.margin, seed=args.seed, dry_run=args.dry_run)
+        return 0
+    if args.cmd == "score":
+        try:
+            res = score(settings.seed(), args.allow_code_change)
+        except (lb.LockboxError, ValueError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(res["label"])
+        print(f"scored -> {SCORE_OUT}; flags: cli.py battery-ready --round r8")
         return 0
     return 1
 
