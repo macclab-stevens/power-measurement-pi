@@ -32,6 +32,10 @@ R8_TRAIN_SOURCES = r7freeze.FROZEN_SOURCES + TRAIN_NEW
 R8_MISSION_SOURCES = r7freeze.R7_MISSION_SOURCES + ("mission3",)
 HOLDOUT2_SOURCES = ("lockbox7", "mission4", "lmhold2")
 R8_HOLDOUTS = ("lockbox", *HOLDOUT2_SOURCES)
+# Block 1d (host/matrix_r8.py groups r8p, r8p-radio): the camera and radio units the frozen R7 peripheral table lacks. Source r8p feeds only
+# peripheral_r8 (the R8 peripheral table), never a Mode A, LM, peak or long-run table, so it is in none of the lists above.
+PERIPHERAL_SOURCES_R8 = ("r8p",)
+R8P_CELL_IDS = tuple(f"r8p_{u}_{mhz}_r{r:02d}" for u, mhz in (("camera_fps5", 2000), ("radio_tx5", 2000), ("radio_tx5", 1500)) for r in (0, 1))
 R8_STATIC_DIRS = r7freeze.FROZEN_STATIC_DIRS + ("lockbox6_static",)
 
 # Block 1a vision fill shorts (docs/review/r8-evidence/rev1_block1a_fill.csv, already_in_r7 == False) and Block 1c soak shorts

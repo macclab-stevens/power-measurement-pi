@@ -62,7 +62,7 @@ BUNDLE_DIR = "lockbox7_r8"
 HOLDOUT_CHANGES = HOST_DIR / "r8_holdout2_changes.md"
 MANIFESTS_DIR = HOST_DIR / "manifests_r8"
 
-PERIPHERAL_CSV = r7.OUT / "peripheral_power.csv"
+PERIPHERAL_CSV = r8.OUT / "peripheral_power_r8.csv"   # R7 rows + the Block 1d units (peripheral_r8.py); the R7 table stays frozen
 CALIBRATION = r7.OUT / "p7" / "timing_calibration_p7.json"
 LM_CALIBRATION = r8.OUT / "lm_timing_calibration.json"
 LOCKBOX7_STATIC = settings.HERE / "lockbox7_static"
