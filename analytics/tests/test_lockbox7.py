@@ -29,6 +29,7 @@ import runlog
 import soak_r8
 import tiers
 
+TRAINED = frozenset({"conv_kxk", "conv_1x1", "matmul", "norm", "act", "pool", "elementwise", "memory"})
 PLANNED_START = "2026-12-11T21:00:00+00:00"
 EXACT_24H_UTC = "2026-12-10T21:00:00+00:00"
 YOUNG_UTC = "2026-12-10T21:01:00+00:00"
@@ -174,7 +175,7 @@ def env(tmp_path: Path, monkeypatch, precomputed_fits):
     for g in matrix_r8h.GROUPS:
         (man_dir / f"{g}.jsonl").write_text(json.dumps({"group": g}) + "\n")
 
-    def run(overrides: dict[str, str] | None = None, irrepro_clock: int | None = None, timing_utc: str | None = None, changes: str | None = None, out=None):
+    def run(overrides: dict[str, str] | None = None, irrepro_clock: int | None = None, timing_utc: str | None = None, changes: str | None = None, out=None, subs=None, defaults=False):
         if overrides is not None:
             _make_exit_checks(overrides).to_csv(ex_csv, index=False)
         if irrepro_clock is not None:
@@ -200,14 +201,17 @@ def env(tmp_path: Path, monkeypatch, precomputed_fits):
             protocol_md=proto,
             manifests_dir=man_dir,
             changes_md=changes_p,
-            timing_images=t_img,
-            timing_missions=t_mis,
+            timing_images=None if defaults else t_img,
+            timing_missions=None if defaults else t_mis,
+            timing_images_subs=None if defaults else subs,
             peak_model_path=peak_csv,
             composers=_composers(),
             op_graph_dirs=og_dirs,
             precomputed_fits=precomputed_fits,
+            trained_classes=TRAINED,
         )
 
+    run.tmp = tmp_path
     return run
 
 
@@ -290,3 +294,91 @@ def test_no_timing_change_note_allows_row_in_both_requests(env, tmp_path):
     c01_timed = pred[(pred["id"] == "C01") & (pred["request"] == "timed")].iloc[0]
     assert c01_timed["tier"] != tiers.CALIBRATED
     assert "no timing file for C01" in str(c01_timed["change"])
+
+
+def test_resolve_composers_requires_catalogue():
+    t = pd.DataFrame({"base_model": ["a"]})
+    with pytest.raises(lb.LockboxError):
+        lockbox7._resolve_composers(None, None, t, None, {"soak_enabled": False})
+    with pytest.raises(lb.LockboxError):
+        lockbox7._resolve_composers(pd.DataFrame(), None, t, None, {"soak_enabled": False})
+
+
+def test_resolve_composers_missing_soak_enabled_raises_keyerror(monkeypatch):
+    monkeypatch.setattr(r8freeze, "composers_r8", lambda cat, der, t, ok: {"idle": 1})
+    monkeypatch.setattr(lockbox7.r8data, "r8_qc_primary", lambda cat, der: set())
+    with pytest.raises(KeyError):
+        lockbox7._resolve_composers(pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), None, {})
+
+
+def test_resolve_composers_uses_r8_builders_and_soak_file(monkeypatch, tmp_path):
+    monkeypatch.setattr(r8freeze, "composers_r8", lambda cat, der, t, ok: {"idle": 1, "load_model": "fitted"})
+    monkeypatch.setattr(lockbox7.r8data, "r8_qc_primary", lambda cat, der: set())
+    monkeypatch.setattr(r8, "OUT", tmp_path)
+    c = lockbox7._resolve_composers(pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), None, {"soak_enabled": False})
+    assert c["load_model"] == "fitted" and c["soak_model"] is None
+    with pytest.raises(lb.LockboxError, match="soak_model.json"):
+        lockbox7._resolve_composers(pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), None, {"soak_enabled": True})
+    (tmp_path / "soak_model.json").write_text(json.dumps(soak_r8.SoakModel(1.02, 1.01).state()))
+    c = lockbox7._resolve_composers(pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), None, {"soak_enabled": True})
+    assert isinstance(c["soak_model"], soak_r8.SoakModel)
+
+
+# ---------------------------------------------------------------- fix round 1, item E: substitutes, drops, disjointness
+
+SUB_CHANGE = "- substitute C06: the primary cannot run in the harness; fallback yolov8m 512 px 2000 MHz.\n"
+
+
+def test_substitute_uses_a_record_found_only_in_images_subs(env, tmp_path):
+    subs = tmp_path / "images_subs"
+    _write_img_timing(subs, "yolov8m", 512, "fp32", 2000, 31.0, EXACT_24H_UTC)
+    (tmp_path / "timing_images" / "yolo11n-seg_640_fp32_2400.json").unlink()
+    with pytest.raises(lb.LockboxError, match="no valid timing file"):           # without the substitute folder the record is missing
+        env(changes=SUB_CHANGE, out=tmp_path / "f_nosubs")
+    res = env(changes=SUB_CHANGE, subs=subs, out=tmp_path / "f_subs")
+    c06 = res["pred"][(res["pred"]["id"] == "C06")]
+    assert set(c06["model"]) == {"yolov8m"} and set(c06["imgsz"]) == {512} and set(c06["cpu_mhz"]) == {2000}
+    timed = c06[c06["request"] == "timed"].iloc[0]
+    assert timed["tier"] == tiers.CALIBRATED and timed["timing_mean_ms"] == pytest.approx(31.0)
+    assert "substitute C06" in timed["change"]
+    assert res["manifest"]["timing"]["images"]["subs_dir"] == str(subs)
+
+
+def test_substitute_timing_younger_than_24h_is_refused(env, tmp_path):
+    subs = tmp_path / "images_subs"
+    _write_img_timing(subs, "yolov8m", 512, "fp32", 2000, 31.0, YOUNG_UTC)
+    (tmp_path / "timing_images" / "yolo11n-seg_640_fp32_2400.json").unlink()
+    with pytest.raises(lb.LockboxError, match="24 h"):
+        env(changes=SUB_CHANGE, subs=subs)
+
+
+def test_drop_removes_the_configuration_from_the_predictions(env, tmp_path):
+    res = env(changes="drop C03 - cannot be run\n")
+    pred = res["pred"]
+    assert "C03" not in set(pred["id"]) and len(pred) == 23 * 2
+    assert "C03" not in set(res["expected"]["id"])
+    assert "C03" not in {c["id"] for c in res["manifest"]["configs"]}
+    assert any("drop C03" in line for line in res["manifest"]["holdout_changes"]["lines"])
+
+
+def test_check_disjoint_r8_refuses_an_lm_holdout_stem_in_the_training_set():
+    t = pd.read_csv(r7.OUT / "mode_a_configs_r7.csv")
+    lm_ok = [("H21", "llama-250m", "fp32", 256, 2400)]
+    lockbox7.check_disjoint_r8(t, lockbox7.all_candidate_configs()[:0], lm_ok)
+    with pytest.raises(lb.LockboxError, match="H99"):
+        lockbox7.check_disjoint_r8(t, [], lm_ok + [("H99", "smollm2-135m", "fp32", 256, 2400)])
+    lmt = pd.DataFrame({"model": ["llama-250m"], "base_model": ["llama-250m"]})
+    with pytest.raises(lb.LockboxError, match="H21"):
+        lockbox7.check_disjoint_r8(t, [], lm_ok, lm_table=lmt)
+
+
+def test_default_timing_folders_include_images_subs(env, tmp_path):
+    import shutil
+    root = tmp_path / "data_root" / "r8" / "timing" / "r8_d1"
+    shutil.copytree(tmp_path / "timing_images", root / "images")
+    shutil.copytree(tmp_path / "timing_missions", root / "missions")
+    (root / "images" / "yolo11n-seg_640_fp32_2400.json").unlink()
+    _write_img_timing(root / "images_subs", "yolov8m", 512, "fp32", 2000, 31.0, EXACT_24H_UTC)
+    res = env(changes=SUB_CHANGE, defaults=True, out=tmp_path / "f_default")
+    c06 = res["pred"][(res["pred"]["id"] == "C06") & (res["pred"]["request"] == "timed")].iloc[0]
+    assert c06["model"] == "yolov8m" and c06["timing_mean_ms"] == pytest.approx(31.0)

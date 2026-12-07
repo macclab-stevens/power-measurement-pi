@@ -32,6 +32,7 @@ import runlog
 import soak_r8
 import tiers
 
+TRAINED = frozenset({"conv_kxk", "conv_1x1", "matmul", "norm", "act", "pool", "elementwise", "memory"})
 PLANNED_START = "2026-12-11T21:00:00+00:00"
 VALID_TIMING_UTC = "2026-12-10T21:00:00+00:00"  # exact 24h before planned_start
 YOUNG_TIMING_UTC = "2026-12-10T21:01:00+00:00"
@@ -216,6 +217,7 @@ def env(tmp_path: Path, monkeypatch, precomputed_fits):
             manifests_dir=man_dir, changes_md=tmp_path / "changes.md",
             timing_images=t_img, timing_missions=t_mis, peak_model_path=peak_csv, composers=_composers(),
             lm_json=lm_json, op_graph_dirs=og_dirs, precomputed_fits=precomputed_fits,
+            trained_classes=TRAINED,
         )
         return lmhold2.freeze(
             planned_start=PLANNED_START, out=tmp_path / "frozen_llm", frozen_dir=frozen_v, dry_run=True,
@@ -299,3 +301,26 @@ def test_lm_young_timing_refused(env):
     """LM timing younger than 24 h at planned_start raises LockboxError."""
     with pytest.raises(lb.LockboxError, match="24 h"):
         env(lm_utc=YOUNG_TIMING_UTC)
+
+
+# ---------------------------------------------------------------- fix round 1, item E4: model attributes are read directly
+
+class _BareLM:
+    """An LM stand-in with the metadata `tiers.lm_context` needs but no `seen_` / `band_source_`."""
+    r7_meta_ = {"calibrated_ok": True, "gated_quants": ["fp32", "int8-dynamic"]}
+    r8_meta_ = r7_meta_
+    band_ = 0.3
+
+    def predict(self, *a, **k):
+        return {"prefill_P_W": 5.0, "decode_P_W": 4.0, "prefill_ms_per_token": 10.0, "decode_ms_per_token": 20.0}
+
+
+def test_missing_seen_attribute_is_an_error_not_a_default():
+    with pytest.raises(AttributeError, match="seen_"):
+        lmhold2._lm_tier_pair("spec", "llama-250m", "fp32", 256, 2400, 4, _BareLM(), {}, {"llm_blind_candidate": True})
+
+
+def test_missing_band_source_attribute_is_an_error_not_a_default():
+    cfg = ("H21", "llama-250m", "fp32", 256, 2400)
+    with pytest.raises(AttributeError, match="band_source_"):
+        lmhold2._config_rows(cfg, _BareLM(), {}, {"llm_blind_candidate": True, "llm_calibrated_enabled": True})

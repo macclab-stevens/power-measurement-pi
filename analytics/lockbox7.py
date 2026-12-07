@@ -86,6 +86,10 @@ def _sha(path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def _text_sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def _rec(path) -> dict:
     return {"path": str(path), "sha256": _sha(path)}
 
@@ -144,11 +148,13 @@ def _cfg_dict(cid: str, run_m: str, short: str, sz: int, mhz: int, q: str, grp: 
 
 
 def lockbox_configs(changes: dict | None = None) -> list[dict]:
-    """Return the 24 frozen lockbox-7 vision configurations after applying any documented substitutions."""
+    """Return the frozen lockbox-7 vision configurations (24 less any dropped) after applying any documented substitutions."""
     h = host()
     ch = changes or {"substitute": set(), "drop": set(), "no_timing": set()}
     out = []
     for cid, run_m, short, sz, mhz, q, grp in h.LOCKBOX7:
+        if cid in ch["drop"]:                      # a dropped configuration is not predicted (as lockbox6 does); the change line stays in the manifest
+            continue
         notes = []
         if cid in ch["substitute"]:
             sub = h.SUBSTITUTES[cid]
@@ -156,8 +162,6 @@ def lockbox_configs(changes: dict | None = None) -> list[dict]:
             notes.append(f"substitute {cid} -> {short}@{sz}")
         if cid in ch["no_timing"]:
             notes.append(f"no timing file for {cid}")
-        if cid in ch["drop"]:
-            notes.append(f"drop {cid}")
         out.append(_cfg_dict(cid, run_m, short, sz, mhz, q, grp, "; ".join(notes)))
     return out
 
@@ -202,8 +206,10 @@ def usable_timings(configs: list[dict], timings: dict, changes: dict) -> dict:
     return ok
 
 
-def check_disjoint_r8(table: pd.DataFrame, configs: list[dict], lm_cfgs: list) -> None:
-    """Refuse if any holdout-2 vision config overlaps the R8 training table or uses a holdout-2 source."""
+def check_disjoint_r8(table: pd.DataFrame, configs: list[dict], lm_cfgs: list, lm_table: pd.DataFrame | None = None) -> None:
+    """Refuse if any holdout-2 vision config overlaps the R8 training table, the training table uses a holdout-2 source, or a holdout-2 LM
+    configuration (`(id, stem, quant, seq, mhz)`) has a stem among the R8 LM training stems (`r8freeze.LM_TRAIN_STEMS_R8` and, when given,
+    the stems of `lm_table`)."""
     h = host()
     r8freeze._check_r8_sources(table, "check_disjoint_r8")
     train_keys = {
@@ -221,7 +227,12 @@ def check_disjoint_r8(table: pd.DataFrame, configs: list[dict], lm_cfgs: list) -
         bad_id = sorted(cid for cid in ids if cid.startswith(("lockbox7_", "mission4_", "lmhold2_")))
         if bad_id:
             raise lb.LockboxError(f"training table contains holdout-2 cell id(s): {bad_id[:5]}")
-    del lm_cfgs  # LM disjointness verified via normalized stems in `lmhold2` / `matrix_r8h`
+    train_stems = set(r8freeze.LM_TRAIN_STEMS_R8)
+    if lm_table is not None:
+        train_stems |= set(lm_table["model"].astype(str)) | (set(lm_table["base_model"].astype(str)) if "base_model" in lm_table.columns else set())
+    bad_lm = sorted(str(c[0]) for c in lm_cfgs if str(c[1]) in train_stems)
+    if bad_lm:
+        raise lb.LockboxError(f"holdout-2 LM configuration(s) {bad_lm} use a stem of the R8 LM training set")
 
 
 def expected_tiers(cid: str, quant: str, group: str, rules: dict) -> dict:
@@ -318,7 +329,7 @@ def predict_lockbox(bundle: dict, configs: list[dict], timings: dict, seen: dict
                 "unchecked": t.unchecked,
                 "timing_mean_ms": float(rec.t_mean_ms) if rec is not None else np.nan,
                 "timing_sha256": rec.sha256 if rec is not None else "",
-                "p7_2_status": p7_2_st if p7_2_st else ("" if not latest_timing_utc else ""),
+                "p7_2_status": p7_2_st,
                 "change": c["change"],
             })
     return pd.DataFrame(rows, columns=PRED_COLS)
@@ -469,30 +480,19 @@ def _input_records(configs: list[dict], lm_json_path: Path | None) -> dict[str, 
 
 
 def _resolve_composers(cat, der, t: pd.DataFrame, compos: dict | None, rules: dict) -> dict:
+    """The mission-side models: `compos` as given, else the R8 builders on the catalogue (`r8freeze.composers_r8`) plus the fitted soak model
+    when `rules["soak_enabled"]`. No stub, no default: a missing catalogue, key or file raises."""
     if compos is not None:
         return dict(compos)
-    ok = set()
-    if cat is not None and der is not None:
-        ok = r8data.r8_qc_primary(cat, der)
-    idle7 = lockbox6.load_idle_table() if hasattr(lockbox6, "load_idle_table") else lockbox4.idle_table(cat)
-    comp = {
-        "idle": idle7,
-        "offsets": r7freeze.offsets(cat, idle7) if hasattr(r7freeze, "offsets") else None,
-        "load_model": r7freeze.cold_start_model_r7(cat, ok),
-        "idle_model": mission.IdleModel({}, (0.0, 0.0), 0.1, {}),
-        "swap_model": mission.LoadModel({}, 0.1, (0.0, 0.0)),
-        "share": lockbox4.harness_shares(cat) if hasattr(lockbox4, "harness_shares") else {"nov2026": 0.05},
-        "r6_idle": None,
-        "idle_describe": "from catalogue",
-        "swap_cells": [],
-        "soak_model": None,
-    }
-    if rules.get("soak_enabled", True):
+    if cat is None or der is None:
+        raise lb.LockboxError("the R8 mission-side models are fitted on the catalogue: cat and der are required when no composers are given")
+    comp = r8freeze.composers_r8(cat, der, t, r8data.r8_qc_primary(cat, der))
+    comp["soak_model"] = None
+    if rules["soak_enabled"]:
         soak_p = r8.OUT / "soak_model.json"
         if not soak_p.is_file():
             raise lb.LockboxError(f"soak_enabled is True, but {soak_p} is missing")
-        st = json.loads(soak_p.read_text())
-        comp["soak_model"] = soak_r8.SoakModel.from_state(st)
+        comp["soak_model"] = soak_r8.SoakModel.from_state(json.loads(soak_p.read_text()))
     return comp
 
 
@@ -522,6 +522,8 @@ def prepare_freeze(
     matrix_path=None,
     op_graph_dirs=None,
     precomputed_fits: dict | None = None,
+    trained_classes=None,
+    timing_images_subs=None,
 ) -> dict:
     """Validate every precondition and build all frozen R8 vision/mission artifacts in memory."""
     out_dir = Path(out or OUT)
@@ -568,16 +570,23 @@ def prepare_freeze(
     changes = parse_changes(changes_md or r8freeze.HOLDOUT_CHANGES)
     configs = lockbox_configs(changes)
 
-    if timing_images is None or timing_missions is None:
-        r8_troot = settings.data_dir() / "r8" / "timing" / "r8_d1"
-        timing_images = Path(timing_images or (r8_troot / "images"))
-        timing_missions = Path(timing_missions or (r8_troot / "missions"))
-    else:
-        timing_images = Path(timing_images)
-        timing_missions = Path(timing_missions)
+    r8_troot = settings.data_root() / "r8" / "timing" / "r8_d1"
+    if timing_images is None:
+        timing_images = r8_troot / "images"
+        if timing_images_subs is None:
+            timing_images_subs = r8_troot / "images_subs"
+    timing_images = Path(timing_images)
+    timing_missions = Path(timing_missions or (r8_troot / "missions"))
+    subs_dir = Path(timing_images_subs) if timing_images_subs is not None else None
 
     warns: list = []
     img_t = calibrated.load_timing_by_clock(timing_images, warns, quants=r7freeze.TIMING_QUANTS)
+    if subs_dir is not None and subs_dir.is_dir():                      # the timings of the pre-registered substitutes (P8-5)
+        sub_t = calibrated.load_timing_by_clock(subs_dir, warns, quants=r7freeze.TIMING_QUANTS)
+        both = sorted(set(img_t) & set(sub_t))
+        if both:
+            raise lb.LockboxError(f"timing record(s) {both} exist in both {timing_images} and {subs_dir}")
+        img_t = {**img_t, **sub_t}
     mis_t = calibrated.load_timing_by_clock(timing_missions, warns, quants=r7freeze.TIMING_QUANTS)
     if not img_t:
         raise lb.LockboxError(f"no usable image timing records in {timing_images}")
@@ -607,10 +616,12 @@ def prepare_freeze(
         r7.check_pins()
         cat, der = r7._inputs()
         tbl, _ = r8data.build_r8_table((cat, der))
+        if lm_table is None:
+            _, lm_table = r8data.build_r8_lm((cat, der))
     else:
         tbl = table.copy()
 
-    check_disjoint_r8(tbl, all_candidate_configs(), h.LM_HOLDOUT2)
+    check_disjoint_r8(tbl, all_candidate_configs(), h.LM_HOLDOUT2, lm_table)
     pf = precomputed_fits or {}
     ctx = r8freeze.fit_ctx_r8(
         tbl, None, rules, calibration=cal, lm_table=lm_table,
@@ -618,6 +629,7 @@ def prepare_freeze(
         nested_p=pf.get("nested_p"),
         slomo_df=pf.get("slomo_df"),
         nest_loco=pf.get("nest_loco"),
+        trained_classes=trained_classes,
     )
 
     cand_models = {(c["model"], int(c["imgsz"])) for c in all_candidate_configs()}
@@ -661,6 +673,33 @@ def prepare_freeze(
     exp_df = expected_vs_frozen(pred, {c["id"]: c for c in configs}, rules)
 
     mat_path = Path(matrix_path) if matrix_path is not None else Path(h.__file__).resolve()
+    rules_text = json.dumps(rules, indent=2, sort_keys=True) + "\n"
+    pm_text = pm_df.to_csv(index=False)
+    inputs = _input_records(configs, lm_json_p)
+    hf_configs = _hf_config_records()
+    pins = {                                     # what `lmhold2` pins; the files are written after every check of both freezes has passed
+        "peak_model": {"path": str(P["peak_model"]), "sha256": _text_sha(pm_text)},
+        "matrix_r8h": _rec(mat_path),
+        "hf_configs": hf_configs,
+        "manifests_r8": manifests,
+        "missions": {n: {"path": f"host/missions/{n}.json", "sha256": sh} for n, sh in sorted(pshas.items())},
+        "inputs": inputs,
+    }
+    # every text this freeze writes is checked for forbidden wording before the first write
+    for name, text in (
+        (FILES["pred"], pred.to_csv(index=False)),
+        (FILES["mission"], mpred.to_csv(index=False)),
+        (FILES["peaks"], pk_df.to_csv(index=False)),
+        (FILES["expected"], exp_df.to_csv(index=False)),
+        (FILES["table"], tbl.to_csv(index=False)),
+        (FILES["peak_model"], pm_text),
+        (FILES["rules"], rules_text),
+        ("protocol amendment", amend_txt),
+        ("holdout changes", "\n".join(changes["lines"])),
+        ("timing warnings", "\n".join(map(str, warns))),
+        ("configs", json.dumps([{k: v for k, v in c.items() if k != "key"} for c in configs], default=str)),
+    ):
+        r8freeze.check_no_forbidden_wording(text, name)
     return {
         "seed": seed,
         "margin": float(margin),
@@ -696,8 +735,13 @@ def prepare_freeze(
         "mission": mpred,
         "peaks": pk_df,
         "expected": exp_df,
-        "inputs": _input_records(configs, lm_json_p),
-        "hf_configs": _hf_config_records(),
+        "inputs": inputs,
+        "hf_configs": hf_configs,
+        "pins": pins,
+        "rules_text": rules_text,
+        "peak_model_text": pm_text,
+        "rules_rec": {"path": str(P["rules"]), "sha256": _text_sha(rules_text)},
+        "timing_images_subs": subs_dir,
     }
 
 
@@ -708,8 +752,8 @@ def write_freeze(prep: dict) -> dict:
     P = prep["P"]
 
     prep["table"].to_csv(P["table"], index=False)
-    prep["peak_model"].to_csv(P["peak_model"], index=False)
-    P["rules"].write_text(json.dumps(prep["rules"], indent=2, sort_keys=True) + "\n")
+    P["peak_model"].write_text(prep["peak_model_text"])
+    P["rules"].write_text(prep["rules_text"])
     prep["pred"].to_csv(P["pred"], index=False)
     prep["mission"].to_csv(P["mission"], index=False)
     prep["peaks"].to_csv(P["peaks"], index=False)
@@ -753,6 +797,7 @@ def write_freeze(prep: dict) -> dict:
         "timing": {
             "images": {
                 "dir": str(prep["timing_images"]),
+                "subs_dir": None if prep["timing_images_subs"] is None else str(prep["timing_images_subs"]),
                 "files": {
                     f"{(k[0][0] if isinstance(k[0], tuple) else k[0])}|{(k[0][1] if isinstance(k[0], tuple) else k[1])}|{(k[0][2] if isinstance(k[0], tuple) else k[2])}|{v.clock_mhz}": {
                         "path": v.source, "sha256": v.sha256, "started_utc": v.started_utc
@@ -781,8 +826,6 @@ def write_freeze(prep: dict) -> dict:
         "code": checks.code_pin(),
     }
     man_text = json.dumps(man, indent=2, sort_keys=True, default=str) + "\n"
-    for p in (P["pred"], P["mission"], P["peaks"], P["expected"], P["rules"]):
-        r8freeze.check_no_forbidden_wording(p.read_text(), p.name)
     r8freeze.check_no_forbidden_wording(man_text, P["manifest"].name)
     P["manifest"].write_text(man_text)
 

@@ -66,7 +66,7 @@ def _sha(path) -> str:
 
 def verify_pins(
     man: dict,
-    peak_path: Path,
+    peak_path: Path | None,
     matrix_path: Path,
     stems: list[str],
     gens: list,
@@ -82,7 +82,10 @@ def verify_pins(
         else:
             checks_list.append((name, path, rec))
 
-    _add("peak_model", peak_path, man.get("peak_model"))
+    if peak_path is not None:
+        _add("peak_model", peak_path, man.get("peak_model"))
+    elif not isinstance(man.get("peak_model"), dict) or not man["peak_model"].get("sha256"):      # not on disk yet: the pin record must exist
+        missing.append("peak_model")
     _add("matrix_r8h", matrix_path, man.get("matrix_r8h"))
 
     hf = man.get("hf_configs") or {}
@@ -135,7 +138,7 @@ def _lm_tier_pair(
 ) -> tuple[tiers.Tier, tiers.Tier, bool]:
     """Return `(freeze_tier, quote_tier, is_blind_candidate)` for an LM configuration."""
     lm_eff = r8freeze._lm_with_r7_meta(lm_model)
-    stems = sorted({m for m, _ in getattr(lm_eff, "seen_", ())}) or r8freeze.LM_TRAIN_STEMS_R8
+    stems = sorted({m for m, _ in lm_eff.seen_})
     lm_fields = tiers.lm_context(lm_eff, lmt if request == "timed" else {}, mhz)
     base_ctx = tiers.Context(**lm_fields, **r7freeze.lm_support_fields(stems))
     r8_ctx = tiers_r8.tier_context_r8(base_ctx, rules, ())
@@ -161,7 +164,7 @@ def _config_rows(
     key = (stem, seq, quant, mhz)
     pred = lm_model.predict(stem, quant, seq, mhz, threads)
     band = float(lm_model.band_)
-    src = str(getattr(lm_model, "band_source_", "lomo"))
+    src = str(lm_model.band_source_)
     gap = lmhold._timed_gap(key, lmt, uncal or {})
     rec = None if gap else lmt.get(key)
     rows: list[dict] = []
@@ -187,7 +190,7 @@ def _config_rows(
             mj = ms * w
             mj_unr = mj if (request == "timed" and rec is not None) else (ms_pred * w)
             flags = [src]
-            if (stem, quant) not in getattr(lm_model, "seen_", set()):
+            if (stem, quant) not in lm_model.seen_:
                 flags.append(f"LM {stem} {quant} unseen")
             if request == "timed" and rec is not None:
                 flags.append("calibrated LM rate")
@@ -248,7 +251,7 @@ def _mission_rows(
     prof = mission.expand_profile(json.loads(mp.read_text()), mhz, "full", bundle["ctx"].rig, "swap", quant=quant)
     lm_eff = r8freeze._lm_with_r7_meta(lm_model)
     unres = copy.copy(lm_eff)
-    unres.r7_meta_ = {**(getattr(lm_eff, "r7_meta_", None) or getattr(lm_eff, "r8_meta_", {})), "calibrated_ok": True}
+    unres.r7_meta_ = {**lm_eff.r8_meta_, "calibrated_ok": True}
     unres.r8_meta_ = dict(unres.r7_meta_)
 
     peri = bundle.get("peripheral")
@@ -332,7 +335,11 @@ def _peak_rows(rows: list[dict], peak_model: pd.DataFrame) -> list[dict]:
     return out
 
 
-def freeze(
+def _text_sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def prepare_freeze(
     *,
     planned_start: str,
     margin: float = 0.25,
@@ -344,8 +351,12 @@ def freeze(
     timing_lm=None,
     manifests_dir=None,
     matrix_path=None,
+    vision: dict | None = None,
 ) -> dict:
-    """Freeze all LLM holdout-2 config and mission predictions, writing CSVs and `lmhold2_frozen.json`."""
+    """Run every check of the LLM freeze and build all its artifacts in memory; nothing is written.
+
+    `vision`: the in-memory result of `lockbox7.prepare_freeze` (the vision files do not exist yet, so the bundle, rules, peak model and the
+    pins come from it); without it they are read from `frozen_dir` (the vision freeze already written)."""
     r8freeze.parse_planned_start(planned_start)
     if lockbox7.cells_exist():
         raise lb.LockboxError("lmhold2 / holdout-2 cells exist under data root; freeze must come before measurement")
@@ -355,20 +366,28 @@ def freeze(
         if (out_dir / name).exists():
             raise lb.LockboxError(f"{out_dir / name} already exists: freeze refuses to overwrite frozen predictions")
 
-    fdir = Path(frozen_dir or lockbox7.OUT)
-    man_path = fdir / lockbox7.FILES["manifest"]
-    rules_path = fdir / lockbox7.FILES["rules"]
-    peak_path = fdir / lockbox7.FILES["peak_model"]
-    for what, p in (("lockbox7_frozen.json", man_path), ("rules.json", rules_path), ("peak_model_r8.csv", peak_path)):
-        if not p.is_file():
-            raise lb.LockboxError(f"{what} missing at {p}: run lockbox7 freeze first")
+    if vision is None:
+        fdir = Path(frozen_dir or lockbox7.OUT)
+        man_path = fdir / lockbox7.FILES["manifest"]
+        rules_path = fdir / lockbox7.FILES["rules"]
+        peak_path = fdir / lockbox7.FILES["peak_model"]
+        for what, p in (("lockbox7_frozen.json", man_path), ("rules.json", rules_path), ("peak_model_r8.csv", peak_path)):
+            if not p.is_file():
+                raise lb.LockboxError(f"{what} missing at {p}: run lockbox7 freeze first")
+        rules = json.loads(rules_path.read_text())
+        bundle = r8freeze.load_bundle_r8(man_path)
+        pins = bundle["man"]
+        peak_model = peaks.load_peak_model(peak_path, explicit=True)
+        rules_rec = {"path": str(rules_path), "sha256": _sha(rules_path)}
+        peak_rec = {"path": str(peak_path), "sha256": _sha(peak_path)}
+        peak_check_path = peak_path
+    else:
+        rules, bundle, pins, peak_model = vision["rules"], vision["bundle"], vision["pins"], vision["peak_model"]
+        rules_rec, peak_rec, peak_check_path = vision["rules_rec"], pins["peak_model"], None
 
-    rules = json.loads(rules_path.read_text())
     if abs(float(rules["margin"]) - float(margin)) > 1e-12:
         raise lb.LockboxError(f"margin {margin} differs from frozen rules margin {rules['margin']}")
 
-    bundle = r8freeze.load_bundle_r8(man_path)
-    man0 = bundle["man"]
     lm_cal_rec = (bundle.get("calibration") or {}).get("lm") or {}
     if not lm_cal_rec.get("sha256"):
         raise lb.LockboxError("lockbox7_frozen.json has no calibration.lm sha256")
@@ -388,12 +407,12 @@ def freeze(
     mat_path = Path(matrix_path) if matrix_path is not None else default_matrix
     man_dir = Path(manifests_dir or r8freeze.MANIFESTS_DIR)
     pinned = verify_pins(
-        man0, peak_path, mat_path,
+        pins, peak_check_path, mat_path,
         sorted({c[1] for c in cfgs} | {m for m, _ in lm_model.seen_}),
         gens, man_dir,
     )
 
-    tdir = Path(timing_lm) if timing_lm is not None else (settings.data_dir() / "r8" / "timing" / "r8_d1" / "lm_holdout2")
+    tdir = Path(timing_lm) if timing_lm is not None else (settings.data_root() / "r8" / "timing" / "r8_d1" / "lm_holdout2")
     notes: list = []
     lmt_all = r8freeze.load_lm_timings_r8(tdir, notes, cal_path)
     if not lmt_all:
@@ -402,7 +421,6 @@ def freeze(
 
     uncal = {k: r for k, r in lmt_all.items() if not r.calibrated}
     lmt = {k: r for k, r in lmt_all.items() if r.calibrated}
-    peak_model = peaks.load_peak_model(peak_path, explicit=True)
 
     prows, krows, absent = [], [], []
     for cfg in cfgs:
@@ -423,11 +441,7 @@ def freeze(
     gen = pd.DataFrame(grows, columns=GEN_COLS)
     gen["i"] = gen["i"].astype("Int64")
     pk = pd.DataFrame(krows, columns=PEAK_COLS)
-
-    out_dir.mkdir(parents=True, exist_ok=True)
-    pred.to_csv(out_dir / PRED_NAME, index=False)
-    gen.to_csv(out_dir / GEN_NAME, index=False)
-    pk.to_csv(out_dir / PEAK_PRED_NAME, index=False)
+    texts = {PRED_NAME: pred.to_csv(index=False), GEN_NAME: gen.to_csv(index=False), PEAK_PRED_NAME: pk.to_csv(index=False)}
 
     man = {
         "schema": SCHEMA,
@@ -439,8 +453,8 @@ def freeze(
         "latest_timing_utc": latest_utc,
         "p7_2_status": "pending",
         "rules": rules,
-        "rules_file": {"path": str(rules_path), "sha256": _sha(rules_path)},
-        "peak_model": {"path": str(peak_path), "sha256": _sha(peak_path)},
+        "rules_file": rules_rec,
+        "peak_model": peak_rec,
         "lm_model": {
             "path": str(lm_json_p),
             "sha256": _sha(lm_json_p),
@@ -455,27 +469,39 @@ def freeze(
         "matrix_r8h": {"path": str(mat_path), "sha256": _sha(mat_path)},
         "manifests_r8": {g: {"path": str(man_dir / f"{g}.jsonl"), "sha256": _sha(man_dir / f"{g}.jsonl")} for g in ("lmh2", "lmgen2")},
         "no_timed_request": absent,
-        "predictions_sha256": _sha(out_dir / PRED_NAME),
-        "gen_predictions_sha256": _sha(out_dir / GEN_NAME),
-        "peak_predictions_sha256": _sha(out_dir / PEAK_PRED_NAME),
+        "predictions_sha256": _text_sha(texts[PRED_NAME]),
+        "gen_predictions_sha256": _text_sha(texts[GEN_NAME]),
+        "peak_predictions_sha256": _text_sha(texts[PEAK_PRED_NAME]),
         "code": checks.code_pin(),
     }
     man_txt = json.dumps(man, indent=2, sort_keys=True, default=str) + "\n"
-    for p in (out_dir / PRED_NAME, out_dir / GEN_NAME, out_dir / PEAK_PRED_NAME):
-        r8freeze.check_no_forbidden_wording(p.read_text(), p.name)
-    r8freeze.check_no_forbidden_wording(man_txt, MANIFEST_NAME)
-    (out_dir / MANIFEST_NAME).write_text(man_txt)
+    texts[MANIFEST_NAME] = man_txt
+    for name, text in texts.items():                                      # before the first write of either freeze
+        r8freeze.check_no_forbidden_wording(text, name)
+    return {"pred": pred, "gen": gen, "peaks": pk, "manifest": man, "out": out_dir, "texts": texts, "margin": float(margin), "dry_run": dry_run}
 
-    if not dry_run:
+
+def write_freeze(prep: dict) -> dict:
+    """Write the prepared LLM freeze files (`prepare_freeze`); the checks have all passed already."""
+    out_dir: Path = prep["out"]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for name in (PRED_NAME, GEN_NAME, PEAK_PRED_NAME, MANIFEST_NAME):
+        (out_dir / name).write_text(prep["texts"][name])
+    if not prep["dry_run"]:
         runlog.append({
             "command": "lmhold2-freeze",
-            "margin": float(margin),
+            "margin": prep["margin"],
             "manifest_sha256": _sha(out_dir / MANIFEST_NAME),
-            "predictions_sha256": man["predictions_sha256"],
-            "n_rows": len(pred),
-            "n_gen_rows": len(gen),
+            "predictions_sha256": prep["manifest"]["predictions_sha256"],
+            "n_rows": len(prep["pred"]),
+            "n_gen_rows": len(prep["gen"]),
         })
-    return {"pred": pred, "gen": gen, "peaks": pk, "manifest": man, "out": out_dir}
+    return {"pred": prep["pred"], "gen": prep["gen"], "peaks": prep["peaks"], "manifest": prep["manifest"], "out": out_dir}
+
+
+def freeze(**kwargs) -> dict:
+    """Validate, build, and write the frozen LLM holdout-2 artifacts (the vision freeze must already be on disk, or pass `vision=`)."""
+    return write_freeze(prepare_freeze(**kwargs))
 
 
 def build_parser() -> argparse.ArgumentParser:

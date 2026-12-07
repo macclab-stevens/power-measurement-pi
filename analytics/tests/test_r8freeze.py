@@ -32,6 +32,7 @@ import runlog
 import soak_r8
 import tiers
 
+TRAINED = frozenset({"conv_kxk", "conv_1x1", "matmul", "norm", "act", "pool", "elementwise", "memory"})
 PLANNED_START = "2026-12-11T21:00:00+00:00"
 VALID_TIMING_UTC = "2026-12-10T20:00:00+00:00"  # 25 h before planned_start
 
@@ -276,6 +277,7 @@ def _build_dry_env(tmp_path: Path, monkeypatch, r7_tables, *, timing_utc: str = 
         "log_calls": log_calls,
         "op_graph_dirs": _extra_opgraph_dirs(tmp_path),
         "precomputed_fits": precomputed_fits,
+        "trained_classes": TRAINED,
     }
 
 
@@ -288,7 +290,7 @@ def r7_tables():
 def r8_ctx(r7_tables):
     t, lmt = r7_tables
     cal = {"scale": 1.0, "offset_ms": 0.0, "rel": 0.04, "sha256": "0" * 64, "flags": []}
-    return r8freeze.fit_ctx_r8(t, None, dict(ALL_MET_RULES), calibration=cal, lm_table=lmt)
+    return r8freeze.fit_ctx_r8(t, None, dict(ALL_MET_RULES), calibration=cal, lm_table=lmt, trained_classes=TRAINED)
 
 
 @pytest.fixture(scope="module")
@@ -330,8 +332,8 @@ def test_seen_band_max_fallback_widens_conformal_band(r7_tables):
     """When S-seen falls back to 'max', C1 widens qcf_seen to max residual (>= conformal)."""
     t, lmt = r7_tables
     cal = {"scale": 1.0, "offset_ms": 0.0, "rel": 0.04, "sha256": "0" * 64, "flags": []}
-    ctx_cf = r8freeze.fit_ctx_r8(t, None, dict(ALL_MET_RULES), calibration=cal, lm_table=lmt)
-    ctx_mx = r8freeze.fit_ctx_r8(t, None, {**ALL_MET_RULES, "seen_band": "max"}, calibration=cal, lm_table=lmt)
+    ctx_cf = r8freeze.fit_ctx_r8(t, None, dict(ALL_MET_RULES), calibration=cal, lm_table=lmt, trained_classes=TRAINED)
+    ctx_mx = r8freeze.fit_ctx_r8(t, None, {**ALL_MET_RULES, "seen_band": "max"}, calibration=cal, lm_table=lmt, trained_classes=TRAINED)
     assert ctx_mx.qcf_seen >= ctx_cf.qcf_seen
 
 
@@ -455,7 +457,7 @@ def test_freeze_dry_run_writes_only_under_out_root(r7_tables, precomputed_fits, 
         peak_model_path=env["peak_csv"],
         composers=env["composers"],
         op_graph_dirs=env["op_graph_dirs"],
-        precomputed_fits=env["precomputed_fits"],
+        precomputed_fits=env["precomputed_fits"], trained_classes=env["trained_classes"],
     )
 
     assert env["protocol_md"].read_text() == proto_before
@@ -498,7 +500,7 @@ def test_manifest_pins_and_tamper_detection(r7_tables, precomputed_fits, tmp_pat
         composers=env["composers"],
         matrix_path=pinned_matrix,
         op_graph_dirs=env["op_graph_dirs"],
-        precomputed_fits=env["precomputed_fits"],
+        precomputed_fits=env["precomputed_fits"], trained_classes=env["trained_classes"],
     )
 
     man_path = out_root / "frozen" / "lockbox7_frozen.json"
@@ -589,7 +591,7 @@ def test_freeze_refusals(r7_tables, precomputed_fits, tmp_path, monkeypatch, cas
             amendment=env["amendment"], protocol_md=env["protocol_md"], manifests_dir=env["manifests_dir"],
             changes_md=env["changes_md"], timing_images=env["timing_images"], timing_missions=env["timing_missions"],
             peak_model_path=env["peak_csv"], composers=env["composers"], matrix_path=pinned_matrix,
-            op_graph_dirs=env["op_graph_dirs"], precomputed_fits=env["precomputed_fits"],
+            op_graph_dirs=env["op_graph_dirs"], precomputed_fits=env["precomputed_fits"], trained_classes=env["trained_classes"],
         )
         pinned_matrix.write_text("# altered after vision freeze")
         with pytest.raises(lb.LockboxError, match=pinned_matrix.name):
@@ -628,7 +630,7 @@ def test_freeze_refusals(r7_tables, precomputed_fits, tmp_path, monkeypatch, cas
             composers=env["composers"],
             check_git=True,
             op_graph_dirs=env["op_graph_dirs"],
-            precomputed_fits=env["precomputed_fits"],
+            precomputed_fits=env["precomputed_fits"], trained_classes=env["trained_classes"],
         )
 
     if case not in ("frozen_output_exists", "pin_differs"):
@@ -676,3 +678,285 @@ def test_cli_r8_freeze_wiring(tmp_path, monkeypatch):
     assert captured["planned_start"] == PLANNED_START
     assert captured["dry_run"] is True
     assert captured["out_root"] == str(tmp_path / "dry")
+
+
+# ---------------------------------------------------------------- fix round 1, item A: R8 mission-side builders
+
+import deploy  # noqa: E402
+import lockbox5  # noqa: E402
+import r8data  # noqa: E402
+
+
+@pytest.mark.parametrize("bad", [("lockbox7",), ("v1",), ("mission4",), ("v2",), ("lockbox",), ("lmhold2",)])
+def test_check_sources_r8_refuses_prefix_and_holdout2(bad):
+    with pytest.raises(lb.LockboxError):
+        r8freeze.check_sources_r8(bad, "x")
+
+
+def test_check_sources_r8_accepts_training_and_r7_holdouts():
+    r8freeze.check_sources_r8(r8data.R8_TRAIN_SOURCES, "x")
+    r8freeze.check_sources_r8(r8data.R8_MISSION_SOURCES, "x")
+    r8freeze.check_sources_r8(("lockbox6", "mission3", "lmhold", "r8a", "r8lm", "r8soak"), "x")
+
+
+def _syn_cat_der():
+    rows, drows = [], []
+    for i, (rig, mhz, base) in enumerate([("nov2026", 2400, 3.0), ("nov2026", 2400, 3.2), ("nov2026", 2000, 2.8), ("nov2026", 2000, 2.9)]):
+        rows.append({"cell_id": f"c{i}", "source": "r8a", "rig": rig, "governor": "pinned", "cpu_mhz": mhz, "fan_mode": "full", "path": "p"})
+        drows.append({"cell_id": f"c{i}", "baseline_W": base})
+    rows.append({"cell_id": "cx", "source": "lockbox7", "rig": "nov2026", "governor": "pinned", "cpu_mhz": 1500, "fan_mode": "full", "path": "p"})
+    drows.append({"cell_id": "cx", "baseline_W": 9.0})
+    return pd.DataFrame(rows), pd.DataFrame(drows)
+
+
+def test_train_idle_table_r8_reads_only_r8_sources_and_guards():
+    cat, der = _syn_cat_der()
+    ok = set(cat["cell_id"])
+    tab = r8freeze.train_idle_table_r8(cat, der, ok)
+    assert set(tab["cpu_key"]) == {"2400", "2000"}
+    assert tab["P_idle_W"].between(2.8, 3.2).all()
+    with pytest.raises(lb.LockboxError):
+        r8freeze.train_idle_table_r8(cat, der, ok, sources=("lockbox7",))
+    with pytest.raises(lb.LockboxError):
+        r8freeze.train_idle_table_r8(cat, der, set())
+
+
+def test_cold_start_model_r8_guard_and_empty(monkeypatch):
+    cat, der = _syn_cat_der()
+    with pytest.raises(lb.LockboxError):
+        r8freeze.cold_start_model_r8(cat, der, pd.DataFrame(), set(), sources=("mission4",))
+    monkeypatch.setattr(r7, "deploy_cells", lambda cat, sources=None, models=None: cat.iloc[:0])
+    monkeypatch.setattr(mission, "load_rows", lambda cells, pe, params: pd.DataFrame())
+    with pytest.raises(lb.LockboxError):
+        r8freeze.cold_start_model_r8(cat, der, pd.DataFrame({"config_key": [], "base_model": []}), set())
+
+
+def test_fit_swap_idle_r8_guard_and_empty(monkeypatch):
+    cat, _ = _syn_cat_der()
+    with pytest.raises(lb.LockboxError):
+        r8freeze.fit_swap_idle_r8(cat, pd.DataFrame(), {}, sources=("lockbox7",))
+    monkeypatch.setattr(lockbox5, "mission_cells", lambda c, s: c.iloc[:0])
+    monkeypatch.setattr(mission, "swap_rows", lambda mc, p: pd.DataFrame())
+    monkeypatch.setattr(mission, "idle_rows", lambda mc, i: pd.DataFrame())
+    with pytest.raises(lb.LockboxError):
+        r8freeze.fit_swap_idle_r8(cat, pd.DataFrame(), {})
+
+
+def _load_frame(n=4, scale=1.0):
+    rows = []
+    for i, bm in enumerate(["resnet50", "resnet18", "mbv3l", "yolo11n"][:n]):
+        for mhz in (1500, 2400):
+            p = (10 + 7 * i) * 1e6
+            rows.append({"cell_id": f"{bm}{mhz}", "base_model": bm, "imgsz": 224, "precision": "fp32", "cpu_mhz": mhz, "params": p,
+                         "E_load_J": scale * (0.5 + 1e-7 * p) * (1 + 0.2 * (mhz == 1500)), "t_load_s": scale * (0.2 + 4e-8 * p)})
+    return pd.DataFrame(rows)
+
+
+def _idle_frame():
+    rows = []
+    for ci, ck in enumerate(["2400", "2000"] * 3):
+        for t in range(6, 66, 2):
+            rows.append({"cell_id": f"i{ci}", "profile": "p", "label": "mission:1:idle", "cpu_key": ck, "t_s": float(t), "w_s": 1.0,
+                         "P_W": 3.0 * (0.8 + 0.2 * math.exp(-t / 20.0)), "P0_W": 3.0})
+    return pd.DataFrame(rows)
+
+
+def test_composers_r8_returns_fitted_models(monkeypatch):
+    cat, der = _syn_cat_der()
+    ok = {c for c in cat["cell_id"] if c != "cx"}
+    lf = _load_frame()
+    cells = pd.DataFrame({"cell_id": ["a"], "path": ["p"], "base_model": ["m"], "imgsz": [224], "precision": ["fp32"], "cpu_mhz": [2400]})
+    monkeypatch.setattr(r7, "deploy_cells", lambda cat, sources=None, models=None: cells)
+    monkeypatch.setattr(mission, "cell_phase_energy", lambda p: None)
+    monkeypatch.setattr(mission, "load_rows", lambda cells, pe, params: lf)
+    monkeypatch.setattr(lockbox5, "mission_cells", lambda c, s: pd.DataFrame({"cell_id": ["m1", "m2"]}))
+    monkeypatch.setattr(mission, "swap_rows", lambda mc, p: lf)
+    monkeypatch.setattr(mission, "swap_training", lambda sw: sw)
+    monkeypatch.setattr(mission, "idle_rows", lambda mc, i: _idle_frame())
+    monkeypatch.setattr(mission, "table_params", lambda t: {})
+    seen_cells = {}
+    monkeypatch.setattr(deploy, "cell_table", lambda keep, der, qc: seen_cells.update(keep=keep) or keep)
+    monkeypatch.setattr(deploy, "fan_offsets", lambda ct: {"assumption": "x", "auto": {"active_W": 0.1}})
+    monkeypatch.setattr(mission, "harness_share", lambda rig, t: 0.07)
+    table = pd.DataFrame({"config_key": ["resnet50|fp32|224|1|4|2400|full"], "base_model": ["resnet50"], "params": [1e7], "rig": ["nov2026"]})
+
+    comp = r8freeze.composers_r8(cat, der, table, ok)
+
+    assert isinstance(comp["load_model"], mission.LoadModel) and comp["load_model"].coef["E"].size
+    assert isinstance(comp["swap_model"], mission.LoadModel) and comp["swap_model"].coef["t"].size
+    assert isinstance(comp["idle_model"], mission.IdleModel) and comp["idle_model"].params
+    assert comp["load_model"].params != {} and comp["idle_model"].pooled != (0.0, 0.0)
+    assert comp["idle_model"].q != 0.1
+    assert comp["share"] == {rig: 0.07 for rig in mission.RIGS}
+    assert comp["offsets"]["assumption"] == "x"
+    assert set(seen_cells["keep"]["source"]) == {"r8a"}                      # PREFIX and holdout-2 sources never reach the offsets
+    assert comp["swap_cells"] == ["m1", "m2"] and comp["swap_rows"] == len(lf)
+    assert isinstance(comp["idle_describe"], dict)
+    assert not comp["idle"].empty
+
+
+# ---------------------------------------------------------------- fix round 1, item B: fit_ctx_r8 inputs are required
+
+def test_fit_ctx_r8_missing_calibration_file_raises(r7_tables, tmp_path, monkeypatch):
+    t, _ = r7_tables
+    monkeypatch.setattr(r8freeze, "CALIBRATION", tmp_path / "absent.json")
+    with pytest.raises(lb.LockboxError, match="calibration"):
+        r8freeze.fit_ctx_r8(t, None, dict(ALL_MET_RULES), trained_classes=TRAINED)
+
+
+def test_fit_ctx_r8_missing_or_empty_trained_classes_raise(r7_tables, tmp_path, monkeypatch):
+    import lockbox6
+    t, _ = r7_tables
+    cal = {"scale": 1.0, "offset_ms": 0.0, "rel": 0.04, "sha256": "0" * 64, "flags": []}
+    monkeypatch.setattr(lockbox6, "R6OPS_DIR", lambda: tmp_path / "no_such_folder")
+    with pytest.raises(lb.LockboxError, match="op-class"):
+        r8freeze.fit_ctx_r8(t, None, dict(ALL_MET_RULES), calibration=cal)
+    with pytest.raises(lb.LockboxError, match="empty"):
+        r8freeze.fit_ctx_r8(t, None, dict(ALL_MET_RULES), calibration=cal, trained_classes=frozenset())
+    (tmp_path / "ops").mkdir()
+    monkeypatch.setattr(lockbox6, "R6OPS_DIR", lambda: tmp_path / "ops")
+    monkeypatch.setattr(r8freeze.r7freeze, "trained_op_classes", lambda d: frozenset())
+    with pytest.raises(lb.LockboxError, match="empty"):
+        r8freeze.fit_ctx_r8(t, None, dict(ALL_MET_RULES), calibration=cal)
+
+
+# ---------------------------------------------------------------- fix round 1, item C: one composition for the soak check and the freeze
+
+def test_point_energies_do_not_depend_on_the_rules(r7_tables, r8_ctx, precomputed_fits):
+    """Rules change tiers and bands, never point predictions: per-image and no-soak mission energies agree under all-met and all-fallback."""
+    t, _ = r7_tables
+    cal = {"scale": 1.0, "offset_ms": 0.0, "rel": 0.04, "sha256": "0" * 64, "flags": []}
+    fb = r8.freeze_rules(pd.DataFrame({"criterion_id": list(r8.CRITERIA), "status": ["not met"] * len(r8.CRITERIA)}))
+    assert fb["seen_band"] == "max" and fb["vit_supported"] is False and fb["soak_enabled"] is False
+    ctx_fb = r8freeze.fit_ctx_r8(t, None, fb, calibration=cal, trained_classes=TRAINED, **precomputed_fits)
+    comp = {k: v for k, v in _minimal_bundle(r8_ctx, ALL_MET_RULES, _full_peripheral_df(), None).items()
+            if k in ("idle", "load_model", "swap_model", "idle_model", "offsets", "share")}
+    prof = {"name": "X", "rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [
+        {"kind": "swap", "model": "resnet50", "imgsz": 224},
+        {"kind": "infer", "model": "resnet50", "imgsz": 224, "n_images": 60, "gap_s": 0.0},
+        {"kind": "idle", "duration_s": 30},
+        {"kind": "infer", "model": "swint", "imgsz": 224, "n_images": 10, "gap_s": 0.0},
+    ]}
+    keys = [("resnet50", 224, "fp32"), ("swint", 224, "fp32")]
+    e_mission, e_img = [], []
+    for ctx in (r8_ctx, ctx_fb):
+        e_mission.append(r8freeze.mission_energy_no_soak_r8(prof, ctx, comp))
+        per_image, _ = r8freeze.blind_per_image_r8(ctx, keys, 2400)
+        e_img.append({k: v.e_mJ for k, v in per_image.items()})
+    assert e_mission[0] == e_mission[1] > 0.0
+    assert e_img[0] == e_img[1]
+    # the soak-free mission energy is the sum of the same per-image energies the freeze quotes
+    assert e_mission[0] >= 60 * e_img[0][keys[0]] / 1000.0 + 10 * e_img[0][keys[1]] / 1000.0
+    assert ctx_fb.qcf_seen >= r8_ctx.qcf_seen
+
+
+def test_mission_energy_no_soak_refuses_an_incomplete_composition(r8_ctx):
+    comp = {k: v for k, v in _minimal_bundle(r8_ctx, ALL_MET_RULES, _full_peripheral_df(), None).items()
+            if k in ("idle", "load_model", "swap_model", "idle_model", "offsets", "share")}
+    prof = {"name": "X", "rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full",
+            "phases": [{"kind": "swap", "model": "resnet50", "imgsz": 224, "quant": "int8"},
+                       {"kind": "infer", "model": "resnet50", "imgsz": 224, "quant": "int8", "n_images": 5, "gap_s": 0.0}]}
+    assert r8_ctx.rules["int8_blind_enabled"] is False                       # a blind int8 phase is refused, so the composition is incomplete
+    with pytest.raises(lb.LockboxError):
+        r8freeze.mission_energy_no_soak_r8(prof, r8_ctx, comp)
+
+
+# ---------------------------------------------------------------- fix round 1, item E: atomic freeze, dry run, prereg first
+
+def _freeze_all_kwargs(env, **over):
+    kw = dict(
+        planned_start=PLANNED_START, dry_run=True, seed=0, table=env["table"], lm_table=env["lm_table"], lm_json=env["lm_json"],
+        exit_checks=env["exit_checks"], peripheral=env["peripheral"], calibration=env["calibration"], lm_calibration=env["lm_calibration"],
+        amendment=env["amendment"], protocol_md=env["protocol_md"], manifests_dir=env["manifests_dir"], changes_md=env["changes_md"],
+        timing_images=env["timing_images"], timing_missions=env["timing_missions"], timing_lm=env["timing_lm"],
+        peak_model_path=env["peak_csv"], composers=env["composers"], op_graph_dirs=env["op_graph_dirs"],
+        precomputed_fits=env["precomputed_fits"], trained_classes=env["trained_classes"],
+    )
+    kw.update(over)
+    return kw
+
+
+def _no_files(root: Path) -> bool:
+    return not root.exists() or not [p for p in root.rglob("*") if p.is_file()]
+
+
+def test_dry_run_requires_out_root(r7_tables, precomputed_fits, tmp_path, monkeypatch):
+    env = _build_dry_env(tmp_path, monkeypatch, r7_tables, precomputed_fits=precomputed_fits)
+    with pytest.raises(lb.LockboxError, match="out-root"):
+        r8freeze.freeze_all(**_freeze_all_kwargs(env))
+    assert env["log_calls"] == []
+
+
+def test_prereg_is_checked_first_and_nothing_is_built(r7_tables, precomputed_fits, tmp_path, monkeypatch):
+    env = _build_dry_env(tmp_path, monkeypatch, r7_tables, precomputed_fits=precomputed_fits)
+    import lockbox7
+
+    def drifted():
+        raise RuntimeError("pre-registration section drifted")
+
+    def must_not_run(**kw):
+        raise AssertionError("prepare_freeze ran before the pre-registration check")
+
+    monkeypatch.setattr(r8, "check_prereg", drifted)
+    monkeypatch.setattr(lockbox7, "prepare_freeze", must_not_run)
+    out_root = tmp_path / "out_prereg"
+    with pytest.raises(RuntimeError, match="drifted"):
+        r8freeze.freeze_all(**_freeze_all_kwargs(env, out_root=out_root))
+    assert _no_files(out_root)
+
+
+@pytest.mark.parametrize("case", ["lm_timing_dir_missing", "lm_timing_young", "forbidden_wording_in_amendment", "lm_calibration_changed"])
+def test_a_refusal_on_the_llm_side_or_in_the_amendment_leaves_no_file(r7_tables, precomputed_fits, tmp_path, monkeypatch, case):
+    """Atomic order: every check of both freezes runs before the first write, so no file exists under out_root after a refusal."""
+    env = _build_dry_env(tmp_path, monkeypatch, r7_tables, precomputed_fits=precomputed_fits)
+    out_root = tmp_path / "out_atomic"
+    over = {}
+    if case == "lm_timing_dir_missing":
+        over["timing_lm"] = tmp_path / "no_such_lm_timing"
+    elif case == "lm_timing_young":
+        for _, stem, quant, seq, mhz in matrix_r8h.LM_HOLDOUT2:
+            _write_lm_timing(env["timing_lm"], stem, quant, seq, mhz, "2026-12-10T21:01:00+00:00")
+    elif case == "forbidden_wording_in_amendment":
+        env["amendment"].write_text("\n## R8 Amendment\nThe holdout is sealed.\n")
+    elif case == "lm_calibration_changed":
+        other = tmp_path / "other_lmcal.json"
+        other.write_text(json.dumps({
+            "schema": lm.LM_CAL_SCHEMA,
+            "modes": {m: {"scale": 1.1, "offset_ms": 0.0, "rel": 0.05, "n": 20} for m in ("prefill", "decode")},
+        }))
+        over["lm_calibration"] = other        # the vision freeze reads the original; only the LM side sees a different file
+        over["lm_calibration_for_lm"] = other
+    kw = _freeze_all_kwargs(env, out_root=out_root, **{k: v for k, v in over.items() if k != "lm_calibration_for_lm"})
+    if case == "lm_calibration_changed":
+        import lmhold2
+        real = lmhold2.prepare_freeze
+
+        def with_other(**k):
+            return real(**{**k, "lm_calibration": over["lm_calibration_for_lm"]})
+
+        monkeypatch.setattr(lmhold2, "prepare_freeze", with_other)
+        kw["lm_calibration"] = env["lm_calibration"]
+    with pytest.raises(lb.LockboxError):
+        r8freeze.freeze_all(**kw)
+    assert _no_files(out_root)
+    assert env["log_calls"] == []
+    assert "Amendment" not in env["protocol_md"].read_text()
+
+
+def test_a_successful_dry_run_writes_the_same_files_as_before(r7_tables, precomputed_fits, tmp_path, monkeypatch):
+    env = _build_dry_env(tmp_path, monkeypatch, r7_tables, precomputed_fits=precomputed_fits)
+    out_root = tmp_path / "out_ok"
+    res = r8freeze.freeze_all(**_freeze_all_kwargs(env, out_root=out_root))
+    man = json.loads((out_root / "frozen_llm" / "lmhold2_frozen.json").read_text())
+    assert man["predictions_sha256"] == r8freeze._sha256_bytes((out_root / "frozen_llm" / "lmhold2_predictions.csv").read_bytes())
+    assert man["peak_model"]["sha256"] == r8freeze._sha256_bytes((out_root / "frozen" / "peak_model_r8.csv").read_bytes())
+    assert man["rules_file"]["sha256"] == r8freeze._sha256_bytes((out_root / "frozen" / "rules.json").read_bytes())
+    assert len(res["llm"]["pred"]) == 40
+    # the LM side agrees with a standalone LM freeze read back from the written vision files
+    import lmhold2
+    again = lmhold2.freeze(
+        planned_start=PLANNED_START, out=tmp_path / "again_llm", frozen_dir=out_root / "frozen", dry_run=True,
+        lm_json=env["lm_json"], lm_calibration=env["lm_calibration"], timing_lm=env["timing_lm"], manifests_dir=env["manifests_dir"],
+    )
+    pd.testing.assert_frame_equal(again["pred"], res["llm"]["pred"])
+    pd.testing.assert_frame_equal(again["gen"], res["llm"]["gen"])

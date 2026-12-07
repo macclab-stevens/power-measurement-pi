@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -16,10 +17,9 @@ import sys
 import numpy as np
 import pandas as pd
 
-import deploy
 import lm
 import lm_r8
-import lockbox4
+import lockbox as lb
 import mission
 import mode_a_models as mm
 import peaks
@@ -234,120 +234,58 @@ def _lm_calibrated_stat(cells: pd.DataFrame, lomo_pred: pd.DataFrame) -> dict:
     return {"value": float(val), "n": n, "decode_pct": per["decode"], "prefill_pct": per["prefill"], "n_short": len(short)}
 
 
-def _table_row_for(table: pd.DataFrame, model: str, precision: str, imgsz: int, threads: int, mhz: int) -> pd.DataFrame:
-    prec_col = "precision" if "precision" in table.columns else "quant"
-    m = (
-        (table["base_model"].astype(str) == str(model))
-        & (table[prec_col].astype(str) == str(precision))
-        & (table["imgsz"].astype(int) == int(imgsz))
-        & (table["threads"].astype(int) == int(threads))
-        & (table["cpu_mhz"].astype(int) == int(mhz))
-    )
-    return table[m].iloc[:1]
-
-
-def _compose_m3b_no_soak(
-    cat: pd.DataFrame,
-    der: pd.DataFrame,
-    table: pd.DataFrame,
-    seen_model: r8seen.SeenModel,
-    unseen_model: r8seen.UnseenBlind,
-) -> float:
-    m3b_path = HERE.parent / "host" / "missions" / "M3B.json"
-    if not m3b_path.is_file():
-        return float("nan")
-    prof = mission.expand_profile(json.loads(m3b_path.read_text()), 2000, "full", "nov2026", "swap")
-    pimg = {}
-    for ph in prof["phases"]:
-        if ph["kind"] in mission.MODEL_KINDS:
-            key = mission.phase_key(ph)
-            if key in pimg:
-                continue
-            row = _table_row_for(table, ph["model"], ph.get("quant", "fp32"), int(ph["imgsz"]), 4, 2000)
-            if row.empty:
-                return float("nan")
-            e = float(seen_model.predict(row)[0])
-            t = float(unseen_model.predict_latency(row)[0])
-            pimg[key] = mission.PerImage(e, e, e, t, t, t)
-
-    ok = r8data.r8_qc_primary(cat, der)
-    idle_tbl = r7freeze.r7_idle_table(cat, der)
-    try:
-        idle = lockbox4.idle_for(idle_tbl, prof, None)
-    except Exception:
-        base_w = float(der["baseline_W"].dropna().median()) if len(der) and "baseline_W" in der.columns else float("nan")
-        if not math.isfinite(base_w):
-            return float("nan")
-        idle = mission.Idle(base_w, base_w, base_w)
-
-    loads = {}
-    try:
-        load_mdl = r7freeze.cold_start_model_r7(cat, der, table, ok)
-        for ph in prof["phases"]:
-            if ph["kind"] in mission.LOAD_KINDS:
-                row = _table_row_for(table, ph["model"], ph.get("quant", "fp32"), int(ph["imgsz"]), 4, 2000)
-                if not row.empty:
-                    loads[mission.phase_key(ph)] = load_mdl.predict(
-                        ph["model"], int(ph["imgsz"]), ph.get("quant", "fp32"), 2000,
-                        params=float(row["params"].iloc[0]), weight_bytes=float(row["weight_bytes"].iloc[0]),
-                    )
-    except Exception:
-        for ph in prof["phases"]:
-            if ph["kind"] in mission.LOAD_KINDS:
-                loads[mission.phase_key(ph)] = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-
-    idle_mdl = None
-    try:
-        _, idle_mdl, *_ = r7freeze.fit_swap_idle_r7(cat, idle_tbl, mission.table_params(table), sources=r8data.R8_MISSION_SOURCES)
-    except Exception:
-        idle_mdl = None
-
-    res = mission.compose(prof, pimg, loads, idle, None, idle_model=idle_mdl, soak=None)
-    return float(res["E_J"])
+M3B_CPU_MHZ = 2000
+M3B_RIG = "nov2026"
 
 
 def _build_long_runs_with_pred(
     cat: pd.DataFrame,
     der: pd.DataFrame,
     table: pd.DataFrame,
-    seen_model: r8seen.SeenModel,
-    unseen_model: r8seen.UnseenBlind,
+    nest_p: r8models.NestedPower,
+    slomo_df: pd.DataFrame,
+    nest_loco: r8seen.NestedLoco,
 ) -> pd.DataFrame:
-    """Attach `pred_no_soak_J` to each `r8data.long_runs(cat, der)` row using the R8 Mode A models."""
+    """Attach `pred_no_soak_J` to each `r8data.long_runs(cat, der)` row, from the freeze's own models: the R8 context (`fit_ctx_r8` on the
+    training table under provisional all-fallback rules; rules never change a point prediction) and the R8 mission-side models
+    (`composers_r8`). M3B is composed by `r8freeze.mission_energy_no_soak_r8`; an r8soak cell is n_images x the blind per-image energy.
+    A run whose prediction cannot be built raises, naming its run id."""
+    import r8freeze
+
     lr = r8data.long_runs(cat, der)
     if lr.empty:
         return pd.DataFrame(columns=list(soak_r8.RUN_COLS))
-    fder = der[der["mode"] == "forward"].drop_duplicates("cell_id").set_index("cell_id") if len(der) else pd.DataFrame()
+    provisional = freeze_rules(pd.DataFrame({"criterion_id": list(CRITERIA), "status": ["not met"] * len(CRITERIA)}))
+    ctx = r8freeze.fit_ctx_r8(table, None, provisional, nested_p=nest_p, slomo_df=slomo_df, nest_loco=nest_loco)
+    composers = r8freeze.composers_r8(cat, der, table, r8data.r8_qc_primary(cat, der))
+    fder = der[der["mode"] == "forward"].drop_duplicates("cell_id").set_index("cell_id")
     cat_by_id = cat.drop_duplicates("cell_id").set_index("cell_id")
 
     rows = []
     for r in lr.itertuples():
-        if r.source == "mission3" and r.run_id == "M3B":
-            pred0 = _compose_m3b_no_soak(cat, der, table, seen_model, unseen_model)
-        elif r.source == "r8soak" and r.run_id in cat_by_id.index and r.run_id in fder.index:
-            c = cat_by_id.loc[r.run_id]
-            d = fder.loc[r.run_id]
-            feat = _table_row_for(
-                table,
-                str(c["base_model"]),
-                str(c.get("precision", "fp32")),
-                int(c["imgsz"]),
-                int(c.get("threads", 4)),
-                int(c["cpu_mhz"]),
-            )
-            if feat.empty:
-                continue
-            pred0 = float(d["n_images"]) * float(seen_model.predict(feat)[0]) / 1000.0
-        else:
-            continue
-        if math.isfinite(pred0) and pred0 > 0:
-            rows.append({
-                "run_id": r.run_id,
-                "truth_J": float(r.truth_J),
-                "pred_no_soak_J": pred0,
-                "infer_duty": float(r.infer_duty),
-                "idle_share": float(r.idle_share),
-            })
+        try:
+            if r.source == "mission3" and r.run_id == "M3B":
+                m3b_path = HERE.parent / "host" / "missions" / "M3B.json"
+                prof = mission.expand_profile(json.loads(m3b_path.read_text()), M3B_CPU_MHZ, "full", M3B_RIG, "swap")
+                pred0 = r8freeze.mission_energy_no_soak_r8(prof, ctx, composers)
+            elif r.source == "r8soak":
+                c, d = cat_by_id.loc[r.run_id], fder.loc[r.run_id]
+                key = r7freeze._key((str(c["base_model"]), int(c["imgsz"]), str(c["precision"])))
+                per_image, _ = r8freeze.blind_per_image_r8(ctx, [key], int(c["cpu_mhz"]))
+                pred0 = float(d["n_images"]) * float(per_image[key].e_mJ) / 1000.0
+            else:
+                raise lb.LockboxError(f"unexpected long-run source {r.source!r}")
+        except (LookupError, ValueError, OSError, lb.LockboxError) as exc:
+            raise lb.LockboxError(f"long run {r.run_id}: its no-soak prediction cannot be built: {exc}") from exc
+        if not (math.isfinite(pred0) and pred0 > 0):
+            raise lb.LockboxError(f"long run {r.run_id}: no-soak prediction {pred0!r} is not a positive finite energy")
+        rows.append({
+            "run_id": r.run_id,
+            "truth_J": float(r.truth_J),
+            "pred_no_soak_J": pred0,
+            "infer_duty": float(r.infer_duty),
+            "idle_share": float(r.idle_share),
+        })
     return pd.DataFrame(rows, columns=list(soak_r8.RUN_COLS))
 
 
@@ -373,6 +311,44 @@ def _nested_picks_frame(
     return pd.DataFrame(rows, columns=["grid", "outer_unit", "pick", "final_pick"])
 
 
+def _nested_power_frame(table: pd.DataFrame, nest_p: r8models.NestedPower) -> pd.DataFrame:
+    """Per-configuration nested S-LOMO power prediction: truth, prediction, APE %, group flags and the outer fold's pick."""
+    pick_of = {str(m): str(p) for m, p in nest_p.picks}
+    fam = table["family"] if "family" in table.columns else table["base_model"].map(mm.family_of)
+    y = table["mean_P_W"].to_numpy(float)
+    pred = np.asarray(nest_p.pred, float)
+    return pd.DataFrame({
+        "config_key": table["config_key"].astype(str).to_numpy(),
+        "base_model": table["base_model"].astype(str).to_numpy(),
+        "precision": table["precision"].astype(str).to_numpy(),
+        "imgsz": table["imgsz"].astype(int).to_numpy(),
+        "cpu_mhz": table["cpu_mhz"].astype(int).to_numpy(),
+        "mean_P_W": y,
+        "nested_pred_W": pred,
+        "ape_pct": np.abs(pred / y - 1.0) * 100.0,
+        "vit": fam.isin(r8models.VIT_FAMS).to_numpy(int),
+        "int8": (table["is_int8"].to_numpy(int) == 1).astype(int),
+        "outer_pick": [pick_of[str(m)] for m in table["base_model"]],
+    })
+
+
+def _nested_lm_frame(lm_table: pd.DataFrame, nest_lm: lm_r8.NestedLM) -> pd.DataFrame:
+    """Per-row nested leave-one-LM-out predictions of decode / prefill ms and mJ per token with their APE %."""
+    lt = lm_r8._gated_df(lm_table)
+    out = lt[["model", "quant", "seq", "cpu_mhz"]].copy().reset_index(drop=True)
+    for ph in ("decode", "prefill"):
+        for unit in ("ms", "mJ"):
+            col = f"{ph}_{unit}_per_token"
+            y = lt[col].to_numpy(float)
+            p = np.asarray(nest_lm.pred[col], float)
+            out[f"{col}"] = y
+            out[f"pred_{col}"] = p
+            out[f"ape_{col}_pct"] = np.abs(p / y - 1.0) * 100.0
+    pick_of = {str(m): str(c) for m, c in nest_lm.picks}
+    out["outer_pick"] = [pick_of[str(m)] for m in lt["model"]]
+    return out
+
+
 def nested_select(
     table: pd.DataFrame,
     lm_table: pd.DataFrame,
@@ -388,6 +364,8 @@ def nested_select(
     out_dir = Path(out) if out is not None else None
     if out_dir is not None:
         out_dir.mkdir(parents=True, exist_ok=True)
+        for stale in ("nested_results.json", "soak_model.json"):          # a crashed rerun must not leave a previous run's result behind
+            (out_dir / stale).unlink(missing_ok=True)
         table.to_csv(out_dir / "mode_a_configs_r8.csv", index=False)
         lm_table.to_csv(out_dir / "lm_table_r8.csv", index=False)
 
@@ -441,20 +419,16 @@ def nested_select(
             speak_entry["fallback_value"] = 100.0 * float(fb_cov) if np.isfinite(fb_cov) else float("nan")
             speak_entry["fallback_q"] = peaks_r8.FALLBACK_Q
 
-    # Soak LOO (S-soak)
+    # Soak LOO (S-soak): the soak model is fitted and written only when there are N_MIN long runs
     soak_state = None
+    soak_entry = {"value": float("nan"), "n": 0}
     if cat is not None and der is not None:
-        seen_mdl = r8seen.fit_seen(table, final_loco)
-        unseen_mdl = r8seen.UnseenBlind().fit(table, slomo_df)
-        runs = _build_long_runs_with_pred(cat, der, table, seen_mdl, unseen_mdl)
-        if len(runs):
-            sm = soak_r8.fit_soak(runs)
-            soak_state = sm.state()
-            if len(runs) >= N_MIN:
-                loo = soak_r8.loo_long_runs(runs)
-                soak_entry = {"value": soak_r8.soak_exit_stat(loo), "n": int(len(loo))}
-            else:
-                soak_entry = {"value": float("nan"), "n": int(len(runs))}
+        runs = _build_long_runs_with_pred(cat, der, table, nest_p, slomo_df, nest_loco)
+        soak_entry = {"value": float("nan"), "n": int(len(runs))}
+        if len(runs) >= N_MIN:
+            soak_state = soak_r8.fit_soak(runs).state()
+            loo = soak_r8.loo_long_runs(runs)
+            soak_entry = {"value": soak_r8.soak_exit_stat(loo), "n": int(len(loo))}
             if out_dir is not None:
                 soak_doc = {
                     "schema": "r8-soak-1",
@@ -464,10 +438,6 @@ def nested_select(
                     "loo_max_ape_pct": soak_entry["value"],
                 }
                 (out_dir / "soak_model.json").write_text(json.dumps(soak_doc, indent=2) + "\n")
-        else:
-            soak_entry = {"value": float("nan"), "n": 0}
-    else:
-        soak_entry = {"value": float("nan"), "n": 0}
 
     results: dict = {
         "P3-b": {"value": float(p_stats["vit_max_ape_pct"]), "n": int(p_stats["n_vit"])},
@@ -487,11 +457,14 @@ def nested_select(
         "lm_band_q": float(band_q),
         "peak_q": float(peak_q),
         "soak_model": soak_state,
+        "mode": "real" if cat is not None else "r7-tables",
     }
 
     if out_dir is not None:
         picks_df = _nested_picks_frame(table, nest_p, final_power, nest_lm, final_lm, nest_loco, final_loco)
         picks_df.to_csv(out_dir / "nested_select.csv", index=False)
+        _nested_power_frame(table, nest_p).to_csv(out_dir / "nested_power_pred.csv", index=False)
+        _nested_lm_frame(lm_table, nest_lm).to_csv(out_dir / "nested_lm_pred.csv", index=False)
 
         ex_df = exit_checks(results)
         st_map = dict(zip(ex_df["criterion_id"], ex_df["status"]))
@@ -504,7 +477,10 @@ def nested_select(
             PREREG_COMMIT,
             out=out_dir / "lm_r8_model.json",
         )
-        (out_dir / "nested_results.json").write_text(json.dumps(results, indent=2) + "\n")
+        # last, atomically: its presence means every statistic above was computed
+        tmp = out_dir / "nested_results.json.tmp"
+        tmp.write_text(json.dumps(results, indent=2) + "\n")
+        os.replace(tmp, out_dir / "nested_results.json")
 
     return results
 
@@ -640,12 +616,11 @@ def run_cli(args: argparse.Namespace) -> int:
         check_prereg()
         in_dir = Path(args.in_dir)
         res_path = in_dir / "nested_results.json"
-        if res_path.is_file():
-            results = json.loads(res_path.read_text())
-        else:
-            table = pd.read_csv(in_dir / "mode_a_configs_r8.csv")
-            lm_table = pd.read_csv(in_dir / "lm_table_r8.csv")
-            results = nested_select(table, lm_table, out=in_dir)
+        if not res_path.is_file():
+            raise FileNotFoundError(f"{res_path} is missing: run `r8 nested-select --out {in_dir}` to completion first (exit-checks never recomputes)")
+        results = json.loads(res_path.read_text())
+        if results.get("mode") not in ("real", "r7-tables"):
+            raise ValueError(f"{res_path} records mode {results.get('mode')!r}, expected 'real' or 'r7-tables'")
         df = exit_checks(results)
         out_path = write_exit_checks(df, args.out or (in_dir / "exit_checks.csv"))
         rules = freeze_rules(df, margin=args.margin)

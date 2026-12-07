@@ -24,10 +24,13 @@ import numpy as np
 import pandas as pd
 
 import calibrated
+import deploy
 import lm
 import lm_r8
 import lockbox as lb
 import lockbox4
+import lockbox5
+import lockbox6
 import mission
 import mode_a
 import mode_a_models as mm
@@ -141,10 +144,7 @@ def _check_r8_sources(table: pd.DataFrame, where: str) -> None:
     if "source" not in table.columns:
         return
     srcs = set(table["source"].dropna().astype(str))
-    bad = sorted(s for s in srcs if any(s == p or s.startswith(p + "_") for p in FORBIDDEN_TRAIN_PREFIXES) and s not in data_valid_prefixes())
-    # Explicit pre-fix and holdout-2 exclusion
-    disallowed = {"v1", "v2", "lockbox", "lockbox7", "mission4", "lmhold2"}
-    bad = sorted(srcs & disallowed)
+    bad = sorted(srcs & {"v1", "v2", "lockbox", "lockbox7", "mission4", "lmhold2"})      # pre-fix and holdout-2 sources
     if bad:
         raise lb.LockboxError(f"{where}: forbidden source(s) {bad} in R8 training table")
 
@@ -294,6 +294,84 @@ def _r7_compat_wrappers(power_r8: r8models.PowerR8, qcf_P: float, seen_r8: r8see
     return seen_dict, new_dict, (_PowerAdapter(), float(qcf_P))
 
 
+# ------------------------------------------------------------------ fix round 1, item A: R8 mission-side builders
+
+def check_sources_r8(sources, what: str) -> None:
+    """LockboxError when `sources` holds a pre-fix source (`r7freeze.PREFIX_SOURCES`) or a holdout-2 source (`r8data.HOLDOUT2_SOURCES`).
+    lockbox6, mission3 and lmhold are R7 holdouts that R8 trains on, so `r7freeze._check_sources` cannot be used here."""
+    bad = sorted(set(sources) & (set(r7freeze.PREFIX_SOURCES) | set(r8data.HOLDOUT2_SOURCES)))
+    if bad:
+        raise lb.LockboxError(f"{what}: sources {bad} are pre-fix or holdout-2 data and never train the R8 bundle")
+
+
+def train_idle_table_r8(cat: pd.DataFrame, der: pd.DataFrame, ok: set, sources=r8data.R8_TRAIN_SOURCES) -> pd.DataFrame:
+    """`r7freeze.train_idle_table_r7`'s rule over the R8 training `sources`: QC-primary cells (`ok`) with a finite `baseline_W`, one
+    baseline per cell, a v7 cell only when it is a P0 record cell, `deploy._idle_aggregate` by (rig, cpu_key, fan_mode)."""
+    check_sources_r8(sources, "train_idle_table_r8")
+    base = der.drop_duplicates("cell_id")[["cell_id", "baseline_W"]]
+    c = cat[cat["source"].isin(sources) & cat["cell_id"].isin(ok)]
+    v7 = c[c["source"] == r7.SOURCE]
+    if len(v7):
+        st = r7.record_status(r7.v7_cells(v7), r7.load_exclusions())
+        c = c[~c["cell_id"].isin(set(v7["cell_id"]) - set(st.loc[st["status"] == "record", "cell_id"]))]
+    c = c.merge(base, on="cell_id")
+    c = c[np.isfinite(c["baseline_W"].astype(float))].copy()
+    if c.empty:
+        raise lb.LockboxError(f"no QC-primary cell of {tuple(sources)} has a baseline: the idle table is empty")
+    c["cpu_key"] = [deploy.cpu_key(r) for _, r in c.iterrows()]
+    return deploy._idle_aggregate(c)
+
+
+def cold_start_model_r8(cat: pd.DataFrame, der: pd.DataFrame, table: pd.DataFrame, ok: set, sources=r8data.R8_TRAIN_SOURCES) -> mission.LoadModel:
+    """`r7freeze.cold_start_model_r7`'s rule on the R8 table's cells: the `load_weights` / `first:forward` phases of every `ok` cell of
+    `r7.deploy_cells(cat, sources, models = base models of table)`, the parameter count of its configuration from `table`, then
+    `mission.LoadModel.fit`. `der` is not read (`ok` is already derived from it)."""
+    check_sources_r8(sources, "cold_start_model_r8")
+    models = tuple(sorted(set(table["base_model"].astype(str))))
+    cells = r7.deploy_cells(cat, sources=sources, models=models)
+    cells = cells[cells["cell_id"].isin(ok)].reset_index(drop=True)
+    tab = table.drop_duplicates("config_key").set_index("config_key")
+    keys = [tables.config_key(r) for _, r in cells.iterrows()]
+    pe = {c: mission.cell_phase_energy(p) for c, p in zip(cells["cell_id"], cells["path"])}
+    params = {c: float(tab.loc[k, "params"]) if k in tab.index else float("nan") for c, k in zip(cells["cell_id"], keys)}
+    lr = mission.load_rows(cells, pe, params)
+    if lr.empty:
+        raise lb.LockboxError("cold_start_model_r8: no cell of the R8 sources has load_weights phases")
+    lr = lr[np.isfinite(lr["params"])].reset_index(drop=True)
+    if lr.empty:
+        raise lb.LockboxError("cold_start_model_r8: no load row has a parameter count in the R8 table")
+    return mission.LoadModel.fit(lr)
+
+
+def fit_swap_idle_r8(cat: pd.DataFrame, idle: pd.DataFrame, params: dict, sources=r8data.R8_MISSION_SOURCES) -> tuple:
+    """`r7freeze.fit_swap_idle_r7`'s body over the aligned mission cells of `sources`: (swap model, idle-decay model, mission cells,
+    swap rows, idle rows). LockboxError for a pre-fix / holdout-2 source or when there are no swap or no idle phases."""
+    check_sources_r8(sources, "fit_swap_idle_r8")
+    mc = lockbox5.mission_cells(cat, sources)
+    sw, ir = mission.swap_rows(mc, params), mission.idle_rows(mc, idle)
+    if sw.empty or ir.empty:
+        raise lb.LockboxError("the mission cells of the R8 mission sources have no swap or no idle phases to fit the swap and idle models on")
+    return mission.LoadModel.fit(mission.swap_training(sw)), mission.IdleModel.fit(ir), mc, sw, ir
+
+
+def composers_r8(cat: pd.DataFrame, der: pd.DataFrame, table: pd.DataFrame, ok: set) -> dict:
+    """The mission-side models of the R8 bundle (mirror of `lockbox6._composers`): idle table, cold-start, swap and idle-decay models, fan
+    offsets (no pre-fix and no holdout-2 cell), harness share per rig, and the swap-fit bookkeeping."""
+    idle = train_idle_table_r8(cat, der, ok)
+    ld = cold_start_model_r8(cat, der, table, ok)
+    sw, im, mc, swr, _ = fit_swap_idle_r8(cat, idle, mission.table_params(table))
+    keep = cat[~cat["source"].isin(set(r7freeze.PREFIX_SOURCES) | set(r8data.HOLDOUT2_SOURCES))]
+    offsets = deploy.fan_offsets(deploy.cell_table(keep, der, pd.DataFrame({"cell_id": sorted(ok), "primary": True})))
+    share = {}
+    for rig in mission.RIGS:
+        try:
+            share[rig] = mission.harness_share(rig, table)
+        except ValueError:
+            pass
+    return {"idle": idle, "load_model": ld, "swap_model": sw, "idle_model": im, "offsets": offsets, "share": share,
+            "swap_cells": sorted(mc["cell_id"]), "swap_rows": len(swr), "idle_describe": im.describe()}
+
+
 def _ensure_family(df: pd.DataFrame) -> pd.DataFrame:
     if "family" in df.columns:
         return df
@@ -317,8 +395,22 @@ def fit_ctx_r8(
     nest_loco: r8seen.NestedLoco | None = None,
     rig: str = r7freeze.RIG,
 ) -> R8Ctx:
-    """Fit the R8 power, seen-model LOCO, and unseen blind predictors into an `R8Ctx`."""
+    """Fit the R8 power, seen-model LOCO, and unseen blind predictors into an `R8Ctx`.
+
+    `calibration` (default: the image timing calibration file `CALIBRATION`) and `trained_classes` (default: the op classes of the Pi profiles
+    under `lockbox6.R6OPS_DIR()`) are required inputs: a missing file or folder, or an empty set, raises `lb.LockboxError`."""
     del lm_table  # LM is loaded/refitted cleanly through `lm_r8.load_lm_r8`
+    if calibration is None:
+        if not Path(CALIBRATION).is_file():
+            raise lb.LockboxError(f"image timing calibration is missing: {CALIBRATION}")
+        calibration = calibrated.load_timing_calibration(CALIBRATION)
+    if trained_classes is None:
+        ops_dir = Path(lockbox6.R6OPS_DIR())
+        if not ops_dir.is_dir():
+            raise lb.LockboxError(f"op-class profile folder is missing: {ops_dir}")
+        trained_classes = r7freeze.trained_op_classes(ops_dir)
+    if not len(trained_classes):
+        raise lb.LockboxError("the set of trained op classes is empty")
     _check_r8_sources(table, "fit_ctx_r8")
     t = _ensure_family(table)
     st_idx = _extract_static_index(static_table if static_table is not None else t)
@@ -335,7 +427,7 @@ def fit_ctx_r8(
     seen_var = r8seen.select_final_loco(t)
     seen_r8 = r8seen.fit_seen(t, seen_var)
 
-    if str(rules.get("seen_band", "conformal")) == "max":
+    if str(rules["seen_band"]) == "max":
         d_loco = r8seen._prepare_loco(t)
         ye_te = d_loco.y_e[d_loco.pool_list]
         bm_te = d_loco.bm_t4[d_loco.pool_list]
@@ -351,14 +443,7 @@ def fit_ctx_r8(
     macs_src = fp32 if len(fp32) else t
     macs_range = (float(macs_src["macs"].min()), float(macs_src["macs"].max()))
 
-    cal = dict(calibration) if calibration is not None else {"scale": 1.0, "offset_ms": 0.0, "rel": 0.04, "sha256": "0" * 64, "flags": []}
-    if trained_classes is None:
-        r6ops = r7.HERE.parent.parent / "pi-power-data" / "r7" / "timing" / "r6ops_d1"
-        if r6ops.is_dir():
-            trained_classes = r7freeze.trained_op_classes(r6ops)
-        else:
-            trained_classes = frozenset(["act", "conv_1x1", "conv_kxk", "elementwise", "matmul", "memory", "norm", "pool"])
-
+    cal = dict(calibration)
     dirs = tuple(str(d) for d in (op_graph_dirs if op_graph_dirs is not None else DEFAULT_OP_GRAPH_DIRS))
     int8_rows = t[t["quant"].astype(str) != "fp32"] if "is_int8" not in t.columns else t[t["is_int8"].to_numpy(int) == 1]
     int8_families = frozenset(
@@ -495,14 +580,10 @@ def predict_per_image_r8(ctx: R8Ctx, keys, cpu_mhz, rules: dict, timings: dict |
 
 
 def _lm_with_r7_meta(lm_model):
-    """Return a shallow LM view carrying `.r7_meta_` from `.r8_meta_` when needed by `tiers.lm_context`."""
-    if lm_model is None or getattr(lm_model, "r7_meta_", None) is not None:
-        return lm_model
-    meta = getattr(lm_model, "r8_meta_", None)
-    if meta is not None:
-        cp = copy.copy(lm_model)
-        cp.r7_meta_ = meta
-        return cp
+    """The LM model as `tiers.lm_context` reads it: `LMR8Model.r7_meta_` aliases `r8_meta_`, so the model is used as is. A model with no
+    schema metadata is an error, never a default."""
+    if lm_model is not None and lm_model.r7_meta_ is None:
+        raise lb.LockboxError("the LM model has no r8_meta_: load it with lm_r8.load_lm_r8")
     return lm_model
 
 
@@ -515,16 +596,17 @@ def _widen_mission_band(res: dict, margin: float) -> dict:
     return out
 
 
-def predict_mission_r8(
+def _compose_pre_soak_r8(
     profile: dict,
     bundle: dict,
-    timings: dict | None = None,
-    request: str = "spec",
-    lm=None,
-    lm_timings: dict | None = None,
-    llm_blind_candidate: bool = False,
+    timings: dict | None,
+    request: str,
+    lm,
+    lm_timings: dict | None,
+    llm_blind_candidate: bool,
 ) -> dict:
-    """Compose a mission under R8 rules (`tiers_r8.tier_of_r8`, `soak_r8.apply_soak` / D3=B wide scope, `LMR8Model`)."""
+    """The composition of `predict_mission_r8` up to (not including) the soak factor and the D3 = B widening: one code path for the
+    freeze's mission predictions and for the soak exit check. Returns `{"res", "prof", "phase_tiers", "mt", "pimg", "rules"}`."""
     if request not in ("spec", "timed"):
         raise ValueError(f"request must be 'spec' or 'timed', got {request!r}")
     ctx, rl = bundle["ctx"], bundle["rules"]
@@ -542,17 +624,16 @@ def predict_mission_r8(
     lm_rec = (bundle.get("calibration") or {}).get("lm")
     if lm_rec and lmt:
         bad = sorted({
-            str(getattr(r, "calibration_sha256", None))[:12]
+            str(r.calibration_sha256)[:12]
             for r in lmt.values()
-            if getattr(r, "calibration_sha256", None) != lm_rec["sha256"]
+            if r.calibration_sha256 != lm_rec["sha256"]
         })
         if bad:
             raise lb.LockboxError(f"lm_timings carry calibration sha256 {bad}, not frozen {lm_rec['sha256'][:12]}")
 
     base_ctx = r7freeze.tier_context(ctx, rl, recs)
-    stems = sorted({m for m, _ in getattr(lm_eff, "seen_", ())}) or LM_TRAIN_STEMS_R8
     lm_fields = tiers.lm_context(lm_eff, lmt, mhz)
-    extra_support = r7freeze.lm_support_fields(stems) if llm_blind_candidate else {}
+    extra_support = r7freeze.lm_support_fields(sorted({m for m, _ in lm_eff.seen_})) if llm_blind_candidate else {}
     base_ctx = dataclasses.replace(base_ctx, **lm_fields, **extra_support)
     tctx = tiers_r8.tier_context_r8(base_ctx, rl, ctx.int8_families, recs)
 
@@ -628,13 +709,38 @@ def predict_mission_r8(
 
     tiered = {i: t for i, t in phase_tiers.items() if prof["phases"][i]["kind"] in mission.MODEL_KINDS or prof["phases"][i]["kind"] == "generate"}
     mt = r7freeze.mission_tier(tiered, res["complete"]) if tiered else None
+    return {"res": res, "prof": prof, "phase_tiers": phase_tiers, "mt": mt, "pimg": pimg, "rules": rl}
+
+
+def mission_energy_no_soak_r8(profile: dict, ctx: R8Ctx, composers: dict, timings: dict | None = None, request: str = "spec") -> float:
+    """`E_J` of a vision mission composed exactly as `predict_mission_r8` composes it, before `soak_r8.apply_soak` (the soak factor is
+    fitted on these energies and later scales the freeze's predictions). `composers`: the `composers_r8` dict. Raises when a phase cannot
+    be priced (an incomplete composition has no point energy)."""
+    st = _compose_pre_soak_r8(profile, {"ctx": ctx, "rules": ctx.rules, **composers}, timings, request, None, None, False)
+    if not st["res"]["complete"]:
+        raise lb.LockboxError(f"mission {profile.get('name')!r} cannot be composed: {st['res'].get('flags')}")
+    return float(st["res"]["E_J"])
+
+
+def predict_mission_r8(
+    profile: dict,
+    bundle: dict,
+    timings: dict | None = None,
+    request: str = "spec",
+    lm=None,
+    lm_timings: dict | None = None,
+    llm_blind_candidate: bool = False,
+) -> dict:
+    """Compose a mission under R8 rules (`tiers_r8.tier_of_r8`, `soak_r8.apply_soak` / D3=B wide scope, `LMR8Model`)."""
+    st = _compose_pre_soak_r8(profile, bundle, timings, request, lm, lm_timings, llm_blind_candidate)
+    res, prof, phase_tiers, mt, pimg, rl = st["res"], st["prof"], st["phase_tiers"], st["mt"], st["pimg"], st["rules"]
     reason = ""
-    if rl.get("soak_enabled", True) and res["duration_s"] > soak_r8.SOAK_SCOPE_S:
+    if rl["soak_enabled"] and res["duration_s"] > soak_r8.SOAK_SCOPE_S:
         sm = bundle.get("soak_model")
         if sm is None:
             raise lb.LockboxError("soak_enabled is True for mission > 1800 s, but bundle has no soak_model")
         res = soak_r8.apply_soak(res, sm)
-    elif (scope_why := soak_r8.scope_reason(res["duration_s"], bool(rl.get("soak_enabled", True)))) is not None:
+    elif (scope_why := soak_r8.scope_reason(res["duration_s"], bool(rl["soak_enabled"]))) is not None:
         reason = scope_why
         if scope_why not in res["flags"]:
             res["flags"].append(scope_why)
@@ -890,8 +996,8 @@ def check_no_forbidden_wording(text: str, where: str) -> None:
             raise lb.LockboxError(f"forbidden wording {word!r} in {where}")
 
 
-def append_protocol_r8(protocol_path: str | Path, amendment_path: str | Path) -> dict:
-    """Append `amendment_path` verbatim to the end of `protocol_path`; refuse if missing or duplicate."""
+def check_protocol_append_r8(protocol_path: str | Path, amendment_path: str | Path) -> tuple[str, str]:
+    """Everything `append_protocol_r8` refuses on, without writing: returns `(protocol text, amendment text)`."""
     pp = Path(protocol_path)
     ap = Path(amendment_path)
     if not pp.is_file():
@@ -904,9 +1010,16 @@ def append_protocol_r8(protocol_path: str | Path, amendment_path: str | Path) ->
     body = pp.read_text()
     if amend.strip() in body:
         raise lb.LockboxError(f"{pp} already contains {ap.name}")
+    check_no_forbidden_wording(amend, ap.name)
+    return body, amend
+
+
+def append_protocol_r8(protocol_path: str | Path, amendment_path: str | Path) -> dict:
+    """Append `amendment_path` verbatim to the end of `protocol_path`; refuse if missing, empty, duplicate or carrying forbidden wording."""
+    body, amend = check_protocol_append_r8(protocol_path, amendment_path)
     sep = "" if (not body or body.endswith("\n")) else "\n"
-    pp.write_text(body + sep + amend)
-    return _file_rec(ap)
+    Path(protocol_path).write_text(body + sep + amend)
+    return _file_rec(amendment_path)
 
 
 def freeze_all(
@@ -919,22 +1032,27 @@ def freeze_all(
     check_git: bool | None = None,
     **kwargs,
 ) -> dict:
-    """Run vision (`lockbox7.freeze`), LLM (`lmhold2.freeze`), and PROTOCOL amendment together."""
+    """Run vision (`lockbox7`), LLM (`lmhold2`), and the PROTOCOL amendment together, atomically: every check of both freezes (pre-registration
+    first) and every artifact is built in memory before the first file is written. `dry_run` requires `out_root`."""
     import lmhold2
     import lockbox7
 
+    r8.check_prereg()
+    if dry_run and out_root is None:
+        raise lb.LockboxError("--dry-run requires --out-root: a dry run never writes to the committed frozen/ folders")
     if check_git is None:
         check_git = not dry_run
     root = Path(out_root) if out_root is not None else None
     frozen_dir = (root / "frozen") if root is not None else OUT_FROZEN
     frozen_llm_dir = (root / "frozen_llm") if root is not None else OUT_FROZEN_LLM
+    eff_dry = dry_run or (root is not None)
 
-    v_res = lockbox7.freeze(
+    v_prep = lockbox7.prepare_freeze(
         planned_start=planned_start,
         margin=margin,
         seed=seed,
         out=frozen_dir,
-        dry_run=dry_run or (root is not None),
+        dry_run=eff_dry,
         check_git=check_git,
         table=kwargs.get("table"),
         lm_table=kwargs.get("lm_table"),
@@ -949,26 +1067,37 @@ def freeze_all(
         changes_md=kwargs.get("changes_md"),
         timing_images=kwargs.get("timing_images"),
         timing_missions=kwargs.get("timing_missions"),
+        timing_images_subs=kwargs.get("timing_images_subs"),
         peak_model_path=kwargs.get("peak_model_path"),
         composers=kwargs.get("composers"),
         matrix_path=kwargs.get("matrix_path"),
         op_graph_dirs=kwargs.get("op_graph_dirs"),
         precomputed_fits=kwargs.get("precomputed_fits"),
+        trained_classes=kwargs.get("trained_classes"),
     )
-    l_res = lmhold2.freeze(
+    l_prep = lmhold2.prepare_freeze(
         planned_start=planned_start,
         margin=margin,
         out=frozen_llm_dir,
         frozen_dir=frozen_dir,
-        dry_run=dry_run or (root is not None),
+        dry_run=eff_dry,
         lm_json=kwargs.get("lm_json"),
         lm_calibration=kwargs.get("lm_calibration"),
         timing_lm=kwargs.get("timing_lm"),
         manifests_dir=kwargs.get("manifests_dir"),
         matrix_path=kwargs.get("matrix_path"),
+        vision=v_prep,
     )
-    if not dry_run and root is None:
-        append_protocol_r8(kwargs.get("protocol_md") or PROTOCOL_MD, kwargs.get("amendment") or AMENDMENT_MD)
+    protocol_path = Path(kwargs.get("protocol_md") or PROTOCOL_MD)
+    amendment_path = Path(kwargs.get("amendment") or AMENDMENT_MD)
+    if not eff_dry:
+        check_protocol_append_r8(protocol_path, amendment_path)
+
+    # every check has passed: the first write
+    v_res = lockbox7.write_freeze(v_prep)
+    l_res = lmhold2.write_freeze(l_prep)
+    if not eff_dry:
+        append_protocol_r8(protocol_path, amendment_path)
     return {"vision": v_res, "llm": l_res}
 
 
@@ -981,6 +1110,7 @@ def add_freeze_subcommand(sub) -> None:
     p.add_argument("--dry-run", action="store_true", help="write only under --out-root and leave PROTOCOL.md / runs.jsonl untouched")
     p.add_argument("--out-root", default=None, help="override output root (writes frozen/ and frozen_llm/ inside)")
     p.add_argument("--timing-images", default=None, help="override holdout-2 image timing directory")
+    p.add_argument("--timing-images-subs", default=None, help="override holdout-2 substitute image timing directory (default <data root>/r8/timing/r8_d1/images_subs)")
     p.add_argument("--timing-missions", default=None, help="override holdout-2 mission timing directory")
     p.add_argument("--timing-lm", default=None, help="override holdout-2 LM timing directory")
     p.add_argument("--calibration", default=None, help="override image timing calibration JSON")
@@ -1000,6 +1130,7 @@ def run_cli_freeze(args) -> int:
         out_root=args.out_root,
         dry_run=args.dry_run,
         timing_images=args.timing_images,
+        timing_images_subs=args.timing_images_subs,
         timing_missions=args.timing_missions,
         timing_lm=args.timing_lm,
         calibration=args.calibration,

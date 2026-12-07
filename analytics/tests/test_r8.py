@@ -12,6 +12,7 @@ import pytest
 
 import cli
 import lm
+import lm_r8
 import peaks
 import peaks_r8
 import r7
@@ -369,7 +370,7 @@ def test_nested_select_forwards_der_to_peak_cell_ids(tmp_path, monkeypatch):
         "build_r8_peak_model",
         lambda c, ids, q=peaks_r8.PEAK_Q, out=None: (pd.DataFrame(columns=peaks.PEAK_MODEL_COLS), float("nan")),
     )
-    monkeypatch.setattr(r8, "_build_long_runs_with_pred", lambda c, d, t, sm, ub: pd.DataFrame(columns=list(soak_r8.RUN_COLS)))
+    monkeypatch.setattr(r8, "_build_long_runs_with_pred", lambda c, d, t, npw, slm, nl: pd.DataFrame(columns=list(soak_r8.RUN_COLS)))
     r8.nested_select(T, LT, cat=cat, der=der, out=tmp_path)
     assert len(seen_der) == 1 and seen_der[0] is der
 
@@ -389,7 +390,7 @@ def test_s_soak_writes_model_and_evaluates_loo(tmp_path, monkeypatch):
             {"run_id": "r8soak_2", "truth_J": 14000.0 * 1.057, "pred_no_soak_J": 14000.0, "infer_duty": 1.0, "idle_share": 0.0},
         ]
     )
-    monkeypatch.setattr(r8, "_build_long_runs_with_pred", lambda c, d, t, sm, ub: runs)
+    monkeypatch.setattr(r8, "_build_long_runs_with_pred", lambda c, d, t, npw, slm, nl: runs)
     res = r8.nested_select(T, LT, cat=cat, der=der, out=tmp_path)
     assert res["S-soak"]["n"] == 3
     assert res["S-soak"]["value"] <= 3.0
@@ -417,3 +418,126 @@ def test_cli_r8_nested_select_and_exit_checks_roundtrip(tmp_path):
     assert list(ex.columns) == r7.EXIT_COLUMNS
     assert list(ex["criterion_id"]) == list(r8.CRITERIA)
     assert set(ex["status"]) <= set(r7.EXIT_STATUSES)
+
+
+# ---------------------------------------------------------------- fix round 1, items C and D
+
+import lockbox as lb  # noqa: E402
+import mission  # noqa: E402
+import r8freeze  # noqa: E402
+
+
+def _stub_peaks(monkeypatch):
+    monkeypatch.setattr(r8data, "peak_cell_ids", lambda c, *, der=None: [])
+    monkeypatch.setattr(peaks_r8, "build_r8_peak_model", lambda c, ids, q=peaks_r8.PEAK_Q, out=None: (pd.DataFrame(columns=peaks.PEAK_MODEL_COLS), float("nan")))
+
+
+def test_soak_model_written_only_with_n_min_runs_else_null(tmp_path, monkeypatch):
+    T = pd.read_csv(A / "mode_a_configs_r7.csv")
+    LT = pd.read_csv(A / "lm_table.csv")
+    cat = pd.DataFrame({"cell_id": ["c1"], "source": ["r8soak"], "path": ["p"]})
+    der = pd.DataFrame({"cell_id": ["c1"], "mode": ["forward"]})
+    _stub_peaks(monkeypatch)
+    runs = pd.DataFrame([
+        {"run_id": "M3B", "truth_J": 10100.0, "pred_no_soak_J": 10000.0, "infer_duty": 0.22, "idle_share": 0.78},
+        {"run_id": "r8soak_1", "truth_J": 12684.0, "pred_no_soak_J": 12000.0, "infer_duty": 1.0, "idle_share": 0.0},
+    ])
+    monkeypatch.setattr(r8, "_build_long_runs_with_pred", lambda c, d, t, npw, slm, nl: runs)
+    (tmp_path / "soak_model.json").write_text("{}")                      # a stale file of an earlier run must not survive
+    res = r8.nested_select(T, LT, cat=cat, der=der, out=tmp_path)
+    assert not (tmp_path / "soak_model.json").exists()
+    assert res["soak_model"] is None and res["S-soak"]["n"] == 2
+    doc = json.loads((tmp_path / "nested_results.json").read_text())
+    assert doc["soak_model"] is None and doc["mode"] == "real"
+
+
+def test_nested_results_is_written_last_and_atomically(tmp_path, monkeypatch):
+    T = pd.read_csv(A / "mode_a_configs_r7.csv")
+    LT = pd.read_csv(A / "lm_table.csv")
+
+    def boom(*a, **k):
+        raise RuntimeError("crash after the statistics")
+
+    monkeypatch.setattr(lm_r8, "write_lm_r8_model", boom)
+    (tmp_path).mkdir(exist_ok=True)
+    (tmp_path / "nested_results.json").write_text("{\"stale\": 1}")
+    with pytest.raises(RuntimeError):
+        r8.nested_select(T, LT, out=tmp_path)
+    assert not (tmp_path / "nested_results.json").exists()
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_nested_select_writes_power_and_lm_prediction_csvs(tmp_path):
+    T = pd.read_csv(A / "mode_a_configs_r7.csv")
+    LT = pd.read_csv(A / "lm_table.csv")
+    res = r8.nested_select(T, LT, out=tmp_path)
+    assert json.loads((tmp_path / "nested_results.json").read_text())["mode"] == "r7-tables"
+    pw = pd.read_csv(tmp_path / "nested_power_pred.csv")
+    assert len(pw) == len(T)
+    assert {"config_key", "base_model", "precision", "imgsz", "cpu_mhz", "mean_P_W", "nested_pred_W", "ape_pct", "vit", "int8", "outer_pick"} <= set(pw.columns)
+    assert np.allclose(pw["ape_pct"], np.abs(pw["nested_pred_W"] / pw["mean_P_W"] - 1.0) * 100.0)
+    assert set(pw["vit"]) <= {0, 1} and set(pw["int8"]) <= {0, 1}
+    lp = pd.read_csv(tmp_path / "nested_lm_pred.csv")
+    gated = LT[LT["quant"].isin(lm.GATED_QUANTS)]
+    assert len(lp) == len(gated)
+    for col in ("decode_ms_per_token", "prefill_ms_per_token", "decode_mJ_per_token", "prefill_mJ_per_token"):
+        assert {col, f"pred_{col}", f"ape_{col}_pct"} <= set(lp.columns)
+    assert res["P4-a"]["value"] == pytest.approx(max(lp["ape_decode_ms_per_token_pct"].median(), lp["ape_decode_mJ_per_token_pct"].median()), abs=1e-6)
+
+
+def test_exit_checks_requires_nested_results(tmp_path, monkeypatch):
+    T = pd.read_csv(A / "mode_a_configs_r7.csv")
+    LT = pd.read_csv(A / "lm_table.csv")
+    T.to_csv(tmp_path / "mode_a_configs_r8.csv", index=False)
+    LT.to_csv(tmp_path / "lm_table_r8.csv", index=False)
+    with pytest.raises(FileNotFoundError, match="nested_results.json"):
+        cli.main(["r8", "exit-checks", "--in", str(tmp_path)])
+    (tmp_path / "nested_results.json").write_text(json.dumps({"mode": "unknown"}))
+    with pytest.raises(ValueError, match="mode"):
+        cli.main(["r8", "exit-checks", "--in", str(tmp_path)])
+
+
+def _long_run_inputs(monkeypatch, runs):
+    monkeypatch.setattr(r8data, "long_runs", lambda cat, der: runs)
+    monkeypatch.setattr(r8data, "r8_qc_primary", lambda cat, der: set())
+    monkeypatch.setattr(r8freeze, "fit_ctx_r8", lambda *a, **k: "CTX")
+    monkeypatch.setattr(r8freeze, "composers_r8", lambda *a, **k: {"c": 1})
+    cat = pd.DataFrame({"cell_id": ["s1"], "base_model": ["yolo11s"], "imgsz": [640], "precision": ["fp32"], "cpu_mhz": [2400], "source": ["r8soak"]})
+    der = pd.DataFrame({"cell_id": ["s1"], "mode": ["forward"], "n_images": [1000.0]})
+    return cat, der
+
+
+def test_long_run_predictions_come_from_the_freeze_composition(monkeypatch):
+    runs = pd.DataFrame([
+        {"run_id": "M3B", "source": "mission3", "duration_s": 3000.0, "truth_J": 5000.0, "infer_duty": 0.2, "idle_share": 0.8},
+        {"run_id": "s1", "source": "r8soak", "duration_s": 2100.0, "truth_J": 9000.0, "infer_duty": 1.0, "idle_share": 0.0},
+    ])
+    cat, der = _long_run_inputs(monkeypatch, runs)
+    monkeypatch.setattr(r8freeze, "mission_energy_no_soak_r8", lambda prof, ctx, comp, *a, **k: 4800.0 if (ctx == "CTX" and comp == {"c": 1}) else -1.0)
+    seen = {}
+
+    def fake_blind(ctx, keys, mhz):
+        seen["args"] = (ctx, list(keys), mhz)
+        return {keys[0]: mission.PerImage(8000.0, 8000.0, 8000.0, 1.0, 1.0, 1.0)}, None
+
+    monkeypatch.setattr(r8freeze, "blind_per_image_r8", fake_blind)
+    out = r8._build_long_runs_with_pred(cat, der, pd.DataFrame(), None, None, None).set_index("run_id")
+    assert out.loc["M3B", "pred_no_soak_J"] == 4800.0
+    assert out.loc["s1", "pred_no_soak_J"] == pytest.approx(1000.0 * 8000.0 / 1000.0)
+    assert seen["args"] == ("CTX", [("yolo11s", 640, "fp32")], 2400)
+
+
+def test_long_run_that_cannot_be_predicted_raises_with_its_run_id(monkeypatch):
+    runs = pd.DataFrame([{"run_id": "M3B", "source": "mission3", "duration_s": 3000.0, "truth_J": 5000.0, "infer_duty": 0.2, "idle_share": 0.8}])
+    cat, der = _long_run_inputs(monkeypatch, runs)
+
+    def bad(*a, **k):
+        raise ValueError("no idle row")
+
+    monkeypatch.setattr(r8freeze, "mission_energy_no_soak_r8", bad)
+    with pytest.raises(lb.LockboxError, match="M3B"):
+        r8._build_long_runs_with_pred(cat, der, pd.DataFrame(), None, None, None)
+    runs2 = pd.DataFrame([{"run_id": "ghost", "source": "r8soak", "duration_s": 2100.0, "truth_J": 9000.0, "infer_duty": 1.0, "idle_share": 0.0}])
+    cat, der = _long_run_inputs(monkeypatch, runs2)
+    with pytest.raises(lb.LockboxError, match="ghost"):
+        r8._build_long_runs_with_pred(cat, der, pd.DataFrame(), None, None, None)
