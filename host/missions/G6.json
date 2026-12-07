@@ -1,0 +1,28 @@
+{
+ "name": "G6",
+ "phases": [
+  {
+   "kind": "idle",
+   "duration_s": 45
+  },
+  {
+   "kind": "camera",
+   "duration_s": 65,
+   "fps": 5
+  },
+  {
+   "kind": "generate",
+   "model": "hf-config:qwen2-700m",
+   "prompt_tokens": 128,
+   "new_tokens": 64,
+   "requests": 1
+  },
+  {
+   "kind": "radio",
+   "duration_s": 60,
+   "mode": "tx",
+   "target": "10.155.36.63:9999",
+   "mbps": 5
+  }
+ ]
+}

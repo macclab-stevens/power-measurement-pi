@@ -1,0 +1,42 @@
+{
+ "name": "M4V",
+ "phases": [
+  {
+   "kind": "idle",
+   "duration_s": 31
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:swin_t",
+   "imgsz": 288
+  },
+  {
+   "kind": "repeat",
+   "times": 5,
+   "phases": [
+    {
+     "kind": "infer",
+     "model": "torchvision:swin_t",
+     "n_images": 100,
+     "gap_s": 0.0
+    },
+    {
+     "kind": "radio",
+     "duration_s": 20,
+     "mode": "tx",
+     "target": "10.155.36.63:9999",
+     "mbps": 5
+    },
+    {
+     "kind": "camera",
+     "duration_s": 15,
+     "fps": 5
+    }
+   ]
+  },
+  {
+   "kind": "idle",
+   "duration_s": 31
+  }
+ ]
+}
