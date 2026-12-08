@@ -41,12 +41,19 @@ def select(fit):
     splitter = GroupKFold(3)
     for length in (3., 6.):
         errors = []
+        oof = np.full(len(fit), np.nan)
         for inner, (tr, va) in enumerate(splitter.split(fit, groups=fit.base_model)):
             train, validation = fit.iloc[tr], fit.iloc[va]
             assert not set(train.base_model) & set(validation.base_model)
             model = Candidate(length).fit(train)
-            errors.append(risk(validation, model.predict(validation)['energy_mJ']))
-        rows.append({'length': length, 'inner_risk': float(np.mean(errors))})
+            prediction = model.predict(validation)['energy_mJ']
+            oof[va] = prediction
+            errors.append(risk(validation, prediction))
+        assert np.isfinite(oof).all()
+        # Folds can contain unequal numbers of architectures. Aggregate all OOF
+        # predictions before scoring so every architecture has equal weight.
+        rows.append({'length': length, 'inner_risk': float(risk(fit, oof)),
+                     'inner_fold_risks': list(map(float, errors))})
     chosen = min(rows, key=lambda r:(r['inner_risk'],r['length']))['length']
     return chosen, rows
 

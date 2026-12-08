@@ -104,3 +104,21 @@ def test_report_keeps_cell_miss_when_configuration_mean_is_covered():
     assert result.cell_worst_abs_pct==pytest.approx(40)
     assert result.upper_coverage_pct==50
     assert result.complete_architecture_upper_pct==0
+
+
+def test_inner_selection_weights_architectures_across_unequal_folds(monkeypatch):
+    import r10_train
+    names=['heavy']*20+['a','b','c','d']
+    df=pd.DataFrame({'base_model':names,'config_key':[str(i) for i in range(24)],'energy_mJ':1.})
+    class Stub:
+        def __init__(self,length):self.length=length
+        def fit(self,train):return self
+        def predict(self,test):
+            heavy=(test.base_model=='heavy').to_numpy()
+            log_error=np.where(heavy,1.,0.) if self.length==3 else np.where(heavy,0.,.3)
+            return {'energy_mJ':np.exp(log_error)}
+    monkeypatch.setattr(r10_train,'Candidate',Stub)
+    chosen,rows=r10_train.select(df)
+    assert chosen==3.
+    assert rows[0]['inner_risk']==pytest.approx(.2)
+    assert rows[1]['inner_risk']==pytest.approx(.24)
