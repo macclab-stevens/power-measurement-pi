@@ -42,6 +42,8 @@ def design(group):
     for line in manifest.read_text().splitlines():
         item = json.loads(line)
         row = static_row(item['model_key'], item['imgsz'], item['cpu_mhz'])
+        args=item['args']
+        row['run_model_name']=args[args.index('--model')+1]
         row.update(cell_id=item['cell_id'], source='r10_' + group, role=group,
                    cell_path=str(DATA / f'r10-{group}/cells' / item['cell_id']),
                    started_ns=0, session_day='unmeasured', n_cells=1, cell_ids=item['cell_id'])
@@ -55,10 +57,16 @@ def measured(group):
     for row in design_rows.to_dict('records'):
         cell = Path(row['cell_path'])
         meta = data.read_meta(cell)
+        if meta.get('model')!=row['run_model_name'] or int(meta.get('imgsz') or 0)!=int(row['imgsz']):
+            raise ValueError(f'Measured architecture/input differs from registered design: {cell}')
         if (int(meta.get('cpu_mhz_pinned') or 0) != int(row['cpu_mhz']) or
             int(meta.get('threads') or 0) != 4 or int(meta.get('batch') or 1) != 1 or
             meta.get('quant','fp32') != 'fp32' or meta.get('layer_hooks') != 'off'):
             raise ValueError(f'Measurement settings differ from registered design: {cell}')
+        # Metadata rounds the whole-model count to 0.001 million parameters.
+        # On new test architectures, also verify agreement with NUC structure.
+        if group=='holdout' and abs(float(meta['params_M'])*1e6-float(row['params']))>501:
+            raise ValueError(f'Pi/NUC whole-model parameter count mismatch: {cell}')
         if meta.get('thermal_abort'):
             raise ValueError(f'Thermal abort in accepted cell: {cell}')
         derived = derive.derive_cell(cell)
