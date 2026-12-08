@@ -112,6 +112,9 @@ def train():
         raise ValueError('Model already frozen; do not refit after seeing holdout results')
     register_families()
     protocol=json.loads((OUT/'protocol.json').read_text())
+    registered=subprocess.check_output(['git','show','df18f31:analytics/reports/r10/protocol.json'],cwd=rd.HERE)
+    if registered!=(OUT/'protocol.json').read_bytes():
+        raise ValueError('Protocol changed after collection registration')
     for name,sha in protocol['inputs_sha256'].items():
         if digest(rd.HERE/name)!=sha:
             raise ValueError('Registered input drift: '+name)
@@ -151,6 +154,7 @@ def train():
              'development_observations.csv','holdout_design.csv','models.joblib','frozen_predictions.csv',
              'calibration.csv','split_audit.json','selection.json']
     source=['r10_models.py','r10_data.py','r10_train.py','operator_features.py','optimization.py','optimization_full.py',
+            'mode_a_models.py','probabilistic.py','tables.py','data.py','derive.py','peaks.py','opdata.py',
             '../src/run.py','../src/tasks.py','../host/experiment.py','../host/matrix_r10.py']
     freeze=dict(status='frozen_before_holdout_collection',utc=dt.datetime.now(dt.timezone.utc).isoformat(),
                 code_commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=rd.HERE,text=True).strip(),

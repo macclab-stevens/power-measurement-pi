@@ -12,6 +12,7 @@ import pandas as pd
 HERE=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(HERE))
 import r10_data as rd
+import mode_a_models as mm
 from r10_models import register_families
 from task_model_breakdown import task
 
@@ -58,6 +59,11 @@ def main():
     configs=points.groupby(['evaluation','task','base_model','config_key','imgsz','cpu_mhz','method','target'])[
         ['truth','prediction','lower','upper']].mean().reset_index()
     configs['signed_error_pct']=100*(configs.prediction/configs.truth-1)
+    audit=json.loads((OUT/'split_audit.json').read_text())
+    fit_data=pd.read_csv(OUT/'development_observations.csv')
+    fit_families=set(fit_data[fit_data.cell_id.isin(audit['fit_cells'])].base_model.map(mm.family_of))
+    configs['architecture_family']=configs.base_model.map(mm.family_of)
+    configs['family_seen_in_final_fit']=configs.architecture_family.isin(fit_families)
     configs.to_csv(OUT/'config_summary.csv',index=False)
     summary=pd.read_csv(OUT/'summary.csv')
     fresh=summary[summary.evaluation=='fresh_measurement_holdout']
@@ -109,6 +115,8 @@ def main():
         'features from NUC op graphs, with a regularized nonnegative runtime anchor, a static-feature runtime GP and a '
         'separate mean-power GP. Predicted energy equals predicted runtime times predicted mean power. '
         'NUC and Pi profiling times, measured counters and test labels are excluded from blind features.','',
+        'Structural byte estimates cover explicitly represented top-level operators; backend packing and some TensorList '
+        'traffic remain implicit. Peak input bytes are a working-set descriptor, not a measured live-memory maximum.','',
         'Torchvision classifiers execute random weights from their constructors, as in the earlier study; YOLO executes '
         'the recorded weight artifacts. This measures computation and power, not application prediction accuracy.','',
         '## Protocol and data','',
