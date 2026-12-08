@@ -1,0 +1,79 @@
+"""Guard the optimized study's data boundaries, not a particular winning score."""
+import numpy as np
+import pandas as pd
+import pytest
+
+import optimization as opt
+import probabilistic as p
+
+
+@pytest.fixture
+def observations():
+    return pd.read_csv(p.OUT / 'observations.csv')
+
+
+def test_new_features_ignore_all_observed_quantities(observations):
+    df = observations.copy()
+    before = [opt.features(df, target) for target in p.TARGETS]
+    for name in ['energy_mJ', 'latency_ms', 'mean_P_W', 'peak_W_max_1ms', 'phase_mean_P_W',
+                 'energy_cv', 'latency_cv', 'energy_board_mJ', 'mean_P_board_W']:
+        df[name] = 1e20
+    for target, expected in zip(p.TARGETS, before):
+        np.testing.assert_array_equal(opt.features(df, target), expected)
+
+
+def test_inner_known_architecture_splits_keep_other_configs_in_fit(observations):
+    for fit, test in opt.inner_splits(observations, 'seen_configuration', opt.SEEDS[0]):
+        assert not set(fit.config_key) & set(test.config_key)
+        assert not set(fit.cell_id) & set(test.cell_id)
+        assert set(test.base_model) <= set(fit.base_model)
+
+
+def test_inner_unseen_splits_have_no_architecture_overlap(observations):
+    for fit, test in opt.inner_splits(observations, 'unseen_architecture', opt.SEEDS[0]):
+        assert not set(fit.base_model) & set(test.base_model)
+
+
+def test_temporal_inner_selection_uses_only_earlier_measurements(observations):
+    parts = list(opt.inner_splits(observations, 'forward_day', opt.SEEDS[0]))
+    assert len(parts) == 1
+    fit, test = parts[0]
+    assert fit.started_ns.max() < test.started_ns.min()
+
+
+@pytest.mark.parametrize('spec', [('hierarchy', ((1., 1., 1.), True)), ('factored', 1.),
+                                 ('local', 1), ('trees', 3), ('gp', (3., .1))])
+def test_fitted_model_cannot_read_test_targets(observations, spec):
+    test_model = observations.base_model.iloc[0]
+    fit = observations[observations.base_model != test_model]
+    test = observations[observations.base_model == test_model].copy()
+    model = opt.fit_model(spec, 'energy_mJ', fit, False)
+    expected = model.predict(test)
+    test[p.TARGETS + ['latency_ms', 'phase_mean_P_W']] = 1e12
+    np.testing.assert_array_equal(model.predict(test), expected)
+    assert np.isfinite(expected).all() and (expected > 0).all()
+
+
+def test_risk_does_not_treat_repeats_as_independent_architectures():
+    df = pd.DataFrame({'base_model': ['a', 'b'], 'config_key': ['a1', 'b1'], 'energy_mJ': [1., 1.]})
+    value = opt.risk(df, np.array([1., 2.]), 'energy_mJ')
+    repeated = pd.concat([df.iloc[:1]] * 100 + [df.iloc[1:]], ignore_index=True)
+    assert np.isclose(value, opt.risk(repeated, np.r_[np.ones(100), 2.], 'energy_mJ'))
+
+
+def test_peak_correction_is_calibrated_not_an_arbitrary_multiplier():
+    cal = pd.DataFrame({'base_model': [f'm{i}' for i in range(9)],
+                        'config_key': [f'c{i}' for i in range(9)], 'peak_W_max_1ms': np.exp(-.1)})
+    test = cal.iloc[:1].copy()
+    lower, upper, q, n = opt.calibrate_bounds(cal, test, 'peak_W_max_1ms', np.ones(9), np.ones(1), np.ones(9), np.ones(1), 'unseen_architecture')
+    assert n == 9 and np.isclose(q, -.1)
+    assert lower[0] == 0 and np.isclose(upper[0], np.exp(-.1))
+
+
+def test_outer_jobs_restore_seed_and_preserve_boundaries(observations):
+    original = p.SEED
+    tasks = list(opt.jobs(observations))
+    assert p.SEED == original
+    assert len(tasks) == 33
+    for seed, mode, fold, fit, cal, test in tasks:
+        p.assert_split(fit, cal, test, mode)
