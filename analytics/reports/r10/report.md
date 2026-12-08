@@ -20,6 +20,8 @@ The registered protocol preceded acquisition and fitting. Development has 349 me
 
 The development block fills 3 previously missing configurations (6 cells); the other 36 cells are repeats on a new day. new_data_configuration_summary.csv lists all 21 conditions, identifies newly filled cells and compares each repeat condition with its archived energy, latency and power.
 
+Development required 44 acquisition attempts for 42 accepted cells. Two alignment-QC failures passed the standard second attempt; thresholds were unchanged. All 20 holdout cells passed on their first attempt. File transfers and the final recheck matched all 820 raw-file SHA-256 entries.
+
 Final fitting used 269 cells from 39 architectures; 77 cells from ten entire architectures were reserved for calibration. Historical DenseNet121 data were excluded from fitting and calibration, making DenseNet169 a family-unseen test for these final estimators. SwinV2 Base has earlier R8 exposure: its new measurements are held out from this fit, but it is not a never-before-seen study architecture. None of its old measurements entered R10 fitting.
 
 Inner architecture-grouped selection compared GP length scales 3 and 6, with fixed noise 0.1 and fixed runtime regularization 0.1. It selected length 6. All scaling and residual normalization were fitted on proper training data. No calibration or holdout measurements selected parameters.

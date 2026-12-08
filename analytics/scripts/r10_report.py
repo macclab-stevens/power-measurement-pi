@@ -195,6 +195,9 @@ def main():
         f'the other {42-missing_count*2} cells are repeats on a new day. '
         'new_data_configuration_summary.csv lists all 21 conditions, identifies newly filled cells and compares each '
         'repeat condition with its archived energy, latency and power.','',
+        'Development required 44 acquisition attempts for 42 accepted cells. Two alignment-QC failures passed '
+        'the standard second attempt; thresholds were unchanged. All 20 holdout cells passed on their first attempt. '
+        'File transfers and the final recheck matched all 820 raw-file SHA-256 entries.','',
         f'Final fitting used {freeze["fit_cells"]} cells from {freeze["fit_architectures"]} architectures; '
         f'{freeze["calibration_cells"]} cells from ten entire architectures were reserved for calibration. '
         'Historical DenseNet121 data were excluded from fitting and calibration, making DenseNet169 a family-unseen '
