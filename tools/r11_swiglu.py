@@ -46,6 +46,9 @@ def main():
         f=json.loads(freeze.read_text())
         if f['protocol_sha256']!=hashlib.sha256(protocol.read_bytes()).hexdigest():
             raise ValueError('Protocol differs from prediction freeze')
+        for key,name in [('prediction_sha256','swiglu_frozen_predictions.csv'),('model_sha256','swiglu_frozen_model.pkl')]:
+            if f[key]!=hashlib.sha256((freeze.parent/name).read_bytes()).hexdigest():raise ValueError('Frozen prediction or model changed')
+        if f['train_sha256']!=hashlib.sha256(a.output.with_name('train.jsonl').read_bytes()).hexdigest():raise ValueError('Training data changed')
     torch.set_num_threads(4);torch.set_num_interop_threads(1)
     rows=[]
     for stem in p[a.group]:
@@ -95,6 +98,7 @@ def main():
                      protocol_sha256=hashlib.sha256(protocol.read_bytes()).hexdigest(),script_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                      hostname=platform.node(),kernel=platform.release(),python=platform.python_version(),
                      git_commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip())
+            if a.group=='test':rec['prediction_freeze_sha256']=hashlib.sha256(freeze.read_bytes()).hexdigest()
             out.write(json.dumps(rec)+'\n');out.flush();os.fsync(out.fileno())
             print(f'{index+1}/{len(ordered)} {d} refused={bool(errors)}',flush=True)
             del gate,up,down,x
