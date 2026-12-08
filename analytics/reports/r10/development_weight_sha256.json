@@ -1,0 +1,8 @@
+{
+  "utc": "2026-12-08T16:02:03.689231+00:00",
+  "filename": "yolo12n.pt",
+  "local_sha256": "419ff3dca37d69bacc93a50fa0c186a1c6f9fe62fae0f108b0872829689e9ca6",
+  "pi_sha256": "419ff3dca37d69bacc93a50fa0c186a1c6f9fe62fae0f108b0872829689e9ca6",
+  "match": true,
+  "idle_evidence": "EB holdout state complete at2026-12-08T16:01:22.088369+00:00; no runner/experiment/Pi SSH processes observed"
+}

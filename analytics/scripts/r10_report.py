@@ -71,6 +71,8 @@ def main():
     fresh=summary[summary.evaluation=='fresh_measurement_holdout']
     energy=fresh[fresh.target=='energy_mJ'].set_index('method')
     a,b=energy.loc['baseline'],energy.loc['candidate']
+    latency=fresh[fresh.target=='latency_ms'].set_index('method')
+    power=fresh[fresh.target=='mean_P_W'].set_index('method')
     development_energy=summary[(summary.evaluation=='development_architecture_cv')&
                                (summary.method=='candidate')&(summary.target=='energy_mJ')].iloc[0]
     direction='improved' if b.median_abs_pct<a.median_abs_pct else 'did not improve'
@@ -78,11 +80,14 @@ def main():
     compact=fresh[['method','target','median_abs_pct','p90_abs_pct','worst_abs_pct','cell_worst_abs_pct','cell_worst_under_pct']].rename(columns={
         'method':'Method','target':'Target','median_abs_pct':'Median APE (%)','p90_abs_pct':'P90 APE (%)',
         'worst_abs_pct':'Worst config APE (%)','cell_worst_abs_pct':'Worst cell APE (%)','cell_worst_under_pct':'Worst cell under (%)'})
-    widths=fresh[fresh.target!='latency_ms'][['method','target','cell_coverage_pct','upper_coverage_pct',
-        'complete_architecture_upper_pct','median_relative_halfwidth_pct']].rename(columns={
+    widths=fresh[fresh.target!='latency_ms'].copy()
+    widths['width_or_peak_slack_pct']=np.where(widths.target=='peak_W_max_1ms',
+        widths.median_upper_slack_pct,widths.median_relative_halfwidth_pct)
+    widths=widths[['method','target','cell_coverage_pct','upper_coverage_pct',
+        'complete_architecture_upper_pct','width_or_peak_slack_pct']].rename(columns={
         'method':'Method','target':'Target','cell_coverage_pct':'Two-sided cell coverage (%)',
         'upper_coverage_pct':'Upper cell coverage (%)','complete_architecture_upper_pct':'Complete-architecture upper coverage (%)',
-        'median_relative_halfwidth_pct':'Median relative half-width (%)'})
+        'width_or_peak_slack_pct':'Median half-width / peak slack (%)'})
     permodel=configs[(configs.evaluation=='fresh_measurement_holdout')&(configs.target=='energy_mJ')].pivot(
         index=['task','base_model','imgsz','cpu_mhz','truth'],columns='method',values=['prediction','signed_error_pct']).reset_index()
     permodel.columns=[' '.join(t).strip() if isinstance(t,tuple) else t for t in permodel.columns]
@@ -153,12 +158,23 @@ def main():
             'does not detect every new kernel or tensor-shape regime. Selecting between separately calibrated '
             'pipelines does not automatically preserve coverage of their mixture; that needs additional assessment.','']
     lines=['# R10 operator feature fix and fresh measurement evaluation','',
-        f'On the 20-run fresh measurement holdout, candidate median energy accuracy **{direction}** '
+        f'On the 20-run fresh measurement holdout, candidate median energy prediction error **{direction}** '
         f'({a.median_abs_pct:.2f}% baseline versus {b.median_abs_pct:.2f}% candidate). '
         f'Worst cell energy underprediction **{tail}** ({a.cell_worst_under_pct:.2f}% versus {b.cell_worst_under_pct:.2f}%). '
         f'The primary development evaluation still has a {development_energy.worst_abs_pct:.2f}% worst energy error. '
         'The coverage-fallback analysis is exploratory. These results do not establish general battery readiness. '
         'Every result below is retained; no candidate was retuned on these measurements.','',
+        '**Decision: retain the baseline; do not promote the candidate.** Fresh energy interval coverage also '
+        f'fell from {a.cell_coverage_pct:.0f}% to {b.cell_coverage_pct:.0f}%. '
+        f'Runtime generalization is the main regression: median latency error rose from '
+        f'{latency.loc["baseline","median_abs_pct"]:.2f}% to {latency.loc["candidate","median_abs_pct"]:.2f}%, while '
+        f'mean-power error was {power.loc["baseline","median_abs_pct"]:.2f}% versus {power.loc["candidate","median_abs_pct"]:.2f}%. '
+        'The class-coverage fallback is inactive on this test cohort and '
+        'does not repair these fresh-test failures.','',
+        'A next candidate should retain a generic compute/memory runtime anchor and use operator information for '
+        'regularized corrections, with explicit checks for unsupported operations and geometry extrapolation. '
+        'These 20 measurements are now observed; a future model may use them for development, but needs a new '
+        'frozen evaluation before claiming an independent improvement.','',
         '## What changed','',
         'The measurement harness now preserves operator input shapes by grouping profiler averages by shape. '
         'A regression test verifies that different matrix geometries remain separate. The clean scored frames remain '
@@ -206,8 +222,9 @@ def main():
         '## Uncertainty and battery sizing','',md(widths),'',
         'Non-peak intervals use symmetric log residuals with group-maximum split conformal calibration. With ten '
         'calibration architectures, the nominal 90% finite-sample rank uses the largest calibration group score. '
-        'Peak bounds are one-sided, so their two-sided coverage is the upper coverage and their displayed half-width '
-        'is not comparable to an energy interval. Both pipelines use the same calibration groups and construction. '
+        'Peak bounds are one-sided, so their two-sided coverage is the upper coverage. The last column shows '
+        'half-width relative to predicted energy/power for non-peak rows, and upper-bound excess relative to observed '
+        'peak power for peak rows; these quantities are distinct. Both pipelines use the same calibration groups and construction. '
         'These calibration architectures are historical and were part of prior exploratory work: reserving them now '
         'prevents R10 fitting leakage, but does not make calibration fresh independent evidence. '
         'Architecture shift and temporal dependence also limit a simple exchangeability interpretation. Coverage here is '

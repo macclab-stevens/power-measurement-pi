@@ -1,6 +1,10 @@
 # R10 operator feature fix and fresh measurement evaluation
 
-On the 20-run fresh measurement holdout, candidate median energy accuracy **did not improve** (5.23% baseline versus 12.53% candidate). Worst cell energy underprediction **did not improve** (14.54% versus 15.70%). The primary development evaluation still has a 55.02% worst energy error. The coverage-fallback analysis is exploratory. These results do not establish general battery readiness. Every result below is retained; no candidate was retuned on these measurements.
+On the 20-run fresh measurement holdout, candidate median energy prediction error **did not improve** (5.23% baseline versus 12.53% candidate). Worst cell energy underprediction **did not improve** (14.54% versus 15.70%). The primary development evaluation still has a 55.02% worst energy error. The coverage-fallback analysis is exploratory. These results do not establish general battery readiness. Every result below is retained; no candidate was retuned on these measurements.
+
+**Decision: retain the baseline; do not promote the candidate.** Fresh energy interval coverage also fell from 100% to 60%. Runtime generalization is the main regression: median latency error rose from 6.45% to 12.77%, while mean-power error was 1.67% versus 1.76%. The class-coverage fallback is inactive on this test cohort and does not repair these fresh-test failures.
+
+A next candidate should retain a generic compute/memory runtime anchor and use operator information for regularized corrections, with explicit checks for unsupported operations and geometry extrapolation. These 20 measurements are now observed; a future model may use them for development, but needs a new frozen evaluation before claiming an independent improvement.
 
 ## What changed
 
@@ -72,16 +76,16 @@ Ratios above 1 indicate extrapolation beyond the proper-fit family maximum. Dens
 
 ## Uncertainty and battery sizing
 
-| Method | Target | Two-sided cell coverage (%) | Upper cell coverage (%) | Complete-architecture upper coverage (%) | Median relative half-width (%) |
+| Method | Target | Two-sided cell coverage (%) | Upper cell coverage (%) | Complete-architecture upper coverage (%) | Median half-width / peak slack (%) |
 | --- | --- | --- | --- | --- | --- |
 | baseline | energy_mJ | 100.00 | 100.00 | 100.00 | 17.41 |
 | baseline | mean_P_W | 85.00 | 100.00 | 100.00 | 4.28 |
-| baseline | peak_W_max_1ms | 100.00 | 100.00 | 100.00 | 60.22 |
+| baseline | peak_W_max_1ms | 100.00 | 100.00 | 100.00 | 24.14 |
 | candidate | energy_mJ | 60.00 | 80.00 | 80.00 | 16.25 |
 | candidate | mean_P_W | 85.00 | 100.00 | 100.00 | 4.48 |
-| candidate | peak_W_max_1ms | 100.00 | 100.00 | 100.00 | 60.22 |
+| candidate | peak_W_max_1ms | 100.00 | 100.00 | 100.00 | 24.14 |
 
-Non-peak intervals use symmetric log residuals with group-maximum split conformal calibration. With ten calibration architectures, the nominal 90% finite-sample rank uses the largest calibration group score. Peak bounds are one-sided, so their two-sided coverage is the upper coverage and their displayed half-width is not comparable to an energy interval. Both pipelines use the same calibration groups and construction. These calibration architectures are historical and were part of prior exploratory work: reserving them now prevents R10 fitting leakage, but does not make calibration fresh independent evidence. Architecture shift and temporal dependence also limit a simple exchangeability interpretation. Coverage here is empirical; no conditional or whole-family guarantee is asserted.
+Non-peak intervals use symmetric log residuals with group-maximum split conformal calibration. With ten calibration architectures, the nominal 90% finite-sample rank uses the largest calibration group score. Peak bounds are one-sided, so their two-sided coverage is the upper coverage. The last column shows half-width relative to predicted energy/power for non-peak rows, and upper-bound excess relative to observed peak power for peak rows; these quantities are distinct. Both pipelines use the same calibration groups and construction. These calibration architectures are historical and were part of prior exploratory work: reserving them now prevents R10 fitting leakage, but does not make calibration fresh independent evidence. Architecture shift and temporal dependence also limit a simple exchangeability interpretation. Coverage here is empirical; no conditional or whole-family guarantee is asserted.
 
 Targets are Monsoon-side supply energy and power, including the measurement path. These measurements cover individual inference configurations, not complete camera/radio/idle missions or usable battery/converter capacity. A lower median error alone does not establish battery readiness. Original R8 flags, frozen scores and separate user acceptance of LLM are unchanged.
 

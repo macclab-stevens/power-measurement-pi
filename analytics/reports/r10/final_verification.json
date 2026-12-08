@@ -1,0 +1,12 @@
+{
+  "utc": "2026-12-08T18:54:04.997952+00:00",
+  "accepted_development_cells": 42,
+  "accepted_holdout_cells": 20,
+  "raw_file_hashes_reverified": 820,
+  "frozen_predictions_unchanged": 160,
+  "holdout_score_runs": 1,
+  "heldout_targets_match_raw_derivation": true,
+  "energy_identity_verified": true,
+  "freeze_precedes_all_test_measurements": true,
+  "original_frozen_inputs_and_sources_unchanged": true
+}
