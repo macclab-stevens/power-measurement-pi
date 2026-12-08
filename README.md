@@ -14,6 +14,13 @@ is meant for training a model that predicts power from what the hardware is doin
 > conditions) is described in [docs/dataset-v2.md](docs/dataset-v2.md). Where this README covers
 > it, the sections say so.
 
+**Research status — 2026-12-08:** the latest experiment fits separate operation-family
+regressors from tensor geometry and CPU clock. Typical energy errors improved, but the largest
+unseen-architecture errors worsened, so the existing R9 physical-plus-GP baseline is retained.
+The fresh isolated SwiGLU latency test passed its limited criteria. See the
+[R11 report](analytics/reports/r11/report.md), [independent review](analytics/reports/r11/adversarial_review.md)
+and [current results](#71-current-prediction-research).
+
 ---
 
 ## Contents
@@ -647,6 +654,85 @@ Column-by-column details are in [section 11](#11-reference).
 
 ## 7. Results so far
 
+### 7.1 Current prediction research
+
+The latest completed study is **R11 (2026-12-08)**. It fits separate regressors for operation
+groups such as convolution, matrix multiplication, activation, normalization and memory work.
+Inputs include tensor dimensions, analytic compute/movement estimates and requested clock.
+Predicted operation costs are summed into latency, with training-only task calibration; predicted
+energy combines that latency with independently predicted whole-network power.
+
+The network comparison uses 369 previously observed cells, 148 configurations and 55 FP32 vision
+architectures, with batch 1 and four threads. Operator supervision comes from 88 Pi profiles across
+35 architectures. Three fixed architecture-grouped splits and a family-held-out check exclude test
+architectures from operator fitting, power fitting and latency calibration. These network results
+are **development evidence**, because the measurements were already observed before R11.
+
+| R11 network energy error | R9 baseline, refitted on matched folds | Nonlinear operation regressors |
+|---|---|---|
+| Median absolute percentage error across three architecture splits | 7.14–8.53% | 4.57–5.71% |
+| Worst absolute percentage error across those splits | 22.71–25.64% | 50.97–57.04% |
+| Worst error when holding out an entire architecture family | 24.91% | 67.64% |
+
+**Decision: retain the baseline.** Median improvements do not compensate for the larger tail
+errors. Weak opaque-operation support and overhead transfer remain unresolved; no new network
+energy or battery-sizing acceptance follows from this experiment.
+
+Separately, R11 collected **144 new isolated SwiGLU timing records**: 108 training records from
+six block geometries and 36 reserved test records from two geometries. Both regressors and their
+predictions were frozen before test acquisition. The nonlinear model reached **5.37% median,
+10.19% P90 and 11.53% worst latency error**, passing the registered standalone gate. The physics
+regressor failed that gate. This validates only the tested FP32 eager CPU block geometries;
+it does not establish full-LLM energy accuracy. Two rounds are repeatability checks, not additional
+independent geometries.
+
+| Study | Result and scope | Report |
+|---|---|---|
+| R8 | Final frozen gates and explicit user acceptance of the LLM result; original numerical miss and timing deviation retained | [Final report](analytics/reports/r8/r8_report.md), [acceptance record](analytics/reports/r8/user_acceptance.json) |
+| R9 | Probabilistic models and fixed physical-plus-GP development comparisons | [Probabilistic report](analytics/reports/r9/comparison.md), [optimization report](analytics/reports/r9_optimization/report.md) |
+| R10 | Collected 42 development cells and 20 fresh holdout cells; the aggregate operator candidate failed, so the baseline was retained | [Fresh evaluation](analytics/reports/r10/report.md) |
+| R11 | Individually supervised operation experts; better development medians, worse network tails; narrow prospective SwiGLU success | [Full report](analytics/reports/r11/report.md), [6.1 Sol adversarial review](analytics/reports/r11/adversarial_review.md) |
+
+R11 tables separate the results by [task](analytics/reports/r11/task_summary.csv),
+[model](analytics/reports/r11/model_summary.csv),
+[model/input/clock configuration](analytics/reports/r11/configuration_summary.csv) and
+[operation group within each model](analytics/reports/r11/operation_by_model.csv).
+[Support counts](analytics/reports/r11/operation_support.csv),
+[fallback diagnostics](analytics/reports/r11/fallback_summary.csv) and
+[worst cases](analytics/reports/r11/worst_cases.csv) remain visible alongside the median scores.
+The study passed 100 targeted tests. Frozen predictions, protocols, source/input hashes and the
+independent review are committed under `analytics/reports/r11/`.
+
+### 7.2 Inspecting and reproducing R11
+
+Reading the committed reports and CSV tables requires no Pi or Monsoon connection. Small raw
+operator-profile and SwiGLU inputs are included in the
+[R11 input archive](analytics/reports/r11/inputs/README.md), with their original checksums.
+Full Monsoon recordings remain external datasets.
+
+From a checkout with `uv` installed, the following commands restore those archived inputs locally,
+run the targeted tests and rebuild the report from committed predictions. They do not collect data,
+fit models or rescore the reserved test:
+
+```bash
+cd analytics
+uv sync --frozen --group dev
+uv run --frozen python scripts/r11_restore_inputs.py
+uv run --frozen pytest tests/test_r11_models.py tests/test_opdata.py tests/test_optimization.py -q
+uv run --frozen python scripts/r11_report.py
+```
+
+Restoration defaults to `~/pi-power-data`, verifies every input checksum and refuses to replace
+different existing files. Use `--data-root /path/to/data` to restore elsewhere; the frozen study
+and report driver expect the default location. A full refit is a separate reproduction exercise:
+use a separate checkout, preserve the archived results and regenerate the path-specific development
+manifest. The original frozen driver needed a no-refit concatenation recovery for three expected
+empty operation-score shards; see [execution notes](analytics/reports/r11/execution_notes.md).
+The SwiGLU freeze and exclusive scoring marker must be preserved; its now-observed labels cannot
+be reused as untouched confirmation.
+
+### 7.3 Historical measurement results (dataset v1)
+
 Full matrix, 2026-10-07: **224 / 224 cells passed** (4 cells needed a retry because of a
 Monsoon sample loss during a sync pulse; no Pi lockups during the matrix). Worst alignment error
 in any kept cell: 0.36 ms. Data: 4.4 GB in `~/power-measurement-pi/runs/matrix/` on the EliteBook.
@@ -672,14 +758,14 @@ What stands out:
   2400 MHz). `zero_grad`, `dataload` and the SGD optimizer step cost the least (about 6.5-8.7 W).
 - **For detectors, pre- and post-processing** use 1.5-2 W less than the network itself.
 
-These numbers are dataset v1. **Dataset v2 has only had a three-cell smoke so far** (the harness is built; the
-probes and the pilot come first, see [docs/dataset-v2.md](docs/dataset-v2.md#7-phase-1-and-phase-2)).
-v1 ran with the Monsoon at 5.25 V on Pi kernel 6.18.50; v2 runs at 5.35 V on kernel 6.18.60, and
-the `ref` family exists to measure how much that changes the same workloads. A first v2 FP32 cell
+These numbers are dataset v1, not the later prediction-study results above.
+v1 ran with the Monsoon at 5.25 V on Pi kernel 6.18.50. Early v2 measurements used 5.35 V;
+the lab supply was raised to 5.40 V on 2026-11-21 to address under-voltage (see section 8).
+The `ref` family was introduced to measure setup differences on the same workloads. A first v2 FP32 cell
 (2026-11-20) drew 9.29 W in `forward` and 5.01 W at baseline, against 9.61 W and 5.15 W for the
 matching v1 cell; see [docs/dataset-v2.md](docs/dataset-v2.md#7-phase-1-and-phase-2).
 
-**Prediction results** live in `analytics/reports/`. Latest is R6 (2026-12-02,
+**Earlier R6 prediction results** (2026-12-02,
 [analytics/reports/r6/README.md](analytics/reports/r6/README.md)):
 - **Missions.** Scripted missions (idle, in-process model swaps, inference bursts, serving), measured blind, are
   predicted within 1.4 % median, with all 9 inside the 90 % band.
@@ -1104,6 +1190,8 @@ cd ~/Desktop/power-measurement-pi && ~/.local/bin/uv run --frozen --with pytest 
 cd ~/power-measurement-pi/host && ~/.local/bin/uv run pytest
 # NUC tools (run on the NUC, own environment)
 cd ~/Desktop/power-measurement-pi/tools && ~/.local/bin/uv run pytest tests
+# Analytics (run on the NUC, own environment)
+cd ~/Desktop/power-measurement-pi/analytics && ~/.local/bin/uv run --frozen --group dev pytest
 ```
 
 `tests/test_phases.py::test_no_idle_contamination` needs an old run folder
@@ -1129,9 +1217,12 @@ Both machines must be on the same commit before a matrix starts (the orchestrato
 
 ### 12.3 What is in git and what is not
 
-- **Tracked:** code, tests, docs, `uv.lock`, and two small result files that the Pi needs:
+- **Tracked:** code, tests, docs, environment lockfiles, prediction-study reports and tables,
+  frozen model/prediction artifacts, provenance records, and two small result files that the Pi needs:
   `data/map_reference.json` (mAP per model / variant) and `inputs/MANIFEST.json` (which COCO
   pictures `inputs/` holds, with checksums).
+- The small [R11 input archive](analytics/reports/r11/inputs/README.md) also preserves the
+  measured operator profiles and standalone SwiGLU samples needed to audit the latest study.
 - **Not tracked** (see `.gitignore`):
   - `runs/` (measurement data, back it up separately);
   - `host/data/` (raw Monsoon recordings, about 0.15 GB per hour, 3.5 GB per day);
@@ -1139,6 +1230,18 @@ Both machines must be on the same commit before a matrix starts (the orchestrato
   - `tools/data/` (COCO downloads and subsets), the pictures in `inputs/`, and `models/` (INT8
     and pruned model files): rebuild them with `tools/` and copy them to the Pi
     ([tools/README.md](tools/README.md)).
+
+### 12.4 Publishing the completed research branch
+
+The completed R8–R11 research and the updated README are on `r11-op-regressors`. From that
+branch's checkout, publish it with:
+
+```bash
+git push -u origin r11-op-regressors
+```
+
+This publishes the research branch for review. It does not deploy the experiment code to the Pi
+or change the retained prediction baseline.
 
 ---
 
@@ -1172,6 +1275,10 @@ host/                 EliteBook side
   store.py, clockfit.py   recording storage and clock fitting
 tools/pi-power-pin    root helper for clock and fan pinning
 tools/*.py            NUC-side dataset tools: COCO subsets, mAP, INT8 and pruned models (tools/README.md)
+tools/r11_swiglu.py    isolated Pi SwiGLU acquisition; train and reserved test are separate stages
+analytics/            QC, static-feature predictors, probabilistic models and operation regressors
+  reports/            versioned protocols, frozen predictions, result tables, figures and reviews
+  scripts/            report builders and input restoration
 data/                 map_reference.json: mAP per model / variant (committed)
 inputs/               pictures the Pi reads (empty, crowded, a 50-picture stream); MANIFEST.json is committed
 tests/, host/tests/, tools/tests/   unit tests
@@ -1183,6 +1290,8 @@ Further reading:
 - Dataset v2: what it adds, the v1/v2 counter split, the holdout, the one-time setup and the
   Phase 0 probe checklist: [docs/dataset-v2.md](docs/dataset-v2.md)
 - NUC tools (COCO subsets, mAP, INT8, pruning): [tools/README.md](tools/README.md)
+- Latest operation-regression study: [R11 report](analytics/reports/r11/report.md)
+- Current retained predictor and uncertainty development: [R9 optimization](analytics/reports/r9_optimization/report.md)
 - Dataset v2 harness plan (the tasks behind it): `docs/superpowers/plans/2026-11-19-dataset-v2-harness.md`
 - Design spec: `docs/superpowers/specs/2026-10-06-monsoon-experiment-design.md`
 - Measurement-plane bring-up log (what was measured and decided, SP1):
@@ -1192,5 +1301,5 @@ Further reading:
   `docs/legacy-pmic-harness.md`. Its code (`collect.py`, `verify.py`, `analyze_trends.py`, `modeling/`,
   `trace_forecast/`, `analysis/`) and its September runs (`runs/`, `test_eff.pth`) were removed from `main` on
   2026-11-25. They are still in the history: `git checkout fc331b0 -- <path>`.
-- **Next step (not built yet), SP4:** one index across all cells, for training the power
-  predictor.
+- The original SP4 analytics index and subsequent predictor studies are implemented in `analytics/`;
+  their versioned reports preserve the development, frozen-test and acceptance distinctions.
