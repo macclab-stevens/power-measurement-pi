@@ -188,7 +188,7 @@ class Baseline:
 
 
 def options(kind):
-    if kind == 'gp_residual':
+    if kind.startswith('gp_residual'):
         return [(length, noise) for length in (1.5, 3.) for noise in (.0025, .01)]
     return [1, 2]
 
@@ -206,10 +206,11 @@ class Candidate:
         if self.kind != 'peak_quantile':
             self.anchor = Baseline(self.target, self.seen).fit(observations)
             y = y - np.log(self.anchor.predict(t))
-        if self.kind == 'gp_residual':
+        if self.kind.startswith('gp_residual'):
             length, noise = self.parameter
             kernel = ConstantKernel(1., constant_value_bounds='fixed') * Matern(length, length_scale_bounds='fixed', nu=1.5) + WhiteKernel(noise, noise_level_bounds='fixed')
-            self.gp = GaussianProcessRegressor(kernel=kernel, optimizer=None, normalize_y=False, alpha=1e-8).fit(X, y)
+            self.gp = GaussianProcessRegressor(kernel=kernel, optimizer=None,
+                      normalize_y=self.kind == 'gp_residual_scaled', alpha=1e-8).fit(X, y)
         else:
             quantiles = [.95] if self.kind == 'peak_quantile' else [.05, .5, .95]
             self.models = [GradientBoostingRegressor(loss='quantile', alpha=q, max_depth=int(self.parameter),
@@ -219,7 +220,7 @@ class Candidate:
     def predict_log(self, df):
         X = self.scaler.transform(df[STATIC])
         anchor = np.log(self.anchor.predict(df)) if self.anchor else np.zeros(len(df))
-        if self.kind == 'gp_residual':
+        if self.kind.startswith('gp_residual'):
             m, s = self.gp.predict(X, return_std=True)
             center = anchor + m
             width = 1.6448536269514722 * np.maximum(s, 1e-6)
@@ -340,8 +341,15 @@ def _prediction_rows(test, mode, fold, target, method, center, lo, hi, *, n_cal,
     return out
 
 
-def benchmark(only=None):
+def benchmark(only=None, scaled_only=False):
     check_protocol()
+    if scaled_only:
+        followup = OUT / 'followup_protocol.json'
+        committed = subprocess.check_output(['git', 'show', 'HEAD:analytics/reports/r9/followup_protocol.json'], cwd=HERE)
+        if committed != followup.read_bytes():
+            raise ValueError('follow-up protocol must be committed before fitting')
+        if digest(OUT / 'predictions.csv') != json.loads(followup.read_text())['primary_predictions_sha256']:
+            raise ValueError('primary predictions changed')
     df = pd.read_csv(OUT / 'observations.csv')
     manifest = json.loads((OUT / 'input_manifest.json').read_text())
     if digest(OUT / 'observations.csv') != manifest['observations_sha256']:
@@ -360,10 +368,14 @@ def benchmark(only=None):
                       'fit_days': sorted(fit.session_day.unique()), 'calibration_days': sorted(cal.session_day.unique()),
                       'test_days': sorted(test.session_day.unique())})
         for target in TARGETS:
+            if scaled_only and target == 'peak_W_max_1ms':
+                continue
             baseline = Baseline(target, seen).fit(fit)
             pc, pt = np.log(baseline.predict(cal)), np.log(baseline.predict(test))
             n_cal = cal[group].nunique()
-            if target == 'peak_W_max_1ms':
+            if scaled_only:
+                kinds = ['gp_residual_scaled']
+            elif target == 'peak_W_max_1ms':
                 records.append(_prediction_rows(test, mode, fold, target, 'r8_peak_baseline', pt, np.full(len(test), -np.inf), pt, n_cal=0))
                 dp = np.log(baseline.direct_peak(test))
                 records.append(_prediction_rows(test, mode, fold, target, 'r8_direct_power_control', dp, np.full(len(test), -np.inf), dp, n_cal=0))
@@ -388,7 +400,7 @@ def benchmark(only=None):
                 records.append(_prediction_rows(test, mode, fold, target, kind, tc, lower, upper, n_cal=n_cal, parameter=param, raw_hi=th))
             log(f'  {target} complete ({time.monotonic() - start:.0f}s total)')
         # Checkpoint complete folds; files are descriptive benchmark outputs only.
-        suffix = '_' + only if only else ''
+        suffix = '_gp_scaled' if scaled_only else ('_' + only if only else '')
         pd.concat(records, ignore_index=True).to_csv(OUT / f'predictions{suffix}.csv', index=False)
         pd.DataFrame(selected).to_csv(OUT / f'selection{suffix}.csv', index=False)
         (OUT / f'split_audit{suffix}.json').write_text(json.dumps(audit, indent=2) + '\n')
@@ -398,9 +410,16 @@ def benchmark(only=None):
 def summarize():
     path = OUT / 'predictions.csv'
     df = pd.read_csv(path)
+    followup = OUT / 'predictions_gp_scaled.csv'
+    if followup.is_file():
+        df = pd.concat([df, pd.read_csv(followup)], ignore_index=True)
+    df['subgroup'] = 'all'
+    sub = df.copy()
+    sub['subgroup'] = sub.base_model.map(lambda m: 'vit' if mm.family_of(m) in ('vit', 'swin', 'maxvit') else 'core')
+    df = pd.concat([df, sub], ignore_index=True)
     summaries, bootstrap = [], []
     rng = np.random.default_rng(SEED)
-    for (ev, target, method), g in df.groupby(['evaluation', 'target', 'method']):
+    for (ev, target, method, subgroup), g in df.groupby(['evaluation', 'target', 'method', 'subgroup']):
         finite = np.isfinite(g.upper) & np.isfinite(g.lower)
         covered = ((g.truth >= g.lower) & (g.truth <= g.upper)).astype(float)
         config = g.groupby(['base_model', 'config_key'])[['truth', 'prediction']].mean()
@@ -416,7 +435,7 @@ def summarize():
                 scores = log_interval_score(g.truth, np.log(g.prediction), np.log(g.lower), np.log(g.upper))
             if np.isfinite(scores).all():
                 score = float(np.mean(scores))
-        summaries.append({'evaluation': ev, 'target': target, 'method': method, 'cells': len(g),
+        summaries.append({'evaluation': ev, 'target': target, 'method': method, 'subgroup': subgroup, 'cells': len(g),
                           'configurations': len(config), 'architectures': g.base_model.nunique(),
                           'mdape_pct': float(ape.median()), 'p90_ape_pct': float(ape.quantile(.9)),
                           'max_ape_pct': float(ape.max()), 'cell_coverage_pct': float(covered.mean() * 100),
@@ -427,12 +446,12 @@ def summarize():
                           'finite_interval_fraction': float(finite.mean()) if target != 'peak_W_max_1ms' else float(np.isfinite(g.upper).mean()),
                           'mean_log_interval_score': score})
         if target != 'peak_W_max_1ms' and method != 'r8_baseline':
-            base = df[(df.evaluation == ev) & (df.target == target) & (df.method == 'r8_baseline')]
+            base = df[(df.evaluation == ev) & (df.target == target) & (df.method == 'r8_baseline') & (df.subgroup == subgroup)]
             pair = g.merge(base, on=['fold', 'cell_id'], suffixes=('_candidate', '_baseline'))
             delta = np.abs(np.log(pair.prediction_candidate / pair.truth_candidate)) - np.abs(np.log(pair.prediction_baseline / pair.truth_baseline))
             per_model = pd.DataFrame({'model': pair.base_model_candidate, 'delta': delta}).groupby('model').delta.mean()
             samples = np.mean(rng.choice(per_model.to_numpy(), (1000, len(per_model)), replace=True), axis=1)
-            bootstrap.append({'evaluation': ev, 'target': target, 'method': method,
+            bootstrap.append({'evaluation': ev, 'target': target, 'method': method, 'subgroup': subgroup,
                               'mean_model_log_error_difference': float(per_model.mean()),
                               'ci_low': float(np.quantile(samples, .025)), 'ci_high': float(np.quantile(samples, .975))})
     pd.DataFrame(summaries).to_csv(OUT / 'summary.csv', index=False)
@@ -444,11 +463,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=['prepare', 'run', 'summarize'])
     parser.add_argument('--only', choices=['unseen_architecture', 'seen_configuration', 'forward_day'])
+    parser.add_argument('--gp-scaled-only', action='store_true', help='run only the separately registered GP scaling follow-up')
     args = parser.parse_args()
     if args.command == 'prepare':
         prepare()
     elif args.command == 'run':
-        benchmark(args.only)
+        benchmark(args.only, args.gp_scaled_only)
     else:
         summarize()
 
