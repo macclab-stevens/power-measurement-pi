@@ -1,0 +1,11 @@
+{
+  "schema": "r9-fixed-family-stress-audit-1",
+  "recorded_utc": "2026-12-08T04:40:03.045288+00:00",
+  "purpose": "Additional validation audit of the already fixed follow-up estimator, not another modeling or tuning round.",
+  "reason": "Holding out an architecture usually retains siblings from its family. The original objective includes generalization by family; explicitly measure the harder whole-family shift before recommending next steps.",
+  "model": "Exactly the fixed follow-up GP/hierarchy functions from a101e04. No parameter changes and no new model selection.",
+  "split": "Leave out every architecture/configuration/cell of one mode_a_models.family_of family at a time. Fit fixed estimator and R8 baseline on all remaining observations.",
+  "metric": "Point accuracy only. No calibrated family-level interval claim: the small number of families and this shift do not support importing the earlier interval guarantees.",
+  "use": "Report every family and worst cases, without changing earlier results or tuning in response. Stop after audit and report.",
+  "observations_sha256": "d41eb3545602a0966ee0fbdbca5ca5d3881efa92127cf61af758513b3876aeeb"
+}
