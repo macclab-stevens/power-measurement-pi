@@ -91,3 +91,16 @@ def test_frozen_input_drift_stops_before_any_test_read(tmp_path,monkeypatch):
     with pytest.raises(ValueError,match='Frozen input drift'):
         r10_train.score()
     assert not (tmp_path/'score_started.json').exists()
+
+
+def test_report_keeps_cell_miss_when_configuration_mean_is_covered():
+    from scripts.r10_report import summarize
+    points=pd.DataFrame({'method':['candidate']*2,'target':['energy_mJ']*2,
+        'base_model':['x']*2,'config_key':['x-config']*2,'cell_id':['a','b'],
+        'truth':[10.,20.],'prediction':[14.,14.],'lower':[8.,8.],'upper':[16.,16.]})
+    result=summarize(points,['method','target']).iloc[0]
+    assert result.configurations==1 and result.cells==2
+    assert result.worst_abs_pct==pytest.approx(100/15)
+    assert result.cell_worst_abs_pct==pytest.approx(40)
+    assert result.upper_coverage_pct==50
+    assert result.complete_architecture_upper_pct==0
