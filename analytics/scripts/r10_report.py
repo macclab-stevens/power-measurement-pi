@@ -113,6 +113,28 @@ def main():
         'method','target','median_abs_pct','p90_abs_pct','worst_abs_pct','worst_under_pct']].rename(columns={
         'method':'Method','target':'Target','median_abs_pct':'Median APE (%)','p90_abs_pct':'P90 APE (%)',
         'worst_abs_pct':'Worst APE (%)','worst_under_pct':'Worst under (%)'})
+    supplementary=[]
+    if (OUT/'coverage_audit.json').exists():
+        policy=json.loads((OUT/'coverage_audit.json').read_text())
+        routed=pd.read_csv(OUT/'posthoc_coverage_summary.csv')
+        routed=routed[routed.target.isin(['energy_mJ','latency_ms','mean_P_W'])][[
+            'method','target','median_abs_pct','worst_abs_pct','worst_under_pct']].rename(columns={
+                'method':'Development policy','target':'Target','median_abs_pct':'Median APE (%)',
+                'worst_abs_pct':'Worst APE (%)','worst_under_pct':'Worst under (%)'})
+        routed['Development policy']=routed['Development policy'].map({'baseline':'Matched baseline','candidate':'Exploratory coverage fallback'})
+        supplementary=['## Exploratory operator coverage fallback','',
+            'The development ViT regression has a structural explanation: outer fold 2 contains no attention-class '
+            'training calls, because ViT-B16 is reserved for calibration and ViT-B32/L32 are held out together. '
+            'The corresponding nonnegative operator coefficient is zero; novel attention work is therefore undercharged.','',
+            'A separate post hoc rule uses the complete baseline prediction when any coarse operator class is absent '
+            'from training. This requires no new fit or architecture-specific constants. It was designed after '
+            'reviewing development errors and is exploratory; the primary frozen results above remain unchanged.','',
+            md(routed),'',
+            f'The final fit contains all operator classes, so the rule is inactive for all 20 frozen holdout rows '
+            f'({policy["final_holdout_fallback_count"]} routed). Their original predictions and intervals are unchanged. '
+            'The fresh cohort therefore does not independently validate the fallback branch. This coarse rule also '
+            'does not detect every new kernel or tensor-shape regime. Selecting between separately calibrated '
+            'pipelines does not automatically preserve coverage of their mixture; that needs additional assessment.','']
     lines=['# R10 operator feature fix and fresh measurement evaluation','',
         f'On the 20-run fresh measurement holdout, candidate median energy accuracy **{direction}** '
         f'({a.median_abs_pct:.2f}% baseline versus {b.median_abs_pct:.2f}% candidate). '
@@ -177,13 +199,18 @@ def main():
         '## Retrospective development evaluation','',md(devsummary),'',
         'These five outer architecture folds exclude each test architecture from fitting and inner selection. '
         'The ten calibration architectures stay separate. The prior corpus informed feature design, so this table '
-        'is development evidence. It must not be presented as an untouched independent test.','',
+        'is development evidence. It must not be presented as an untouched independent test. '
+        'R10 uses one fixed five-fold architecture partition; it does not repeat the earlier R9 multi-seed stability audit.','',
+        *supplementary,
         '## Artifacts and reproducibility','',
         'protocol.json and host/manifests_r10 define the study. structural_manifest.json and graphs/ contain structural '
         'inputs; development_inputs.json and holdout_inputs.json record raw measurement hashes. split_audit.json, '
         'selection.json, model_freeze.json, frozen_predictions.csv, calibration.csv and models.joblib preserve the fit '
         'and freeze. development_predictions.csv and holdout_predictions.csv retain individual cell predictions. '
         'The two packaged datasets retain acquisition results and QC outcomes.','',
+        'scripts/r10_verify_frozen.py replays all frozen predictions without reading test measurements. '
+        'When using models.joblib in a new process, call r10_models.register_families() before prediction, as the '
+        'frozen training entry point and replay utility do.','',
         'The predictor remains a research artifact. Harness deployment was used to collect measurements; no automatic '
         'production predictor or acceptance flag was enabled.','']
     (OUT/'report.md').write_text('\n'.join(lines))
