@@ -674,9 +674,39 @@ are **development evidence**, because the measurements were already observed bef
 | Worst absolute percentage error across those splits | 22.71–25.64% | 50.97–57.04% |
 | Worst error when holding out an entire architecture family | 24.91% | 67.64% |
 
+| R11 network latency error | R9 baseline, refitted on matched folds | Nonlinear operation regressors |
+|---|---|---|
+| Median absolute percentage error across three architecture splits | 8.10–8.80% | 3.62–4.89% |
+| P90 absolute percentage error across those splits | 20.48–24.28% | 13.49–14.10% |
+| Worst absolute percentage error across those splits | 40.48–53.00% | 49.08–54.81% |
+| Median error when holding out an entire architecture family | 9.79% | 7.17% |
+| Worst error when holding out an entire architecture family | 47.12% | 69.59% |
+
+Ranges in these error tables describe variation across the three predefined splits, not
+uncertainty intervals. Both targets use the same held-out cells; detailed latency scores are
+in the [development summary](analytics/reports/r11/development_summary.csv).
+
 **Decision: retain the baseline.** Median improvements do not compensate for the larger tail
 errors. Weak opaque-operation support and overhead transfer remain unresolved; no new network
 energy or battery-sizing acceptance follows from this experiment.
+
+Actual and predicted latency examples, in **milliseconds per inference**, are shown below.
+All use FP32, batch 1, four threads and a 2400 MHz CPU clock. Observed values are medians across
+repeated cells; predictions come from the first predefined architecture split (seed 20261208),
+with each listed architecture excluded from fitting. The examples span CNNs, transformers and
+detection, and include cases where the operation model performs poorly.
+
+| Model | Image size | Observed latency (ms) | R9 baseline prediction (ms) | Nonlinear operation prediction (ms) |
+|---|---|---|---|---|
+| ResNet18 | 224 × 224 | 75.20 | 86.15 | 75.87 |
+| MobileNetV3 Small (`mbv3`) | 224 × 224 | 22.92 | 27.33 | 29.07 |
+| ShuffleNetV2 x0.5 | 224 × 224 | 19.36 | 17.71 | 28.69 |
+| ViT-B/16 | 224 × 224 | 504.66 | 681.60 | 487.97 |
+| SwinV2 Base | 224 × 224 | 736.76 | 727.96 | 726.48 |
+| YOLOv8n | 640 × 640 | 246.35 | 253.35 | 236.37 |
+
+The [configuration table](analytics/reports/r11/configuration_summary.csv) contains observed and
+predicted latency for every measured model/input/clock combination, alongside energy and power.
 
 Separately, R11 collected **144 new isolated SwiGLU timing records**: 108 training records from
 six block geometries and 36 reserved test records from two geometries. Both regressors and their
