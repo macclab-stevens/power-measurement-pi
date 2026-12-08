@@ -1,0 +1,17 @@
+{
+  "recorded_utc": "2026-12-08T03:33:32.211959+00:00",
+  "user_instruction": "the llm looks good pass it. why did the vit and the core fail?",
+  "round": "r8",
+  "decisions": {
+    "BATTERY_READY_LLM": {
+      "accepted": true,
+      "basis": "Explicit user acceptance of the R8 LLM result despite the G-band width miss.",
+      "original_frozen_score_passed": false,
+      "waived_gate": "G-band median half-width",
+      "observed_median_half_width_pct": 8.397080224511313,
+      "frozen_limit_pct": 8.333333333333334,
+      "scope": "R8 LLM acceptance only; does not change other flags, frozen thresholds, predictions, or score files.",
+      "interpretation": "User-accepted result; not a pass under the original preregistered criteria."
+    }
+  }
+}

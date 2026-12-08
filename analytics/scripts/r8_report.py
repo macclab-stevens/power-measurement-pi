@@ -314,7 +314,7 @@ def render_open_items(inp: dict) -> str:
     int8_txt = ", ".join(f"`{k}` {str(v).lower()}" for k, v in int8.items()) or NA
     out = ("- Block 1d peripheral fill: measured as training data before tag `r8-frozen` and used by the frozen peripheral table "
            f"(`peripheral_power_r8.csv`); {total} cells in {len(prows)} units:\n\n" + _md(prows, ["unit", "clock (MHz)", "P (W)", "cells", "reproducible"]) + "\n")
-    out += ("- BATTERY_READY_LLM is expected to fail on G-band: user decision D5 rejected the relaxed band, so G-band stays at M/3.\n"
+    out += ("- The original BATTERY_READY_LLM G-band criterion stays at M/3 (user decision D5); any later user acceptance is recorded separately.\n"
             f"- ViT is capped: `capped_families` = {capped}; `vit_supported` = {str(rules.get('vit_supported')).lower()}.\n"
             f"- int8 is refused: {int8_txt}.\n")
     return out
@@ -331,6 +331,16 @@ def build_report(*, frozen_dir: Path | None = None, frozen_llm_dir: Path | None 
     counts = read_catalogue_counts(catalogue)
     head = r8.header_line("exploratory" if scores and scores["exploratory"] else "")
     deviation_path = r8_dir / "schedule_deviation.json"
+    acceptance_path = r8_dir / "user_acceptance.json"
+    acceptance = []
+    if acceptance_path.is_file():
+        record = _json(acceptance_path)
+        for flag, decision in record['decisions'].items():
+            if decision['accepted']:
+                acceptance += [f"**User acceptance: {flag} accepted** (recorded {record['recorded_utc']}). "
+                               f"{decision['basis']} Original frozen score passed: "
+                               f"{str(decision['original_frozen_score_passed']).lower()}. "
+                               "The original gate table below is retained. See `user_acceptance.json`.", ""]
     deviation = []
     if deviation_path.is_file():
         record = _json(deviation_path)
@@ -339,7 +349,7 @@ def build_report(*, frozen_dir: Path | None = None, frozen_llm_dir: Path | None 
                      "P7-2 timing separation was not met for affected rows. The numerical gate results below do not establish "
                      "compliance with the original 24-hour timing-separation protocol. See `schedule_deviation.json` "
                      "and the score files' `p7_2_status` columns.", ""]
-    parts = [head, "", *deviation, "# R8 final report", "",
+    parts = [head, "", *deviation, *acceptance, "# R8 final report", "",
              f"Predictions frozen at tag `{r8score.FREEZE_TAG}` (commit {r8score.freeze_commit(inp['man'])}), margin M = {_num(inp['man']['margin'])}; "
              "holdout 2 is scored once by `lockbox7.py score` and `lmhold2.py score`, the flags by `cli.py battery-ready --round r8`."
              + ("" if scores else " The holdout-2 score files are not present yet."), "",

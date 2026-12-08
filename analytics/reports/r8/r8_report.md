@@ -2,6 +2,8 @@ prereg_commit 8529abced68cea05044164388493d86e3a865a07 plan docs/superpowers/pla
 
 **Protocol deviation:** Collection was expedited at the user's request (recorded 2026-12-07T16:43:28.816234+00:00). The frozen models, predictions, thresholds and scoring code were preserved. P7-2 timing separation was not met for affected rows. The numerical gate results below do not establish compliance with the original 24-hour timing-separation protocol. See `schedule_deviation.json` and the score files' `p7_2_status` columns.
 
+**User acceptance: BATTERY_READY_LLM accepted** (recorded 2026-12-08T03:33:32.211959+00:00). Explicit user acceptance of the R8 LLM result despite the G-band width miss. Original frozen score passed: false. The original gate table below is retained. See `user_acceptance.json`.
+
 # R8 final report
 
 Predictions frozen at tag `r8-frozen` (commit 53a5ada50f3cd8c2fed2d2e16b4b8ed5601c6911), margin M = 0.25; holdout 2 is scored once by `lockbox7.py score` and `lmhold2.py score`, the flags by `cli.py battery-ready --round r8`.
@@ -149,6 +151,6 @@ S-soak: leave-one-long-run-out max error 6.04 % against the bound 3.00 % (n 3), 
 | radio tx5 | 1500 | 4.301 | 2 | True |
 | radio tx5 | 2000 | 4.816 | 2 | True |
 
-- BATTERY_READY_LLM is expected to fail on G-band: user decision D5 rejected the relaxed band, so G-band stays at M/3.
+- The original BATTERY_READY_LLM G-band criterion stays at M/3 (user decision D5); any later user acceptance is recorded separately.
 - ViT is capped: `capped_families` = vit, swin, maxvit; `vit_supported` = false.
 - int8 is refused: `int8_blind_enabled` false, `int8_cal_enabled` false.
