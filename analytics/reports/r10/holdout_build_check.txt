@@ -1,0 +1,5 @@
+torchvision:swin_v2_b parameters 87930848
+torchvision:efficientnet_b4 parameters 19341616
+torchvision:densenet169 parameters 14149480
+yolov8x.pt parameters 68229648
+torchvision:convnext_base parameters 88591464
