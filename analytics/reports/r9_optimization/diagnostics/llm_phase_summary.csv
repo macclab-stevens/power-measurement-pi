@@ -1,0 +1,5 @@
+Request,Phase,Configurations,Median absolute error (%),Worst underprediction (%),Worst-underprediction model
+spec,decode,10,2.9485361209000582,3.899347769222594,gemma3-550m
+spec,prefill,10,3.3609952555844256,9.668832708112108,gemma3-550m
+timed,decode,10,1.391006478863438,1.1776488293742227,qwen2-700m
+timed,prefill,10,1.5676099405339428,6.565880250066147,qwen2-700m
