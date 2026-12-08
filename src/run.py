@@ -67,7 +67,9 @@ def _write_csv(path, header, rows):
 
 def _op_rows(prof, mode: str) -> list[dict]:
     rows = []
-    for e in prof.key_averages():
+    # Preserve tensor geometry; ungrouped averages discard input_shapes even
+    # when the profiler was created with record_shapes=True.
+    for e in prof.key_averages(group_by_input_shape=True):
         c = e.count
         if c <= 0:
             continue

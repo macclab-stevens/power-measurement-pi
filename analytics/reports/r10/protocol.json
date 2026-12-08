@@ -1,0 +1,66 @@
+{
+  "study": "R10 operator-aware runtime/power fix",
+  "seed": 20261208,
+  "scope": "FP32 vision, batch1 threads4; R8 LLM acceptance and frozen results unchanged",
+  "development_collection": {
+    "cells": 42,
+    "manifest": "host/manifests_r10/development.jsonl",
+    "two_repeats": true,
+    "status": "authorized, not yet collected"
+  },
+  "fresh_measurement_holdout": {
+    "cells": 20,
+    "architectures": [
+      "convnextbase",
+      "densenet169",
+      "effb4",
+      "swinv2b",
+      "yolov8x"
+    ],
+    "clocks_mhz": [
+      1500,
+      2400
+    ],
+    "two_repeats": true,
+    "launch_only_after_model_freeze": true,
+    "prior_exposure": "swinv2b has prior R8 data, excluded from all R10 fitting and selection. Other four are new study architectures. This is not a five-new-architecture claim.",
+    "family_test": "Exclude densenet121 and all DenseNet family rows from training/calibration; densenet169 is family-unseen to final estimators."
+  },
+  "baseline": "Unchanged R9 fixed_model energy/power on the identical R10 fit partition; original R9 archived results also retained",
+  "candidate": "Nonnegative operator-aware runtime anchor and static-descriptor GP corrections for latency and power; energy = predicted latency times predicted power",
+  "features": "Structural NUC op graphs only: FLOPs, bytes and calls by op class, conv geometry, GEMM geometry, pooling, copy/layout and dispatch descriptors. No NUC or Pi profile timings, counters, observed test targets or test-derived scaling in blind features. Original static descriptors retained.",
+  "bounded_selection": {
+    "gp_length_scales": [
+      3.0,
+      6.0
+    ],
+    "noise": 0.1,
+    "inner_folds": 3,
+    "group": "base_model",
+    "objective": "equal-architecture mean absolute log energy error, retain latency and power component scores",
+    "residual_normalization": "fit only"
+  },
+  "calibration": "10 entire architectures reserved deterministically before fitting, stratified by CNN/transformer/detection. Diagnostic development architectures stay in fit. Group-maximum log residual split conformal at nominal90%; exact finite rank; no tuning on calibration. Peak center remains original R9 hierarchy, independent upper calibration.",
+  "evaluation": "Architecture-excluded retrospective development folds; fresh frozen measurement holdout scored once; known-architecture new-day development is not an independent new-architecture test. Report every task/model/config, signed underprediction, median/P90/max errors, one-sided cell and complete-architecture coverage, width, and peak regressions.",
+  "success": "Report improvements and regressions against matched baseline; no automatic BATTERY_READY change, no deployment of predictor; fresh holdout metrics never feed retuning in this study.",
+  "QC": "Existing recorder continuity, rail, thermal, frequency, alignment and slip checks; at most3 acquisition attempts, retain all attempt outcomes; no SSH to Pi while cells run; no score rerun.",
+  "inputs_sha256": {
+    "reports/r9/observations.csv": "d41eb3545602a0966ee0fbdbca5ca5d3881efa92127cf61af758513b3876aeeb",
+    "optimization.py": "baca0042317a51aef6ffce149f1cdcf2ea4fb613f24b1529ce6eba0d87d026f5",
+    "optimization_full.py": "07916f94a9fad3cfb008a1714964a5ddf3b7baa6256a0e059008c129b67e23a4",
+    "../host/manifests_r10/development.jsonl": "c57399cec33c1d500277ade04b9e6a51edda3f23c11991c318ab0a9d524425e5",
+    "../host/manifests_r10/holdout.jsonl": "e3c8edb70f47f45e8a5c3e0c911a28a36ac68f9310a2ca22deae30a83b02735d"
+  },
+  "calibration_architectures": [
+    "convnexts",
+    "effb3",
+    "resnet101",
+    "shufv2",
+    "swinb",
+    "swint",
+    "vitb16",
+    "yolo12m",
+    "yolo12s",
+    "yolov8n"
+  ]
+}
