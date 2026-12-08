@@ -14,7 +14,7 @@ sys.path.insert(0,str(HERE))
 import r10_data as rd
 import mode_a_models as mm
 from r10_models import register_families
-from task_model_breakdown import task
+from scripts.task_model_breakdown import task
 
 OUT=rd.OUT
 
