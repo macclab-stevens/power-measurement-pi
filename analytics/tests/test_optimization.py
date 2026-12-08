@@ -77,3 +77,26 @@ def test_outer_jobs_restore_seed_and_preserve_boundaries(observations):
     assert len(tasks) == 33
     for seed, mode, fold, fit, cal, test in tasks:
         p.assert_split(fit, cal, test, mode)
+
+
+def test_jackknife_order_statistics_preserve_finite_sample_endpoints():
+    import optimization_full as full
+    a = np.arange(40.)[:, None]
+    lo, hi = full.plus_bounds(a, a)
+    assert lo[0] == 1. and hi[0] == 38.
+    lo, hi = full.plus_bounds(a[:8], a[:8])
+    assert np.isneginf(lo[0]) and np.isposinf(hi[0])
+
+
+def test_full_training_gp_scale_cannot_read_test_observations(observations):
+    import optimization_full as full
+    held = observations.base_model.iloc[0]
+    fit = observations[observations.base_model != held]
+    test = observations[observations.base_model == held].copy()
+    model = full.fixed_model('mean_P_W', fit)
+    center, scale = full.log_prediction(model, 'mean_P_W', test)
+    test[p.TARGETS + ['latency_ms', 'phase_mean_P_W']] = 1e15
+    c2, s2 = full.log_prediction(model, 'mean_P_W', test)
+    np.testing.assert_array_equal(center, c2)
+    np.testing.assert_array_equal(scale, s2)
+    assert (scale >= .001).all()
