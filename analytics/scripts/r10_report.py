@@ -21,6 +21,7 @@ OUT=rd.OUT
 
 def md(df):
     def fmt(v):
+        if pd.isna(v):return 'n/a'
         return f'{v:.2f}' if isinstance(v,(float,np.floating)) else str(v)
     return '\n'.join(['| '+' | '.join(df.columns)+' |','| '+' | '.join(['---']*len(df.columns))+' |']+
                      ['| '+' | '.join(map(fmt,r))+' |' for r in df.itertuples(index=False,name=None)])
@@ -113,6 +114,19 @@ def main():
         'method','target','median_abs_pct','p90_abs_pct','worst_abs_pct','worst_under_pct']].rename(columns={
         'method':'Method','target':'Target','median_abs_pct':'Median APE (%)','p90_abs_pct':'P90 APE (%)',
         'worst_abs_pct':'Worst APE (%)','worst_under_pct':'Worst under (%)'})
+    design_notes=[]
+    if (OUT/'design_coverage_summary.csv').exists():
+        ranges=pd.read_csv(OUT/'design_coverage_summary.csv')
+        design_notes=['## Structural extrapolation in the test design','',
+            md(ranges[['base_model','imgsz','family_seen_in_fit','macs_relative_to_family_max',
+                       'weights_relative_to_family_max']].rename(columns={'base_model':'Model','imgsz':'Input',
+                'family_seen_in_fit':'Family in fit','macs_relative_to_family_max':'MACs / family maximum',
+                'weights_relative_to_family_max':'Weights / family maximum'})),'',
+            'Ratios above 1 indicate extrapolation beyond the proper-fit family maximum. DenseNet has no family '
+            'reference in this fit. The full descriptor ranges are in design_descriptor_ranges.csv. These are '
+            'descriptive flags, not calibrated novelty probabilities, and they do not alter the frozen forecasts. '
+            'Complete coarse operator-class coverage does not imply that all tensor geometries or memory regimes '
+            'have been observed.','']
     supplementary=[]
     if (OUT/'coverage_audit.json').exists():
         policy=json.loads((OUT/'coverage_audit.json').read_text())
@@ -183,6 +197,7 @@ def main():
         '## Each held out energy configuration','',md(permodel),'',
         'Negative signed error means underprediction. The exact configuration, task/model summaries and separate '
         'runtime, power and peak results are in config_summary.csv, task_summary.csv and model_summary.csv.','',
+        *design_notes,
         '## Uncertainty and battery sizing','',md(widths),'',
         'Non-peak intervals use symmetric log residuals with group-maximum split conformal calibration. With ten '
         'calibration architectures, the nominal 90% finite-sample rank uses the largest calibration group score. '
