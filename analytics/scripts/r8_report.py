@@ -210,7 +210,8 @@ def render_family(scores: dict | None) -> str:
             kv = dict(zip(group_cols, key))
             ape = pd.to_numeric(g["ape"], errors="coerce").dropna() if "ape" in g.columns else None
             n = int(g["id"].nunique()) if "id" in g.columns else len(g)
-            rows.append({"quote": label, "group": kv.get("group", NA), "family": kv.get("family", NA), "configurations": n,
+            family = kv.get("family", NA)
+            rows.append({"quote": label, "group": kv.get("group", NA), "family": NA if pd.isna(family) else family, "configurations": n,
                          "median ape (%)": NA if ape is None or not len(ape) else _num(ape.median(), ".1f", PERCENT),
                          "worst ape (%)": NA if ape is None or not len(ape) else _num(ape.max(), ".1f", PERCENT)})
     return _md(rows, ["quote", "group", "family", "configurations", "median ape (%)", "worst ape (%)"])
@@ -329,7 +330,16 @@ def build_report(*, frozen_dir: Path | None = None, frozen_llm_dir: Path | None 
     scores = read_scores(Path(score_dir or r8_dir), float(inp["man"]["margin"]))
     counts = read_catalogue_counts(catalogue)
     head = r8.header_line("exploratory" if scores and scores["exploratory"] else "")
-    parts = [head, "", "# R8 final report", "",
+    deviation_path = r8_dir / "schedule_deviation.json"
+    deviation = []
+    if deviation_path.is_file():
+        record = _json(deviation_path)
+        deviation = ["**Protocol deviation:** Collection was expedited at the user's request "
+                     f"(recorded {record['recorded_utc']}). The frozen models, predictions, thresholds and scoring code were preserved. "
+                     "P7-2 timing separation was not met for affected rows. The numerical gate results below do not establish "
+                     "compliance with the original 24-hour timing-separation protocol. See `schedule_deviation.json` "
+                     "and the score files' `p7_2_status` columns.", ""]
+    parts = [head, "", *deviation, "# R8 final report", "",
              f"Predictions frozen at tag `{r8score.FREEZE_TAG}` (commit {r8score.freeze_commit(inp['man'])}), margin M = {_num(inp['man']['margin'])}; "
              "holdout 2 is scored once by `lockbox7.py score` and `lmhold2.py score`, the flags by `cli.py battery-ready --round r8`."
              + ("" if scores else " The holdout-2 score files are not present yet."), "",

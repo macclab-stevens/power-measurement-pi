@@ -1,0 +1,10 @@
+{
+  "exploratory": false,
+  "label": "confirmatory: frozen models, frozen predictions, unchanged code",
+  "changed_files": [],
+  "relation": "descendant of the recorded commit",
+  "exclusions": {
+    "sha256": "absent",
+    "excluded": {}
+  }
+}

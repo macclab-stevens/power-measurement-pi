@@ -1,0 +1,26 @@
+{
+  "recorded_utc": "2026-12-07T16:43:28.816234+00:00",
+  "user_instruction": "don't keep anything waiting. if we can finish it today just do it.",
+  "decision": "Start Block 2 immediately; waive waiting for 24h timing separation. Preserve frozen models, code, thresholds, cell counts and raw timing labels.",
+  "original_not_before_utc": "2026-12-08T09:10:00Z",
+  "freeze_commit": "53a5ada50f3cd8c2fed2d2e16b4b8ed5601c6911",
+  "consequence": "P7-2 timing separation will be not met for affected rows; evaluation has a documented protocol deviation.",
+  "scored_p7_2_status_counts": {
+    "lockbox7_energy": {
+      "not applicable": 24,
+      "not met": 24
+    },
+    "lockbox7_missions": {
+      "not applicable": 15,
+      "not met": 15
+    },
+    "lmhold2_energy": {
+      "not applicable": 20,
+      "not met": 20
+    },
+    "lmhold2_missions": {
+      "not applicable": 9,
+      "not met": 9
+    }
+  }
+}
