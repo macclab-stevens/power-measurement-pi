@@ -182,6 +182,7 @@ def score():
     long=obs.melt(id_vars=['cell_id'],value_vars=TARGETS,var_name='target',value_name='truth')
     scored=frozen.merge(long,on=['cell_id','target'],validate='many_to_one')
     assert scored.truth.notna().all()
+    scored['session_day']=scored.cell_id.map(obs.set_index('cell_id').session_day)
     scored['signed_error_pct']=100*(scored.prediction/scored.truth-1)
     scored['covered']=(scored.truth>=scored.lower)&(scored.truth<=scored.upper)
     scored['upper_covered']=scored.truth<=scored.upper

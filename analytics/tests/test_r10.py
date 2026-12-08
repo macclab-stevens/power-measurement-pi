@@ -80,3 +80,14 @@ def test_finite_rank_uses_architecture_maximum(monkeypatch):
     qs=calibrate({},df)
     assert (qs.groups==10).all() and (qs['rank']==10).all()
     assert np.allclose(qs.q,np.log(2.))
+
+
+def test_frozen_input_drift_stops_before_any_test_read(tmp_path,monkeypatch):
+    import r10_train
+    (tmp_path/'frozen_predictions.csv').write_text('changed')
+    (tmp_path/'model_freeze.json').write_text(json.dumps({'sha256':{'frozen_predictions.csv':'incorrect'},'source_sha256':{}}))
+    monkeypatch.setattr(r10_train,'OUT',tmp_path)
+    monkeypatch.setattr(r10_train.rd,'measured',lambda group:pytest.fail('Read held-out labels after input drift'))
+    with pytest.raises(ValueError,match='Frozen input drift'):
+        r10_train.score()
+    assert not (tmp_path/'score_started.json').exists()
