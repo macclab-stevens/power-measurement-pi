@@ -166,8 +166,11 @@ def main():
         'calibration architectures, the nominal 90% finite-sample rank uses the largest calibration group score. '
         'Peak bounds are one-sided, so their two-sided coverage is the upper coverage and their displayed half-width '
         'is not comparable to an energy interval. Both pipelines use the same calibration groups and construction. '
-        'Architecture shift and temporal dependence limit a simple exchangeability interpretation. Coverage here is '
+        'These calibration architectures are historical and were part of prior exploratory work: reserving them now '
+        'prevents R10 fitting leakage, but does not make calibration fresh independent evidence. '
+        'Architecture shift and temporal dependence also limit a simple exchangeability interpretation. Coverage here is '
         'empirical; no conditional or whole-family guarantee is asserted.','',
+        'Targets are Monsoon-side supply energy and power, including the measurement path. '
         'These measurements cover individual inference configurations, not complete camera/radio/idle missions or '
         'usable battery/converter capacity. A lower median error alone does not establish battery readiness. Original '
         'R8 flags, frozen scores and separate user acceptance of LLM are unchanged.','',
