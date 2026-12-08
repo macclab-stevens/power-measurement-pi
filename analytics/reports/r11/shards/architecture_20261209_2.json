@@ -1,0 +1,218 @@
+{
+  "evaluation": "architecture",
+  "seed": 20261209,
+  "fold": 2,
+  "test_models": [
+    "effb2",
+    "maxvitt",
+    "mbv2",
+    "resnet101",
+    "resnext50",
+    "squeezenet11",
+    "swinb",
+    "swint",
+    "vitb16",
+    "vitl32",
+    "yolo12m"
+  ],
+  "fit_models": [
+    "alexnet",
+    "convnextbase",
+    "convnexts",
+    "convnextt",
+    "densenet121",
+    "densenet169",
+    "effb0",
+    "effb1",
+    "effb3",
+    "effb4",
+    "effv2s",
+    "googlenet",
+    "inceptionv3",
+    "mbv3",
+    "mbv3l",
+    "mnasnet05",
+    "mnasnet10",
+    "regnetx400",
+    "regnety16",
+    "regnety800",
+    "resnet18",
+    "resnet34",
+    "resnet50",
+    "shufv2",
+    "shufv2x05",
+    "shufv2x15",
+    "squeezenet10",
+    "swins",
+    "swinv2b",
+    "swinv2s",
+    "swinv2t",
+    "vgg16",
+    "vitb32",
+    "wresnet50",
+    "yolo11m",
+    "yolo11n",
+    "yolo11s",
+    "yolo12n",
+    "yolo12s",
+    "yolov8l",
+    "yolov8m",
+    "yolov8n",
+    "yolov8s",
+    "yolov8x"
+  ],
+  "fit_profile_models": [
+    "convnexts",
+    "convnextt",
+    "densenet121",
+    "effb0",
+    "effb1",
+    "googlenet",
+    "mbv3",
+    "mbv3l",
+    "mnasnet10",
+    "regnetx400",
+    "regnety800",
+    "resnet18",
+    "resnet34",
+    "resnet50",
+    "shufv2",
+    "shufv2x05",
+    "shufv2x15",
+    "swins",
+    "vitb32",
+    "yolo11m",
+    "yolo11n",
+    "yolo11s",
+    "yolo12n",
+    "yolo12s",
+    "yolov8m",
+    "yolov8n",
+    "yolov8s"
+  ],
+  "support": [
+    {
+      "op_class": "act",
+      "rows": 1259,
+      "profiles": 74,
+      "architectures": 27,
+      "expert": true
+    },
+    {
+      "op_class": "attention",
+      "rows": 3,
+      "profiles": 3,
+      "architectures": 1,
+      "expert": false
+    },
+    {
+      "op_class": "conv_1x1",
+      "rows": 1583,
+      "profiles": 65,
+      "architectures": 23,
+      "expert": true
+    },
+    {
+      "op_class": "conv_dw",
+      "rows": 343,
+      "profiles": 47,
+      "architectures": 15,
+      "expert": true
+    },
+    {
+      "op_class": "conv_kxk",
+      "rows": 839,
+      "profiles": 74,
+      "architectures": 27,
+      "expert": true
+    },
+    {
+      "op_class": "dispatch",
+      "rows": 74,
+      "profiles": 74,
+      "architectures": 27,
+      "expert": true
+    },
+    {
+      "op_class": "elementwise",
+      "rows": 2431,
+      "profiles": 74,
+      "architectures": 27,
+      "expert": true
+    },
+    {
+      "op_class": "matmul",
+      "rows": 179,
+      "profiles": 62,
+      "architectures": 24,
+      "expert": true
+    },
+    {
+      "op_class": "memory_cat",
+      "rows": 86,
+      "profiles": 49,
+      "architectures": 15,
+      "expert": true
+    },
+    {
+      "op_class": "memory_copy",
+      "rows": 730,
+      "profiles": 74,
+      "architectures": 27,
+      "expert": true
+    },
+    {
+      "op_class": "memory_view",
+      "rows": 2651,
+      "profiles": 74,
+      "architectures": 27,
+      "expert": true
+    },
+    {
+      "op_class": "norm",
+      "rows": 1046,
+      "profiles": 74,
+      "architectures": 27,
+      "expert": true
+    },
+    {
+      "op_class": "other",
+      "rows": 1076,
+      "profiles": 74,
+      "architectures": 27,
+      "expert": true
+    },
+    {
+      "op_class": "pool_global",
+      "rows": 111,
+      "profiles": 27,
+      "architectures": 14,
+      "expert": true
+    },
+    {
+      "op_class": "pool_window",
+      "rows": 56,
+      "profiles": 44,
+      "architectures": 14,
+      "expert": true
+    }
+  ],
+  "scales": [
+    {
+      "method": "op_physics",
+      "scale": {
+        "classification": 1.2065355127826558,
+        "detection": 1.3656956189051805
+      },
+      "fallback_scale": 1.2409963951946448
+    },
+    {
+      "method": "op_trees",
+      "scale": {
+        "classification": 1.049665124249209,
+        "detection": 1.0652778097243474
+      },
+      "fallback_scale": 1.053193247807639
+    }
+  ]
+}

@@ -1,0 +1,226 @@
+{
+  "evaluation": "architecture",
+  "seed": 20261209,
+  "fold": 0,
+  "test_models": [
+    "densenet121",
+    "inceptionv3",
+    "mbv3",
+    "mbv3l",
+    "shufv2x05",
+    "swins",
+    "swinv2b",
+    "swinv2t",
+    "wresnet50",
+    "yolov8m",
+    "yolov8n"
+  ],
+  "fit_models": [
+    "alexnet",
+    "convnextbase",
+    "convnexts",
+    "convnextt",
+    "densenet169",
+    "effb0",
+    "effb1",
+    "effb2",
+    "effb3",
+    "effb4",
+    "effv2s",
+    "googlenet",
+    "maxvitt",
+    "mbv2",
+    "mnasnet05",
+    "mnasnet10",
+    "regnetx400",
+    "regnety16",
+    "regnety800",
+    "resnet101",
+    "resnet18",
+    "resnet34",
+    "resnet50",
+    "resnext50",
+    "shufv2",
+    "shufv2x15",
+    "squeezenet10",
+    "squeezenet11",
+    "swinb",
+    "swint",
+    "swinv2s",
+    "vgg16",
+    "vitb16",
+    "vitb32",
+    "vitl32",
+    "yolo11m",
+    "yolo11n",
+    "yolo11s",
+    "yolo12m",
+    "yolo12n",
+    "yolo12s",
+    "yolov8l",
+    "yolov8s",
+    "yolov8x"
+  ],
+  "fit_profile_models": [
+    "convnexts",
+    "convnextt",
+    "effb0",
+    "effb1",
+    "effb2",
+    "googlenet",
+    "maxvitt",
+    "mbv2",
+    "mnasnet10",
+    "regnetx400",
+    "regnety800",
+    "resnet18",
+    "resnet34",
+    "resnet50",
+    "shufv2",
+    "shufv2x15",
+    "squeezenet11",
+    "swint",
+    "vitb16",
+    "vitb32",
+    "vitl32",
+    "yolo11m",
+    "yolo11n",
+    "yolo11s",
+    "yolo12m",
+    "yolo12n",
+    "yolo12s",
+    "yolov8s"
+  ],
+  "support": [
+    {
+      "op_class": "act",
+      "rows": 1078,
+      "profiles": 70,
+      "architectures": 28,
+      "expert": true
+    },
+    {
+      "op_class": "attention",
+      "rows": 7,
+      "profiles": 7,
+      "architectures": 3,
+      "expert": false
+    },
+    {
+      "op_class": "conv_1x1",
+      "rows": 1340,
+      "profiles": 55,
+      "architectures": 22,
+      "expert": true
+    },
+    {
+      "op_class": "conv_dw",
+      "rows": 338,
+      "profiles": 46,
+      "architectures": 16,
+      "expert": true
+    },
+    {
+      "op_class": "conv_kxk",
+      "rows": 672,
+      "profiles": 70,
+      "architectures": 28,
+      "expert": true
+    },
+    {
+      "op_class": "dispatch",
+      "rows": 70,
+      "profiles": 70,
+      "architectures": 28,
+      "expert": true
+    },
+    {
+      "op_class": "elementwise",
+      "rows": 2114,
+      "profiles": 70,
+      "architectures": 28,
+      "expert": true
+    },
+    {
+      "op_class": "matmul",
+      "rows": 294,
+      "profiles": 66,
+      "architectures": 26,
+      "expert": true
+    },
+    {
+      "op_class": "matmul_opaque",
+      "rows": 3,
+      "profiles": 3,
+      "architectures": 1,
+      "expert": false
+    },
+    {
+      "op_class": "memory_cat",
+      "rows": 74,
+      "profiles": 45,
+      "architectures": 15,
+      "expert": true
+    },
+    {
+      "op_class": "memory_copy",
+      "rows": 881,
+      "profiles": 70,
+      "architectures": 28,
+      "expert": true
+    },
+    {
+      "op_class": "memory_view",
+      "rows": 2725,
+      "profiles": 70,
+      "architectures": 28,
+      "expert": true
+    },
+    {
+      "op_class": "norm",
+      "rows": 888,
+      "profiles": 69,
+      "architectures": 27,
+      "expert": true
+    },
+    {
+      "op_class": "other",
+      "rows": 904,
+      "profiles": 70,
+      "architectures": 28,
+      "expert": true
+    },
+    {
+      "op_class": "pool_global",
+      "rows": 108,
+      "profiles": 29,
+      "architectures": 15,
+      "expert": true
+    },
+    {
+      "op_class": "pool_window",
+      "rows": 56,
+      "profiles": 36,
+      "architectures": 12,
+      "expert": true
+    }
+  ],
+  "scales": [
+    {
+      "method": "op_physics",
+      "scale": {
+        "classification": 1.2045933219631917,
+        "detection": 1.3756429195038002
+      },
+      "fallback_scale": 1.2377576501529652
+    },
+    {
+      "method": "op_trees",
+      "scale": {
+        "classification": 1.0577696731228556,
+        "detection": 1.0636487484017763
+      },
+      "fallback_scale": 1.0589695617677046
+    }
+  ]
+}

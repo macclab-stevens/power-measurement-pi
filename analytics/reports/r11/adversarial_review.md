@@ -1,6 +1,6 @@
 # R11 independent adversarial review
 
-Status: design review; protocol, implementation and results review pending. Reviewer did not fit models, inspect newly reserved test labels, or perform lab operations.
+Status: design, implementation, barrier and final results reviews complete. Reviewer did not fit models or perform lab operations. Reserved results were inspected only after one-time scoring and publication of `swiglu_test_predictions.csv`.
 
 ## Scientific claim boundary
 
@@ -63,3 +63,21 @@ Pre-acquisition blockers communicated:
 2. Prediction/model/freeze outputs can be overwritten by rerunning the freeze stage. Add an existing-artifact guard before any write and bind acquisition to the frozen prediction/model/manifest hashes. The acquisition runner currently verifies only the protocol hash.
 
 Nonblocking reporting corrections: output and intermediate tensors allocate within the timed eager block, so “all allocations excluded” is inaccurate; only input/weight construction is excluded. SwiGLU bytes and derived output features are analytic proxies rather than exact memory traffic/output cardinality. Its byte expression does not include the final down-projection output write. These approximations should be disclosed and kept fixed after evaluation.
+
+## Barrier recheck at e61e6bd
+
+Both pre-acquisition blockers are resolved in the reviewed source. The freeze stage rejects existing artifacts before fitting or writing. Acquisition verifies frozen predictions, model and training hashes; raw records bind the freeze manifest. Scoring checks the exact registered unique configuration keys, all thirty-six outputs, positive finite timings and predictions, source/protocol identity and recorded quality conditions. The source freeze now records all analytics Python modules and standalone acquisition/pinning dependencies. `protocol_clarifications.md` resolves the allocation wording and correctly limits the geometric proxies and overlapping-family claim. No remaining pre-acquisition blocker was found. This recheck concerns code barriers, not an endorsement of unobserved performance.
+
+## Final results review and verdict
+
+Independently recomputed metrics directly from the final prediction CSVs, without fitting or changing predictions. All 22,140 whole-network prediction rows are finite; every method/target/complete split has 369 unique cells. Recorded proper-fit architecture identities have no overlap with their registered outer test architectures. Recomputed baseline/tree energy medians and worst errors agree with the report, as do both standalone SwiGLU summaries. Protocol, training data, model, frozen predictions and test scoring hashes match; every entry in `result_hashes.json` matches its file.
+
+The separate collector only combines completed shards. Its handling of three headerless empty operation-score shards is consistent with frozen families lacking Pi operation labels; the whole-network predictions remain present. This recovery does not constitute a refit or result-dependent selection.
+
+**Verdict: the requested operation-specific models were actually trained, the bounded comparison is interpretable, and the current baseline should be retained.** Trees improve retrospective architecture-split energy MdAPE to 4.70%, 5.71% and 4.57% versus baseline 7.14%, 8.53% and 7.25%. However, their worst errors increase to 50.97–57.04%. Family-held-out energy has only a small median gain (7.88% versus 8.16%), worse P90 (19.13% versus 17.31%) and a much worse maximum (67.64% versus 24.91%). The worst family case is shufv2x05 at size224/2400MHz. These are development results on previously observed data, not independent whole-network confirmation.
+
+The positive fallback meets the implementation's no-zero rule but does not establish adequate support: opaque matmul has 99.96% class underprediction in the first registered architecture split. Predicted fallback share reaches 55.89% in the full evaluation. This is a material limitation for unsupported kernels and backend regimes. Main compute-class trees improve strongly, while metadata/copy/other and opaque categories remain poorly modeled. Whole-network task scaling and error cancellation can hide individual operation failures; the raw and class-level tables appropriately preserve them.
+
+The genuinely prospective, separately acquired SwiGLU composite test supports only the limited preregistered block-latency result. Trees pass its gate with 5.37% MdAPE, 10.19% P90 and 11.53% maximum/worst underprediction. Physics fails with 11.33% MdAPE and 26.28% worst underprediction. Both candidates are retained, and no test-based winner selection changes a production model. Two reserved geometries and eighteen token/clock conditions do not establish broad tail coverage, family-disjoint transfer or full-LLM energy accuracy. Those labels are now observed and unavailable for reuse as untouched confirmation.
+
+Reporting nits communicated: define bias as mean signed percent error; explicitly label the displayed operation-error table as the first predetermined architecture seed; make weak fallback coverage visible alongside its positivity. No score-altering implementation error was found in the reviewed result path. No production or historical acceptance changes are supported by this review.

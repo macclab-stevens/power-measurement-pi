@@ -1,0 +1,224 @@
+{
+  "evaluation": "family",
+  "seed": 0,
+  "fold": 6,
+  "test_models": [
+    "effb0",
+    "effb1",
+    "effb2",
+    "effb3",
+    "effb4",
+    "effv2s",
+    "mbv2",
+    "mbv3",
+    "mbv3l",
+    "mnasnet05",
+    "mnasnet10",
+    "shufv2",
+    "shufv2x05",
+    "shufv2x15"
+  ],
+  "held_family": "mobile",
+  "fit_models": [
+    "alexnet",
+    "convnextbase",
+    "convnexts",
+    "convnextt",
+    "densenet121",
+    "densenet169",
+    "googlenet",
+    "inceptionv3",
+    "maxvitt",
+    "regnetx400",
+    "regnety16",
+    "regnety800",
+    "resnet101",
+    "resnet18",
+    "resnet34",
+    "resnet50",
+    "resnext50",
+    "squeezenet10",
+    "squeezenet11",
+    "swinb",
+    "swins",
+    "swint",
+    "swinv2b",
+    "swinv2s",
+    "swinv2t",
+    "vgg16",
+    "vitb16",
+    "vitb32",
+    "vitl32",
+    "wresnet50",
+    "yolo11m",
+    "yolo11n",
+    "yolo11s",
+    "yolo12m",
+    "yolo12n",
+    "yolo12s",
+    "yolov8l",
+    "yolov8m",
+    "yolov8n",
+    "yolov8s",
+    "yolov8x"
+  ],
+  "fit_profile_models": [
+    "convnexts",
+    "convnextt",
+    "densenet121",
+    "googlenet",
+    "maxvitt",
+    "regnetx400",
+    "regnety800",
+    "resnet18",
+    "resnet34",
+    "resnet50",
+    "squeezenet11",
+    "swins",
+    "swint",
+    "vitb16",
+    "vitb32",
+    "vitl32",
+    "yolo11m",
+    "yolo11n",
+    "yolo11s",
+    "yolo12m",
+    "yolo12n",
+    "yolo12s",
+    "yolov8m",
+    "yolov8n",
+    "yolov8s"
+  ],
+  "support": [
+    {
+      "op_class": "act",
+      "rows": 1056,
+      "profiles": 69,
+      "architectures": 25,
+      "expert": true
+    },
+    {
+      "op_class": "attention",
+      "rows": 7,
+      "profiles": 7,
+      "architectures": 3,
+      "expert": false
+    },
+    {
+      "op_class": "conv_1x1",
+      "rows": 1307,
+      "profiles": 53,
+      "architectures": 18,
+      "expert": true
+    },
+    {
+      "op_class": "conv_dw",
+      "rows": 212,
+      "profiles": 34,
+      "architectures": 9,
+      "expert": true
+    },
+    {
+      "op_class": "conv_kxk",
+      "rows": 855,
+      "profiles": 69,
+      "architectures": 25,
+      "expert": true
+    },
+    {
+      "op_class": "dispatch",
+      "rows": 69,
+      "profiles": 69,
+      "architectures": 25,
+      "expert": true
+    },
+    {
+      "op_class": "elementwise",
+      "rows": 2485,
+      "profiles": 69,
+      "architectures": 25,
+      "expert": true
+    },
+    {
+      "op_class": "matmul",
+      "rows": 311,
+      "profiles": 56,
+      "architectures": 21,
+      "expert": true
+    },
+    {
+      "op_class": "matmul_opaque",
+      "rows": 3,
+      "profiles": 3,
+      "architectures": 1,
+      "expert": false
+    },
+    {
+      "op_class": "memory_cat",
+      "rows": 90,
+      "profiles": 52,
+      "architectures": 17,
+      "expert": true
+    },
+    {
+      "op_class": "memory_copy",
+      "rows": 1052,
+      "profiles": 69,
+      "architectures": 25,
+      "expert": true
+    },
+    {
+      "op_class": "memory_view",
+      "rows": 3225,
+      "profiles": 69,
+      "architectures": 25,
+      "expert": true
+    },
+    {
+      "op_class": "norm",
+      "rows": 889,
+      "profiles": 68,
+      "architectures": 24,
+      "expert": true
+    },
+    {
+      "op_class": "other",
+      "rows": 1063,
+      "profiles": 69,
+      "architectures": 25,
+      "expert": true
+    },
+    {
+      "op_class": "pool_global",
+      "rows": 39,
+      "profiles": 24,
+      "architectures": 13,
+      "expert": true
+    },
+    {
+      "op_class": "pool_window",
+      "rows": 65,
+      "profiles": 42,
+      "architectures": 13,
+      "expert": true
+    }
+  ],
+  "scales": [
+    {
+      "method": "op_physics",
+      "scale": {
+        "classification": 1.205417351953904,
+        "detection": 1.3146972962951948
+      },
+      "fallback_scale": 1.2338118647913123
+    },
+    {
+      "method": "op_trees",
+      "scale": {
+        "classification": 1.0598701002387556,
+        "detection": 1.0617215182754225
+      },
+      "fallback_scale": 1.0603665050227626
+    }
+  ]
+}
