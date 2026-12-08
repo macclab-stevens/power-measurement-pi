@@ -1,0 +1,124 @@
+name,input_shapes,input_dtypes,concrete_inputs,calls_per_frame,cpu_time_ms_per_frame,self_cpu_time_ms_per_frame
+aten::adaptive_avg_pool2d,"[[1, 120, 14, 14], []]","[""float"", ""ScalarList""]","[null, [1, 1]]",1.0,0.071927,0.008446
+aten::adaptive_avg_pool2d,"[[1, 144, 14, 14], []]","[""float"", ""ScalarList""]","[null, [1, 1]]",1.0,0.068692,0.005257
+aten::adaptive_avg_pool2d,"[[1, 16, 56, 56], []]","[""float"", ""ScalarList""]","[null, [1, 1]]",1.0,0.102938,0.00625
+aten::adaptive_avg_pool2d,"[[1, 240, 14, 14], []]","[""float"", ""ScalarList""]","[null, [1, 1]]",2.0,0.161745,0.011062
+aten::adaptive_avg_pool2d,"[[1, 288, 7, 7], []]","[""float"", ""ScalarList""]","[null, [1, 1]]",1.0,0.071368,0.005031
+aten::adaptive_avg_pool2d,"[[1, 576, 7, 7], []]","[""float"", ""ScalarList""]","[null, [1, 1]]",3.0,0.229221,0.015335
+aten::adaptive_avg_pool2d,"[[1, 96, 14, 14], []]","[""float"", ""ScalarList""]","[null, [1, 1]]",1.0,0.074207,0.005713
+aten::add_,"[[1, 24, 28, 28], [1, 24, 28, 28], []]","[""float"", ""float"", ""Scalar""]","[null, null, 1]",1.0,0.025242,0.025242
+aten::add_,"[[1, 40, 14, 14], [1, 40, 14, 14], []]","[""float"", ""float"", ""Scalar""]","[null, null, 1]",2.0,0.027853,0.027853
+aten::add_,"[[1, 48, 14, 14], [1, 48, 14, 14], []]","[""float"", ""float"", ""Scalar""]","[null, null, 1]",1.0,0.016968,0.016968
+aten::add_,"[[1, 96, 7, 7], [1, 96, 7, 7], []]","[""float"", ""float"", ""Scalar""]","[null, null, 1]",2.0,0.027316,0.027316
+aten::batch_norm,"[[1, 120, 14, 14], [120], [120], [120], [120], [], [], [], []]","[""float"", ""float"", ""float"", ""float"", ""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, null, null, null, null, false, 0.01, 0.001, true]",2.0,0.099645,0.008526
+aten::batch_norm,"[[1, 144, 14, 14], [144], [144], [144], [144], [], [], [], []]","[""float"", ""float"", ""float"", ""float"", ""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, null, null, null, null, false, 0.01, 0.001, true]",2.0,0.105014,0.008766
+aten::batch_norm,"[[1, 16, 112, 112], [16], [16], [16], [16], [], [], [], []]","[""float"", ""float"", ""float"", ""float"", ""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, null, null, null, null, false, 0.01, 0.001, true]",1.0,0.143523,0.006467
+aten::batch_norm,"[[1, 16, 56, 56], [16], [16], [16], [16], [], [], [], []]","[""float"", ""float"", ""float"", ""float"", ""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, null, null, null, null, false, 0.01, 0.001, true]",2.0,0.164084,0.010915
+aten::batch_norm,"[[1, 24, 28, 28], [24], [24], [24], [24], [], [], [], []]","[""float"", ""float"", ""float"", ""float"", ""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, null, null, null, null, false, 0.01, 0.001, true]",2.0,0.110033,0.009469
+aten::batch_norm,"[[1, 240, 14, 14], [240], [240], [240], [240], [], [], [], []]","[""float"", ""float"", ""float"", ""float"", ""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, null, null, null, null, false, 0.01, 0.001, true]",4.0,0.237357,0.018535
+aten::batch_norm,"[[1, 288, 14, 14], [288], [288], [288], [288], [], [], [], []]","[""float"", ""float"", ""float"", ""float"", ""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, null, null, null, null, false, 0.01, 0.001, true]",1.0,0.066211,0.004146
+aten::batch_norm,"[[1, 288, 7, 7], [288], [288], [288], [288], [], [], [], []]","[""float"", ""float"", ""float"", ""float"", ""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, null, null, null, null, false, 0.01, 0.001, true]",1.0,0.055814,0.004326
+aten::batch_norm,"[[1, 40, 14, 14], [40], [40], [40], [40], [], [], [], []]","[""float"", ""float"", ""float"", ""float"", ""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, null, null, null, null, false, 0.01, 0.001, true]",3.0,0.148731,0.013798
+aten::batch_norm,"[[1, 48, 14, 14], [48], [48], [48], [48], [], [], [], []]","[""float"", ""float"", ""float"", ""float"", ""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, null, null, null, null, false, 0.01, 0.001, true]",2.0,0.101111,0.008833
+aten::batch_norm,"[[1, 576, 7, 7], [576], [576], [576], [576], [], [], [], []]","[""float"", ""float"", ""float"", ""float"", ""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, null, null, null, null, false, 0.01, 0.001, true]",5.0,0.310762,0.022389
+aten::batch_norm,"[[1, 72, 28, 28], [72], [72], [72], [72], [], [], [], []]","[""float"", ""float"", ""float"", ""float"", ""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, null, null, null, null, false, 0.01, 0.001, true]",1.0,0.09187,0.005672
+aten::batch_norm,"[[1, 72, 56, 56], [72], [72], [72], [72], [], [], [], []]","[""float"", ""float"", ""float"", ""float"", ""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, null, null, null, null, false, 0.01, 0.001, true]",1.0,0.253294,0.006681
+aten::batch_norm,"[[1, 88, 28, 28], [88], [88], [88], [88], [], [], [], []]","[""float"", ""float"", ""float"", ""float"", ""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, null, null, null, null, false, 0.01, 0.001, true]",2.0,0.160214,0.009784
+aten::batch_norm,"[[1, 96, 14, 14], [96], [96], [96], [96], [], [], [], []]","[""float"", ""float"", ""float"", ""float"", ""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, null, null, null, null, false, 0.01, 0.001, true]",1.0,0.049401,0.004548
+aten::batch_norm,"[[1, 96, 28, 28], [96], [96], [96], [96], [], [], [], []]","[""float"", ""float"", ""float"", ""float"", ""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, null, null, null, null, false, 0.01, 0.001, true]",1.0,0.080331,0.004422
+aten::batch_norm,"[[1, 96, 7, 7], [96], [96], [96], [96], [], [], [], []]","[""float"", ""float"", ""float"", ""float"", ""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, null, null, null, null, false, 0.01, 0.001, true]",3.0,0.145294,0.013515
+aten::contiguous,"[[3, 224, 224], []]","[""unsigned char"", ""Scalar""]","[null, 0]",1.0,0.108955,0.004083
+aten::conv2d,"[[1, 120, 1, 1], [32, 120, 1, 1], [32], [], [], [], []]","[""float"", ""float"", ""float"", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.06444,0.004296
+aten::conv2d,"[[1, 120, 14, 14], [120, 1, 5, 5], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [2, 2], [1, 1], 120]",1.0,0.382726,0.004424
+aten::conv2d,"[[1, 120, 14, 14], [48, 120, 1, 1], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.326901,0.003859
+aten::conv2d,"[[1, 144, 1, 1], [40, 144, 1, 1], [40], [], [], [], []]","[""float"", ""float"", ""float"", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.065338,0.004533
+aten::conv2d,"[[1, 144, 1, 1], [576, 144, 1, 1], [576], [], [], [], []]","[""float"", ""float"", ""float"", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",2.0,0.197667,0.009339
+aten::conv2d,"[[1, 144, 14, 14], [144, 1, 5, 5], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [2, 2], [1, 1], 144]",1.0,0.367393,0.00455
+aten::conv2d,"[[1, 144, 14, 14], [48, 144, 1, 1], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.333408,0.004016
+aten::conv2d,"[[1, 16, 1, 1], [8, 16, 1, 1], [8], [], [], [], []]","[""float"", ""float"", ""float"", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.094568,0.006368
+aten::conv2d,"[[1, 16, 112, 112], [16, 1, 3, 3], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [2, 2], [1, 1], [1, 1], 16]",1.0,0.740925,0.007557
+aten::conv2d,"[[1, 16, 56, 56], [16, 16, 1, 1], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.440143,0.006021
+aten::conv2d,"[[1, 16, 56, 56], [72, 16, 1, 1], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.994658,0.006207
+aten::conv2d,"[[1, 24, 1, 1], [96, 24, 1, 1], [96], [], [], [], []]","[""float"", ""float"", ""float"", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.058737,0.004254
+aten::conv2d,"[[1, 24, 28, 28], [88, 24, 1, 1], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.165995,0.005505
+aten::conv2d,"[[1, 24, 28, 28], [96, 24, 1, 1], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.163308,0.005311
+aten::conv2d,"[[1, 240, 1, 1], [64, 240, 1, 1], [64], [], [], [], []]","[""float"", ""float"", ""float"", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",2.0,0.154466,0.009533
+aten::conv2d,"[[1, 240, 14, 14], [240, 1, 5, 5], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [2, 2], [1, 1], 240]",2.0,0.931307,0.01195
+aten::conv2d,"[[1, 240, 14, 14], [40, 240, 1, 1], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",2.0,0.734281,0.008922
+aten::conv2d,"[[1, 288, 1, 1], [72, 288, 1, 1], [72], [], [], [], []]","[""float"", ""float"", ""float"", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.07757,0.004502
+aten::conv2d,"[[1, 288, 14, 14], [288, 1, 5, 5], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [2, 2], [2, 2], [1, 1], 288]",1.0,0.42715,0.00465
+aten::conv2d,"[[1, 288, 7, 7], [96, 288, 1, 1], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.147697,0.004031
+aten::conv2d,"[[1, 3, 224, 224], [16, 3, 3, 3], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [2, 2], [1, 1], [1, 1], 1]",1.0,1.244319,0.008061
+aten::conv2d,"[[1, 32, 1, 1], [120, 32, 1, 1], [120], [], [], [], []]","[""float"", ""float"", ""float"", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.050196,0.003589
+aten::conv2d,"[[1, 40, 1, 1], [144, 40, 1, 1], [144], [], [], [], []]","[""float"", ""float"", ""float"", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.054266,0.004113
+aten::conv2d,"[[1, 40, 14, 14], [120, 40, 1, 1], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.102905,0.004696
+aten::conv2d,"[[1, 40, 14, 14], [240, 40, 1, 1], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",2.0,0.234241,0.009076
+aten::conv2d,"[[1, 48, 14, 14], [144, 48, 1, 1], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.127441,0.004583
+aten::conv2d,"[[1, 48, 14, 14], [288, 48, 1, 1], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.15744,0.004315
+aten::conv2d,"[[1, 576, 1, 1], [144, 576, 1, 1], [144], [], [], [], []]","[""float"", ""float"", ""float"", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",2.0,0.226528,0.010117
+aten::conv2d,"[[1, 576, 7, 7], [576, 1, 5, 5], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [2, 2], [1, 1], 576]",2.0,0.998388,0.012646
+aten::conv2d,"[[1, 576, 7, 7], [96, 576, 1, 1], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",2.0,0.930876,0.00972
+aten::conv2d,"[[1, 64, 1, 1], [240, 64, 1, 1], [240], [], [], [], []]","[""float"", ""float"", ""float"", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",2.0,0.122886,0.0079
+aten::conv2d,"[[1, 72, 1, 1], [288, 72, 1, 1], [288], [], [], [], []]","[""float"", ""float"", ""float"", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.063348,0.004159
+aten::conv2d,"[[1, 72, 28, 28], [24, 72, 1, 1], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.490742,0.007318
+aten::conv2d,"[[1, 72, 56, 56], [72, 1, 3, 3], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [2, 2], [1, 1], [1, 1], 72]",1.0,0.869339,0.008557
+aten::conv2d,"[[1, 8, 1, 1], [16, 8, 1, 1], [16], [], [], [], []]","[""float"", ""float"", ""float"", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.058077,0.004824
+aten::conv2d,"[[1, 88, 28, 28], [24, 88, 1, 1], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.407632,0.005674
+aten::conv2d,"[[1, 88, 28, 28], [88, 1, 3, 3], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [1, 1], [1, 1], 88]",1.0,0.49597,0.005885
+aten::conv2d,"[[1, 96, 1, 1], [24, 96, 1, 1], [24], [], [], [], []]","[""float"", ""float"", ""float"", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.078829,0.005137
+aten::conv2d,"[[1, 96, 14, 14], [40, 96, 1, 1], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",1.0,0.137788,0.004011
+aten::conv2d,"[[1, 96, 28, 28], [96, 1, 5, 5], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [2, 2], [2, 2], [1, 1], 96]",1.0,0.42836,0.005324
+aten::conv2d,"[[1, 96, 7, 7], [576, 96, 1, 1], [], [], [], [], []]","[""float"", ""float"", """", ""ScalarList"", ""ScalarList"", ""ScalarList"", ""Scalar""]","[null, null, null, [1, 1], [0, 0], [1, 1], 1]",3.0,0.563932,0.014566
+aten::detach_,[[3]],"[""float""]",[null],2.0,0.007441,0.004081
+aten::div,"[[3, 224, 224], [3, 1, 1]]","[""float"", ""float""]","[null, null]",1.0,0.119601,0.119601
+aten::div,"[[3, 224, 224], []]","[""float"", ""double""]","[null, null]",1.0,0.193202,0.179747
+aten::dropout_,"[[1, 1024], [], []]","[""float"", ""Scalar"", ""Scalar""]","[null, 0.2, false]",1.0,0.001137,0.001137
+aten::empty,"[[], [], [], [], [], []]","[""ScalarList"", ""Scalar"", ""Scalar"", """", ""Scalar"", """"]","[[3], 6, 0, null, false, null]",2.0,0.006142,0.006142
+aten::flatten,"[[1, 576, 1, 1], [], []]","[""float"", ""Scalar"", ""Scalar""]","[null, 1, -1]",1.0,0.012735,0.005356
+aten::hardsigmoid,"[[1, 120, 1, 1]]","[""float""]",[null],1.0,0.007256,0.007256
+aten::hardsigmoid,"[[1, 144, 1, 1]]","[""float""]",[null],1.0,0.007448,0.007448
+aten::hardsigmoid,"[[1, 16, 1, 1]]","[""float""]",[null],1.0,0.010689,0.010689
+aten::hardsigmoid,"[[1, 240, 1, 1]]","[""float""]",[null],2.0,0.016133,0.016133
+aten::hardsigmoid,"[[1, 288, 1, 1]]","[""float""]",[null],1.0,0.008067,0.008067
+aten::hardsigmoid,"[[1, 576, 1, 1]]","[""float""]",[null],2.0,0.023646,0.023646
+aten::hardsigmoid,"[[1, 96, 1, 1]]","[""float""]",[null],1.0,0.00815,0.00815
+aten::hardswish_,"[[1, 1024]]","[""float""]",[null],1.0,0.016196,0.016196
+aten::hardswish_,"[[1, 120, 14, 14]]","[""float""]",[null],2.0,0.05384,0.05384
+aten::hardswish_,"[[1, 144, 14, 14]]","[""float""]",[null],2.0,0.059768,0.059768
+aten::hardswish_,"[[1, 16, 112, 112]]","[""float""]",[null],1.0,0.056631,0.056631
+aten::hardswish_,"[[1, 240, 14, 14]]","[""float""]",[null],4.0,0.118212,0.118212
+aten::hardswish_,"[[1, 288, 14, 14]]","[""float""]",[null],1.0,0.032944,0.032944
+aten::hardswish_,"[[1, 288, 7, 7]]","[""float""]",[null],1.0,0.017506,0.017506
+aten::hardswish_,"[[1, 576, 7, 7]]","[""float""]",[null],5.0,0.154108,0.154108
+aten::hardswish_,"[[1, 96, 14, 14]]","[""float""]",[null],1.0,0.022919,0.022919
+aten::hardswish_,"[[1, 96, 28, 28]]","[""float""]",[null],1.0,0.033387,0.033387
+aten::lift_fresh,"[[224, 224, 3]]","[""unsigned char""]",[null],1.0,0.004837,0.004837
+aten::lift_fresh,[[3]],"[""float""]",[null],2.0,0.000996,0.000996
+aten::linear,"[[1, 1024], [1000, 1024], [1000]]","[""float"", ""float"", ""float""]","[null, null, null]",1.0,2.274324,0.010554
+aten::linear,"[[1, 576], [1024, 576], [1024]]","[""float"", ""float"", ""float""]","[null, null, null]",1.0,1.346124,0.010235
+aten::mul,"[[1, 120, 1, 1], [1, 120, 14, 14]]","[""float"", ""float""]","[null, null]",1.0,0.018843,0.018843
+aten::mul,"[[1, 144, 1, 1], [1, 144, 14, 14]]","[""float"", ""float""]","[null, null]",1.0,0.016787,0.016787
+aten::mul,"[[1, 16, 1, 1], [1, 16, 56, 56]]","[""float"", ""float""]","[null, null]",1.0,0.042964,0.042964
+aten::mul,"[[1, 240, 1, 1], [1, 240, 14, 14]]","[""float"", ""float""]","[null, null]",2.0,0.072352,0.072352
+aten::mul,"[[1, 288, 1, 1], [1, 288, 7, 7]]","[""float"", ""float""]","[null, null]",1.0,0.012259,0.012259
+aten::mul,"[[1, 576, 1, 1], [1, 576, 7, 7]]","[""float"", ""float""]","[null, null]",2.0,0.039331,0.039331
+aten::mul,"[[1, 96, 1, 1], [1, 96, 14, 14]]","[""float"", ""float""]","[null, null]",1.0,0.015598,0.015598
+aten::permute,"[[224, 224, 3], []]","[""unsigned char"", ""ScalarList""]","[null, [2, 0, 1]]",1.0,0.020248,0.015083
+aten::relu,"[[1, 144, 1, 1]]","[""float""]",[null],2.0,0.026552,0.011233
+aten::relu,"[[1, 24, 1, 1]]","[""float""]",[null],1.0,0.011998,0.005565
+aten::relu,"[[1, 32, 1, 1]]","[""float""]",[null],1.0,0.011137,0.005289
+aten::relu,"[[1, 40, 1, 1]]","[""float""]",[null],1.0,0.01165,0.005348
+aten::relu,"[[1, 64, 1, 1]]","[""float""]",[null],2.0,0.023196,0.010848
+aten::relu,"[[1, 72, 1, 1]]","[""float""]",[null],1.0,0.01222,0.005352
+aten::relu,"[[1, 8, 1, 1]]","[""float""]",[null],1.0,0.011774,0.005723
+aten::relu_,"[[1, 16, 56, 56]]","[""float""]",[null],1.0,0.042611,0.008422
+aten::relu_,"[[1, 72, 28, 28]]","[""float""]",[null],1.0,0.037472,0.007278
+aten::relu_,"[[1, 72, 56, 56]]","[""float""]",[null],1.0,0.107699,0.010378
+aten::relu_,"[[1, 88, 28, 28]]","[""float""]",[null],2.0,0.063525,0.013437
+aten::softmax,"[[1, 1000], [], []]","[""float"", ""Scalar"", """"]","[null, -1, null]",1.0,0.028933,0.004994
+aten::sub,"[[3, 224, 224], [3, 1, 1], []]","[""float"", ""float"", ""Scalar""]","[null, null, 1]",1.0,0.130571,0.130571
+aten::to,"[[3, 224, 224], [], [], [], []]","[""unsigned char"", ""Scalar"", ""Scalar"", ""Scalar"", """"]","[null, 6, false, false, null]",1.0,0.107351,0.003791
+aten::to,"[[3], [], [], [], [], []]","[""float"", """", ""Scalar"", ""Scalar"", ""Scalar"", """"]","[null, null, 6, false, false, null]",2.0,0.001476,0.001476
+aten::topk,"[[1, 1000], [], [], [], []]","[""float"", ""Scalar"", ""Scalar"", ""Scalar"", ""Scalar""]","[null, 5, -1, true, true]",1.0,0.028231,0.028231
+aten::unsqueeze,"[[3, 224, 224], []]","[""float"", ""Scalar""]","[null, 0]",1.0,0.019563,0.015231
+aten::view,"[[3], []]","[""float"", ""ScalarList""]","[null, [3, 1, 1]]",2.0,0.012928,0.012928

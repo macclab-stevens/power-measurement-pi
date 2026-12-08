@@ -1,0 +1,56 @@
+{
+ "schema": "r7-timing-1",
+ "model": "yolo12m.pt",
+ "task": "image",
+ "imgsz": 640,
+ "quant": "fp32",
+ "check_image": "/home/maccpi/Desktop/power-measurement-pi/bus.jpg",
+ "threads": 4,
+ "batch": 1,
+ "cpu_mhz_requested": 2400,
+ "governor": "pinned",
+ "fan": "full",
+ "arm_mhz_min": 2400,
+ "arm_mhz_max": 2400,
+ "temp_c_start": 47.4,
+ "temp_c_max": 67.75,
+ "throttled_start": 917504,
+ "throttled_end": 917504,
+ "refused": false,
+ "refused_reason": null,
+ "frames": 30,
+ "warmup": 10,
+ "heat_soak_s": 0.0,
+ "latency_ms_per_frame": {
+  "mean": 1821.925,
+  "median": 1820.302,
+  "p90": 1833.316,
+  "p95": 1842.76,
+  "n": 30
+ },
+ "latency_ms_per_image": {
+  "mean": 1821.925,
+  "median": 1820.302,
+  "p90": 1833.316,
+  "p95": 1842.76,
+  "n": 30
+ },
+ "started_utc": "2026-12-02T21:42:14.678863+00:00",
+ "wall_s": 121.529,
+ "hostname": "pimacc",
+ "kernel": "6.18.60+rpt-rpi-2712",
+ "torch": "2.14.0+cu130",
+ "torchvision": "0.29.0+cu130",
+ "git_commit": "56c7a2118b1d0970034c5d6562dbe6dbf78b1649",
+ "op_profile": {
+  "frames": 10,
+  "csv": "/tmp/r7timing/yolo12m_640_cpu2400_fp32_t4_b1_ops.csv"
+ },
+ "profiled_latency_ms_per_frame": {
+  "mean": 1845.903,
+  "median": 1843.952,
+  "p90": 1853.807,
+  "p95": 1859.451,
+  "n": 10
+ }
+}
