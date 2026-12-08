@@ -99,6 +99,16 @@ def main():
     freeze=json.loads((OUT/'model_freeze.json').read_text())
     choice=json.loads((OUT/'selection.json').read_text())
     data=pd.read_csv(OUT/'development_observations.csv')
+    new=data[data.cell_id.str.startswith('r10_development_')]
+    old=data[~data.cell_id.str.startswith('r10_development_')]
+    keys=['base_model','imgsz','cpu_mhz','config_key']
+    values=['energy_mJ','latency_ms','mean_P_W']
+    paired=new.groupby(keys)[values].mean().join(old.groupby(keys)[values].mean(),rsuffix='_archived').reset_index()
+    paired['collection_role']=np.where(paired.energy_mJ_archived.isna(),'previously missing configuration','cross-day repeat')
+    for target in values:
+        paired[target+'_change_pct']=100*(paired[target]/paired[target+'_archived']-1)
+    paired.to_csv(OUT/'new_data_configuration_summary.csv',index=False)
+    missing_count=int(paired.energy_mJ_archived.isna().sum())
     devsummary=summary[summary.evaluation=='development_architecture_cv'][[
         'method','target','median_abs_pct','p90_abs_pct','worst_abs_pct','worst_under_pct']].rename(columns={
         'method':'Method','target':'Target','median_abs_pct':'Median APE (%)','p90_abs_pct':'P90 APE (%)',
@@ -124,6 +134,10 @@ def main():
         '307 archived cells plus 42 new diagnostic cells (two randomized rounds across seven model/input combinations '
         'and three clocks). The fresh measurement holdout has five architectures, ten configurations and 20 cells: '
         'ConvNeXt Base, DenseNet169, EfficientNet B4, SwinV2 Base and YOLOv8x. All use FP32, batch 1 and four threads.','',
+        f'The development block fills {missing_count} previously missing configurations ({missing_count*2} cells); '
+        f'the other {42-missing_count*2} cells are repeats on a new day. '
+        'new_data_configuration_summary.csv lists all 21 conditions, identifies newly filled cells and compares each '
+        'repeat condition with its archived energy, latency and power.','',
         f'Final fitting used {freeze["fit_cells"]} cells from {freeze["fit_architectures"]} architectures; '
         f'{freeze["calibration_cells"]} cells from ten entire architectures were reserved for calibration. '
         'Historical DenseNet121 data were excluded from fitting and calibration, making DenseNet169 a family-unseen '
