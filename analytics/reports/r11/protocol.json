@@ -1,0 +1,78 @@
+{
+  "study": "R11 operation-family regressors",
+  "status": "development whole-network comparison; prospective standalone SwiGLU check",
+  "seeds": [
+    20261208,
+    20261209,
+    20261210
+  ],
+  "architecture_folds": 5,
+  "methods": [
+    "op_physics",
+    "op_trees"
+  ],
+  "physics": {
+    "ridge": 0.1,
+    "minimum_class_architectures": 3,
+    "minimum_class_rows": 30,
+    "time_floor_ms_per_call": 1e-05
+  },
+  "trees": {
+    "n_estimators": 64,
+    "min_samples_leaf": 8,
+    "max_features": 1.0,
+    "random_state": 20261208,
+    "log_correction_clip": 1.3862943611198906
+  },
+  "proper_fit_only": [
+    "operator coefficients",
+    "tree corrections",
+    "shared fallback",
+    "task geometric latency scale",
+    "R9 baseline power and latency and energy models"
+  ],
+  "features": "Per-call analytic FLOPs, input bytes (cat descriptor proxy flagged), output elements, GEMM K, first two tensor dimensions, convolution kernel/groups, arithmetic intensity, operator name, requested GHz. Metadata views have zero movement in physics. No CPU timings, labels, architecture identity, or Pi graph in inference.",
+  "operation_target": "R7 top-level non-overlapping Pi inclusive CPU duration times unprofiled/profiled total ratio, divided by calls. Separate dispatch target uses total calls as work. Normalization is target construction within each observed profile, never used to predict a held-out model.",
+  "composition": "sum positive op costs times calls, plus predicted dispatch; proper-fit architecture-balanced geometric task scale; same R9 predicted whole-network power for both candidates; energy=predicted latency times predicted power",
+  "comparison": "369 previously observed Monsoon cells across 55 architectures. Every outer test architecture excludes all its profiles and cells from proper fit. All three seeds reported separately; architecture-family-held-out sensitivity separately. No tuning or selection based on outer results.",
+  "uncertainty": "No new interval or battery-sizing coverage claim. Report median, P90, worst APE, worst underprediction, signed bias, architecture/configuration/task/class support and failure cases.",
+  "swiglu": {
+    "train": [
+      "smollm2-135m",
+      "qwen3-0.25b",
+      "llama-160m",
+      "llama-250m",
+      "qwen3-0.6b",
+      "qwen2-700m"
+    ],
+    "test": [
+      "smollm2-360m",
+      "danube3-500m"
+    ],
+    "tokens": [
+      1,
+      32,
+      128
+    ],
+    "clocks_mhz": [
+      1500,
+      2000,
+      2400
+    ],
+    "rounds": 2,
+    "seed": 20261208,
+    "warmups": 3,
+    "minimum_repeats": 5,
+    "maximum_repeats": 50,
+    "minimum_timed_seconds": 0.2,
+    "domain": "Isolated bias-free FP32 SwiGLU MLP: down(SiLU(gate(x))*up(x)); batch1; threads4; random fixed weights; CPU eager inference. No full-LLM energy or semantic-accuracy claim. Separate from normalized vision op targets.",
+    "ordering": "Collect train only; fit both fixed regressors; freeze both predictions and hashes before test collection. Then collect test once, preserving every attempt.",
+    "quality": "Full fan, pinned clocks, WiFi disabled, no concurrent lab job. Before/after every timed condition verify all CPU sysfs clocks within25MHz, temperature<80C, fan full and throttle bits0; reject and retain violations. Adaptive count sets timing precision only. Median sample duration per condition is the label.",
+    "success": "Report both methods without choosing by test. A candidate supports this limited standalone check only if pooled test MdAPE<=10%, P90<=20%, worst<=30%, and worst underprediction<=20%. This does not change production acceptance. Report per-configuration and interpolation/extrapolation separately."
+  },
+  "weighting": "Minimize mean squared relative per-call error within each architecture, then mean across architectures: w=1/(max(cost,1e-5)*sqrt(number of rows in architecture)). Repeats are not independent support. Tree sample weights are inverse architecture row counts.",
+  "task_scaling": "Geometric task residual averaged first within architecture then across training architectures; denominator uses training NUC graph predictions; absorbs unmodeled preprocessing/postprocessing/dispatch mismatch, not direct overhead measurement.",
+  "family_taxonomy": "mode_a_models.FAMILY fixed map, plus convnextbase=convnext,effb4=mobile,densenet169=densenet121,yolov8x=yolo. Export exact architecture map before fit.",
+  "training_support": "Only35 models have Pi operator targets;55 have whole-network observations. All R9 baseline models including power and GP refit on each proper-fit fold. Report models lacking profiles.",
+  "swiglu_weights": "Warm-cache eager CPU tensors, contiguous float32, no biases, random initialized weights, all allocations excluded from timing. Reserved config families overlap; only two new geometries are tested."
+}
