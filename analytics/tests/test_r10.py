@@ -102,6 +102,7 @@ def test_report_keeps_cell_miss_when_configuration_mean_is_covered():
     assert result.configurations==1 and result.cells==2
     assert result.worst_abs_pct==pytest.approx(100/15)
     assert result.cell_worst_abs_pct==pytest.approx(40)
+    assert result.cell_worst_under_pct==pytest.approx(30)
     assert result.upper_coverage_pct==50
     assert result.complete_architecture_upper_pct==0
 

@@ -38,6 +38,7 @@ def summarize(points,keys):
                    median_abs_pct=err.abs().median(),p90_abs_pct=err.abs().quantile(.9),worst_abs_pct=err.abs().max(),
                    worst_under_pct=max(0.,-err.min()),worst_over_pct=max(0.,err.max()),
                    cell_worst_abs_pct=(100*(g.prediction/g.truth-1)).abs().max(),
+                   cell_worst_under_pct=max(0.,-(100*(g.prediction/g.truth-1)).min()),
                    cell_coverage_pct=100*((g.truth>=g.lower)&(g.truth<=g.upper)).mean(),
                    upper_coverage_pct=100*(g.truth<=g.upper).mean(),
                    complete_architecture_upper_pct=100*(g.truth<=g.upper).groupby(g.base_model).all().mean(),
@@ -73,10 +74,10 @@ def main():
     development_energy=summary[(summary.evaluation=='development_architecture_cv')&
                                (summary.method=='candidate')&(summary.target=='energy_mJ')].iloc[0]
     direction='improved' if b.median_abs_pct<a.median_abs_pct else 'did not improve'
-    tail='improved' if b.worst_under_pct<a.worst_under_pct else 'did not improve'
-    compact=fresh[['method','target','median_abs_pct','p90_abs_pct','worst_abs_pct','worst_under_pct']].rename(columns={
+    tail='improved' if b.cell_worst_under_pct<a.cell_worst_under_pct else 'did not improve'
+    compact=fresh[['method','target','median_abs_pct','p90_abs_pct','worst_abs_pct','cell_worst_abs_pct','cell_worst_under_pct']].rename(columns={
         'method':'Method','target':'Target','median_abs_pct':'Median APE (%)','p90_abs_pct':'P90 APE (%)',
-        'worst_abs_pct':'Worst APE (%)','worst_under_pct':'Worst under (%)'})
+        'worst_abs_pct':'Worst config APE (%)','cell_worst_abs_pct':'Worst cell APE (%)','cell_worst_under_pct':'Worst cell under (%)'})
     widths=fresh[fresh.target!='latency_ms'][['method','target','cell_coverage_pct','upper_coverage_pct',
         'complete_architecture_upper_pct','median_relative_halfwidth_pct']].rename(columns={
         'method':'Method','target':'Target','cell_coverage_pct':'Two-sided cell coverage (%)',
@@ -154,7 +155,7 @@ def main():
     lines=['# R10 operator feature fix and fresh measurement evaluation','',
         f'On the 20-run fresh measurement holdout, candidate median energy accuracy **{direction}** '
         f'({a.median_abs_pct:.2f}% baseline versus {b.median_abs_pct:.2f}% candidate). '
-        f'Worst energy underprediction **{tail}** ({a.worst_under_pct:.2f}% versus {b.worst_under_pct:.2f}%). '
+        f'Worst cell energy underprediction **{tail}** ({a.cell_worst_under_pct:.2f}% versus {b.cell_worst_under_pct:.2f}%). '
         f'The primary development evaluation still has a {development_energy.worst_abs_pct:.2f}% worst energy error. '
         'The coverage-fallback analysis is exploratory. These results do not establish general battery readiness. '
         'Every result below is retained; no candidate was retuned on these measurements.','',
