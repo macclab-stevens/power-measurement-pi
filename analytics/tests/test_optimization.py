@@ -2,6 +2,7 @@
 import numpy as np
 import pandas as pd
 import pytest
+import json
 
 import optimization as opt
 import probabilistic as p
@@ -100,3 +101,64 @@ def test_full_training_gp_scale_cannot_read_test_observations(observations):
     np.testing.assert_array_equal(center, c2)
     np.testing.assert_array_equal(scale, s2)
     assert (scale >= .001).all()
+
+
+def test_saved_full_followup_omits_each_group_and_preserves_primary(observations):
+    if not (opt.OUT / 'full_execution.json').is_file():
+        pytest.skip('completed follow-up not present')
+    obs = observations.set_index('cell_id')
+    audit = json.loads((opt.OUT / 'full_split_audit.json').read_text())
+    scores = pd.read_csv(opt.OUT / 'full_omission_scores.csv')
+    assert len(audit) == 23
+    for item in audit:
+        pool, test = obs.loc[item['pool_cells']], obs.loc[item['test_cells']]
+        assert not set(pool.index) & set(test.index)
+        column = 'base_model' if item['evaluation'] == 'unseen_architecture' else 'config_key'
+        if item['evaluation'] != 'forward_day':
+            assert not set(pool[column]) & set(test[column])
+        else:
+            assert pool.started_ns.max() < test.started_ns.min()
+        sub = scores[(scores.seed == item['seed']) & (scores.evaluation == item['evaluation']) & (scores.fold == item['fold'])]
+        for target, group in sub.groupby('target'):
+            assert set(group.omitted_group) == set(pool[column])
+            assert (group.fit_cells + group.omitted_cells == len(pool)).all()
+    protocol = json.loads((opt.OUT / 'followup_protocol.json').read_text())
+    for name, sha in protocol['inputs_sha256'].items():
+        assert p.digest(opt.OUT / name) == sha
+
+
+def test_fixed_family_audit_holds_out_the_whole_family(observations):
+    if not (opt.OUT / 'family_split_audit.json').is_file():
+        pytest.skip('family audit not present')
+    import mode_a_models as mm
+    obs = observations.set_index('cell_id')
+    for item in json.loads((opt.OUT / 'family_split_audit.json').read_text()):
+        fit, test = obs.loc[item['fit_cells']], obs.loc[item['test_cells']]
+        assert not set(fit.index) & set(test.index)
+        assert not set(fit.base_model) & set(test.base_model)
+        assert item['family'] not in set(fit.base_model.map(mm.family_of))
+        assert set(test.base_model.map(mm.family_of)) == {item['family']}
+
+
+def test_peak_audit_matches_original_recipe_with_training_cells_only(observations):
+    path = opt.OUT / 'peak_baseline_audit_predictions.csv'
+    if not path.is_file():
+        pytest.skip('peak recipe audit not present')
+    import peaks_r8
+    phases = pd.read_csv(opt.OUT / 'r8_recipe_peak_phases.csv')
+    preds = pd.read_csv(path)
+    obs = observations.set_index('cell_id')
+    # Exercise both proper-fit and full-training control recipes.
+    for scope, filename, key in [('proper_fit', 'split_audit.json', 'fit_cells'),
+                                  ('full_training', 'full_split_audit.json', 'pool_cells')]:
+        audit = json.loads((opt.OUT / filename).read_text())[0]
+        fit, test = obs.loc[audit[key]].reset_index(), obs.loc[audit['test_cells']].reset_index()
+        assert not set(fit.cell_id) & set(test.cell_id)
+        original = peaks_r8.peak_model_r8(phases[phases.cell_id.isin(fit.cell_id)], q=.975)
+        control = p.Baseline('peak_W_max_1ms', audit['evaluation'] == 'seen_configuration').fit(fit)
+        ratio = np.array([peaks_r8.peak_ratios_r8(original, name, 'infer')['r_max_1ms'] for name in test.base_model])
+        expected = control.predict(test) / control.peak_ratios(test) * ratio
+        saved = preds[(preds.fit_scope == scope) & (preds.seed == audit['seed']) &
+                      (preds.evaluation == audit['evaluation']) & (preds.fold == audit['fold']) &
+                      (preds.method == 'r8_recipe_upper')].set_index('cell_id')
+        np.testing.assert_allclose(saved.loc[test.cell_id, 'upper'], expected, rtol=1e-12)

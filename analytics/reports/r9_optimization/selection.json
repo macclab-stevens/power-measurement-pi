@@ -1,0 +1,3728 @@
+[
+  {
+    "seed": 20261208,
+    "evaluation": "forward_day",
+    "fold": 0,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.08176029932298273,
+    "ensemble_inner_error": 0.08379140350947087,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "boost",
+        2
+      ],
+      [
+        "trees",
+        3
+      ]
+    ],
+    "weights": [
+      0.34192466102687363,
+      0.3297004520792933,
+      0.32837488689383315
+    ],
+    "fit_cells": 171,
+    "calibration_cells": 54,
+    "test_cells": 28
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "forward_day",
+    "fold": 0,
+    "target": "mean_P_W",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.016855128417993023,
+    "ensemble_inner_error": 0.017696003396612425,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.35313394276979243,
+      0.3346092067441716,
+      0.3122568504860361
+    ],
+    "fit_cells": 171,
+    "calibration_cells": 54,
+    "test_cells": 28
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "forward_day",
+    "fold": 0,
+    "target": "peak_W_max_1ms",
+    "choice": "[\"hierarchy\", [[1.0, 10.0, 100.0], true]]",
+    "single_inner_error": 0.04349960444607108,
+    "ensemble_inner_error": 0.04782486663317119,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            10.0,
+            100.0
+          ],
+          true
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          3.0,
+          0.01
+        ]
+      ]
+    ],
+    "weights": [
+      0.39291741596814567,
+      0.30498048855797233,
+      0.30210209547388195
+    ],
+    "fit_cells": 171,
+    "calibration_cells": 54,
+    "test_cells": 28
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "forward_day",
+    "fold": 1,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.06750317963081245,
+    "ensemble_inner_error": 0.0713435480601986,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "local",
+        3
+      ]
+    ],
+    "weights": [
+      0.3588534774910231,
+      0.3234768677664342,
+      0.3176696547425427
+    ],
+    "fit_cells": 225,
+    "calibration_cells": 28,
+    "test_cells": 26
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "forward_day",
+    "fold": 1,
+    "target": "mean_P_W",
+    "choice": "[\"baseline\", null]",
+    "single_inner_error": 0.02399228383564397,
+    "ensemble_inner_error": 0.031131075711981666,
+    "components": [
+      [
+        "baseline",
+        null
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            0.1,
+            1.0,
+            0.1
+          ],
+          false
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.4574870646556376,
+      0.27980278282689375,
+      0.2627101525174687
+    ],
+    "fit_cells": 225,
+    "calibration_cells": 28,
+    "test_cells": 26
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "forward_day",
+    "fold": 1,
+    "target": "peak_W_max_1ms",
+    "choice": "[\"hierarchy\", [[1.0, 1.0, 1.0], false]]",
+    "single_inner_error": 0.05118316220659491,
+    "ensemble_inner_error": 0.0651820048712311,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          false
+        ]
+      ],
+      [
+        "boost",
+        2
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ]
+    ],
+    "weights": [
+      0.4431986593246605,
+      0.2862367893457455,
+      0.27056455132959406
+    ],
+    "fit_cells": 225,
+    "calibration_cells": 28,
+    "test_cells": 26
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "forward_day",
+    "fold": 2,
+    "target": "energy_mJ",
+    "choice": "[\"hierarchy\", [[0.1, 1.0, 0.1], false]]",
+    "single_inner_error": 0.0240127057743616,
+    "ensemble_inner_error": 0.028222830352002497,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            0.1,
+            1.0,
+            0.1
+          ],
+          false
+        ]
+      ],
+      [
+        "boost",
+        2
+      ],
+      [
+        "local",
+        1
+      ]
+    ],
+    "weights": [
+      0.43338733555814013,
+      0.2979793067578926,
+      0.2686333576839673
+    ],
+    "fit_cells": 253,
+    "calibration_cells": 26,
+    "test_cells": 28
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "forward_day",
+    "fold": 2,
+    "target": "mean_P_W",
+    "choice": "[\"boost\", 2]",
+    "single_inner_error": 0.018381627950035177,
+    "ensemble_inner_error": 0.01860314818983388,
+    "components": [
+      [
+        "boost",
+        2
+      ],
+      [
+        "gp",
+        [
+          1.5,
+          0.1
+        ]
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          true
+        ]
+      ]
+    ],
+    "weights": [
+      0.34581498938625604,
+      0.32970477669865933,
+      0.32448023391508457
+    ],
+    "fit_cells": 253,
+    "calibration_cells": 26,
+    "test_cells": 28
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "forward_day",
+    "fold": 2,
+    "target": "peak_W_max_1ms",
+    "choice": "[\"hierarchy\", [[1.0, 1.0, 1.0], true]]",
+    "single_inner_error": 0.04316384214989049,
+    "ensemble_inner_error": 0.04702702922103651,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          true
+        ]
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.1
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.36994111918477557,
+      0.3183410150513141,
+      0.31171786576391025
+    ],
+    "fit_cells": 253,
+    "calibration_cells": 26,
+    "test_cells": 28
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "seen_configuration",
+    "fold": 0,
+    "target": "energy_mJ",
+    "choice": "ensemble",
+    "single_inner_error": 0.027445450962479224,
+    "ensemble_inner_error": 0.02686142213838431,
+    "components": [
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.348568500640402,
+      0.34230163924559864,
+      0.30912986011399934
+    ],
+    "fit_cells": 174,
+    "calibration_cells": 60,
+    "test_cells": 73
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "seen_configuration",
+    "fold": 0,
+    "target": "mean_P_W",
+    "choice": "[\"boost\", 2]",
+    "single_inner_error": 0.013576629872215862,
+    "ensemble_inner_error": 0.013673154090595838,
+    "components": [
+      [
+        "boost",
+        2
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ]
+    ],
+    "weights": [
+      0.3412281517679278,
+      0.33983487115566197,
+      0.31893697707641017
+    ],
+    "fit_cells": 174,
+    "calibration_cells": 60,
+    "test_cells": 73
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "seen_configuration",
+    "fold": 0,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.06568149160950668,
+    "ensemble_inner_error": 0.06342065482288708,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            10.0,
+            100.0
+          ],
+          false
+        ]
+      ],
+      [
+        "boost",
+        1
+      ]
+    ],
+    "weights": [
+      0.33816198885363197,
+      0.3338818595598618,
+      0.3279561515865062
+    ],
+    "fit_cells": 174,
+    "calibration_cells": 60,
+    "test_cells": 73
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "seen_configuration",
+    "fold": 1,
+    "target": "energy_mJ",
+    "choice": "ensemble",
+    "single_inner_error": 0.03347824034952628,
+    "ensemble_inner_error": 0.03332135744593207,
+    "components": [
+      [
+        "boost",
+        2
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.1
+        ]
+      ]
+    ],
+    "weights": [
+      0.3397124614689328,
+      0.33612178387737085,
+      0.3241657546536963
+    ],
+    "fit_cells": 185,
+    "calibration_cells": 61,
+    "test_cells": 61
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "seen_configuration",
+    "fold": 1,
+    "target": "mean_P_W",
+    "choice": "[\"gp\", [3.0, 0.01]]",
+    "single_inner_error": 0.010639657932065937,
+    "ensemble_inner_error": 0.010921648675441003,
+    "components": [
+      [
+        "gp",
+        [
+          3.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.34848146080249415,
+      0.34014310394739594,
+      0.3113754352501099
+    ],
+    "fit_cells": 185,
+    "calibration_cells": 61,
+    "test_cells": 61
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "seen_configuration",
+    "fold": 1,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.04942048969346379,
+    "ensemble_inner_error": 0.04766361328334392,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            10.0,
+            100.0
+          ],
+          false
+        ]
+      ]
+    ],
+    "weights": [
+      0.3349584028207591,
+      0.3337995599629893,
+      0.3312420372162514
+    ],
+    "fit_cells": 185,
+    "calibration_cells": 61,
+    "test_cells": 61
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "seen_configuration",
+    "fold": 2,
+    "target": "energy_mJ",
+    "choice": "ensemble",
+    "single_inner_error": 0.02839491788120942,
+    "ensemble_inner_error": 0.027077331788874923,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.34192373504920687,
+      0.3330156837090305,
+      0.3250605812417625
+    ],
+    "fit_cells": 187,
+    "calibration_cells": 60,
+    "test_cells": 60
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "seen_configuration",
+    "fold": 2,
+    "target": "mean_P_W",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.012026086598702657,
+    "ensemble_inner_error": 0.012887021172991652,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.36779343775079787,
+      0.32998519587670083,
+      0.30222136637250135
+    ],
+    "fit_cells": 187,
+    "calibration_cells": 60,
+    "test_cells": 60
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "seen_configuration",
+    "fold": 2,
+    "target": "peak_W_max_1ms",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.04880325822889684,
+    "ensemble_inner_error": 0.05028481238984636,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            10.0,
+            100.0
+          ],
+          true
+        ]
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.3594630113970599,
+      0.3427775190557782,
+      0.2977594695471618
+    ],
+    "fit_cells": 187,
+    "calibration_cells": 60,
+    "test_cells": 60
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "seen_configuration",
+    "fold": 3,
+    "target": "energy_mJ",
+    "choice": "[\"trees\", 1]",
+    "single_inner_error": 0.027112483274883126,
+    "ensemble_inner_error": 0.02738414570674642,
+    "components": [
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.3504822817210668,
+      0.32696637857425226,
+      0.3225513397046809
+    ],
+    "fit_cells": 200,
+    "calibration_cells": 71,
+    "test_cells": 36
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "seen_configuration",
+    "fold": 3,
+    "target": "mean_P_W",
+    "choice": "[\"hierarchy\", [[1.0, 1.0, 1.0], true]]",
+    "single_inner_error": 0.010500506772460592,
+    "ensemble_inner_error": 0.010700738271732194,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          true
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.1
+        ]
+      ]
+    ],
+    "weights": [
+      0.35977349721666657,
+      0.32281058456043943,
+      0.3174159182228941
+    ],
+    "fit_cells": 200,
+    "calibration_cells": 71,
+    "test_cells": 36
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "seen_configuration",
+    "fold": 3,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.052678881927814274,
+    "ensemble_inner_error": 0.0518698151699491,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.1
+        ]
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          true
+        ]
+      ],
+      [
+        "trees",
+        3
+      ]
+    ],
+    "weights": [
+      0.3483049473299788,
+      0.3408406902844109,
+      0.3108543623856103
+    ],
+    "fit_cells": 200,
+    "calibration_cells": 71,
+    "test_cells": 36
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "seen_configuration",
+    "fold": 4,
+    "target": "energy_mJ",
+    "choice": "ensemble",
+    "single_inner_error": 0.02998566902824816,
+    "ensemble_inner_error": 0.029737349314934047,
+    "components": [
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.341796668197887,
+      0.3316374856004435,
+      0.32656584620166945
+    ],
+    "fit_cells": 219,
+    "calibration_cells": 70,
+    "test_cells": 18
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "seen_configuration",
+    "fold": 4,
+    "target": "mean_P_W",
+    "choice": "ensemble",
+    "single_inner_error": 0.012427942691661994,
+    "ensemble_inner_error": 0.01224076841791564,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          true
+        ]
+      ]
+    ],
+    "weights": [
+      0.35675185302039947,
+      0.32534892508112717,
+      0.31789922189847336
+    ],
+    "fit_cells": 219,
+    "calibration_cells": 70,
+    "test_cells": 18
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "seen_configuration",
+    "fold": 4,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.05554967405070862,
+    "ensemble_inner_error": 0.05468763377601469,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            10.0,
+            100.0
+          ],
+          false
+        ]
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.34546638221828563,
+      0.34060987666551973,
+      0.31392374111619464
+    ],
+    "fit_cells": 219,
+    "calibration_cells": 70,
+    "test_cells": 18
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "unseen_architecture",
+    "fold": 0,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.07347575626978783,
+    "ensemble_inner_error": 0.07479126816330049,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "boost",
+        2
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.3420161217599543,
+      0.3291132884165553,
+      0.3288705898234905
+    ],
+    "fit_cells": 180,
+    "calibration_cells": 66,
+    "test_cells": 61
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "unseen_architecture",
+    "fold": 0,
+    "target": "mean_P_W",
+    "choice": "ensemble",
+    "single_inner_error": 0.01971433533676686,
+    "ensemble_inner_error": 0.019655917285311655,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            0.1,
+            1.0,
+            0.1
+          ],
+          false
+        ]
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.1
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.3516593636836433,
+      0.33210282635163535,
+      0.31623780996472134
+    ],
+    "fit_cells": 180,
+    "calibration_cells": 66,
+    "test_cells": 61
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "unseen_architecture",
+    "fold": 0,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.051318813381721416,
+    "ensemble_inner_error": 0.046638289710333326,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            0.1,
+            1.0,
+            0.1
+          ],
+          false
+        ]
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.35371558777061696,
+      0.32552127596620445,
+      0.3207631362631786
+    ],
+    "fit_cells": 180,
+    "calibration_cells": 66,
+    "test_cells": 61
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "unseen_architecture",
+    "fold": 1,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.08355876370240668,
+    "ensemble_inner_error": 0.08551752837345662,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        3
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.3435793435060246,
+      0.32992156402202855,
+      0.3264990924719468
+    ],
+    "fit_cells": 187,
+    "calibration_cells": 57,
+    "test_cells": 63
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "unseen_architecture",
+    "fold": 1,
+    "target": "mean_P_W",
+    "choice": "ensemble",
+    "single_inner_error": 0.022221283678903588,
+    "ensemble_inner_error": 0.021506967298640985,
+    "components": [
+      [
+        "baseline",
+        null
+      ],
+      [
+        "gp",
+        [
+          1.5,
+          0.1
+        ]
+      ],
+      [
+        "trees",
+        3
+      ]
+    ],
+    "weights": [
+      0.3587916224499319,
+      0.32135405919752974,
+      0.31985431835253836
+    ],
+    "fit_cells": 187,
+    "calibration_cells": 57,
+    "test_cells": 63
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "unseen_architecture",
+    "fold": 1,
+    "target": "peak_W_max_1ms",
+    "choice": "[\"hierarchy\", [[1.0, 1.0, 1.0], true]]",
+    "single_inner_error": 0.047600399850710094,
+    "ensemble_inner_error": 0.048274076715463556,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          true
+        ]
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.36314856974367676,
+      0.33248995222552674,
+      0.30436147803079644
+    ],
+    "fit_cells": 187,
+    "calibration_cells": 57,
+    "test_cells": 63
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "unseen_architecture",
+    "fold": 2,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.06140005830412634,
+    "ensemble_inner_error": 0.0644475876124764,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.350918609628501,
+      0.33155156950324066,
+      0.3175298208682584
+    ],
+    "fit_cells": 179,
+    "calibration_cells": 64,
+    "test_cells": 64
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "unseen_architecture",
+    "fold": 2,
+    "target": "mean_P_W",
+    "choice": "ensemble",
+    "single_inner_error": 0.01952280780455947,
+    "ensemble_inner_error": 0.01815250564969033,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            0.1,
+            1.0,
+            0.1
+          ],
+          true
+        ]
+      ],
+      [
+        "baseline",
+        null
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.34818606086429443,
+      0.32886914617101204,
+      0.3229447929646935
+    ],
+    "fit_cells": 179,
+    "calibration_cells": 64,
+    "test_cells": 64
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "unseen_architecture",
+    "fold": 2,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.04616921836605072,
+    "ensemble_inner_error": 0.04444634724984538,
+    "components": [
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          false
+        ]
+      ]
+    ],
+    "weights": [
+      0.3459592501807629,
+      0.3423419952151923,
+      0.3116987546040449
+    ],
+    "fit_cells": 179,
+    "calibration_cells": 64,
+    "test_cells": 64
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "unseen_architecture",
+    "fold": 3,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.0734839144404528,
+    "ensemble_inner_error": 0.07442415575398562,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        5
+      ],
+      [
+        "boost",
+        1
+      ]
+    ],
+    "weights": [
+      0.3439673301431246,
+      0.3286231494086098,
+      0.32740952044826555
+    ],
+    "fit_cells": 189,
+    "calibration_cells": 58,
+    "test_cells": 60
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "unseen_architecture",
+    "fold": 3,
+    "target": "mean_P_W",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.016290433281915023,
+    "ensemble_inner_error": 0.016322780541476296,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            0.1,
+            1.0,
+            0.1
+          ],
+          false
+        ]
+      ]
+    ],
+    "weights": [
+      0.34346629720410393,
+      0.3323465024739648,
+      0.3241872003219312
+    ],
+    "fit_cells": 189,
+    "calibration_cells": 58,
+    "test_cells": 60
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "unseen_architecture",
+    "fold": 3,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.05168858302637631,
+    "ensemble_inner_error": 0.04927841184495265,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          false
+        ]
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.3680789033908389,
+      0.3262507396994725,
+      0.30567035690968875
+    ],
+    "fit_cells": 189,
+    "calibration_cells": 58,
+    "test_cells": 60
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "unseen_architecture",
+    "fold": 4,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.10124502772641625,
+    "ensemble_inner_error": 0.10284515309167236,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "boost",
+        2
+      ],
+      [
+        "trees",
+        5
+      ]
+    ],
+    "weights": [
+      0.3401065670959508,
+      0.33562594394325596,
+      0.3242674889607933
+    ],
+    "fit_cells": 186,
+    "calibration_cells": 62,
+    "test_cells": 59
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "unseen_architecture",
+    "fold": 4,
+    "target": "mean_P_W",
+    "choice": "[\"baseline\", null]",
+    "single_inner_error": 0.03085349764141899,
+    "ensemble_inner_error": 0.032628224204654874,
+    "components": [
+      [
+        "baseline",
+        null
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            0.1,
+            1.0,
+            0.1
+          ],
+          false
+        ]
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ]
+    ],
+    "weights": [
+      0.39588155210771225,
+      0.31474382724522565,
+      0.2893746206470621
+    ],
+    "fit_cells": 186,
+    "calibration_cells": 62,
+    "test_cells": 59
+  },
+  {
+    "seed": 20261208,
+    "evaluation": "unseen_architecture",
+    "fold": 4,
+    "target": "peak_W_max_1ms",
+    "choice": "[\"hierarchy\", [[1.0, 1.0, 1.0], true]]",
+    "single_inner_error": 0.04465361852636975,
+    "ensemble_inner_error": 0.04959425098187861,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          true
+        ]
+      ],
+      [
+        "boost",
+        1
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.4050310938596995,
+      0.3020463850070822,
+      0.29292252113321826
+    ],
+    "fit_cells": 186,
+    "calibration_cells": 62,
+    "test_cells": 59
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "seen_configuration",
+    "fold": 0,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.03263385428072299,
+    "ensemble_inner_error": 0.03359019846390882,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "boost",
+        2
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.35369974170934343,
+      0.3245986332475538,
+      0.3217016250431028
+    ],
+    "fit_cells": 175,
+    "calibration_cells": 59,
+    "test_cells": 73
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "seen_configuration",
+    "fold": 0,
+    "target": "mean_P_W",
+    "choice": "ensemble",
+    "single_inner_error": 0.011346572471197906,
+    "ensemble_inner_error": 0.010835795189642752,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.1
+        ]
+      ],
+      [
+        "baseline",
+        null
+      ],
+      [
+        "trees",
+        3
+      ]
+    ],
+    "weights": [
+      0.3573874128818447,
+      0.32315534046769984,
+      0.3194572466504554
+    ],
+    "fit_cells": 175,
+    "calibration_cells": 59,
+    "test_cells": 73
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "seen_configuration",
+    "fold": 0,
+    "target": "peak_W_max_1ms",
+    "choice": "[\"hierarchy\", [[0.1, 1.0, 0.1], true]]",
+    "single_inner_error": 0.05433402076493378,
+    "ensemble_inner_error": 0.054713118360970925,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            0.1,
+            1.0,
+            0.1
+          ],
+          true
+        ]
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.1
+        ]
+      ],
+      [
+        "trees",
+        5
+      ]
+    ],
+    "weights": [
+      0.36021086546881337,
+      0.3299583033395748,
+      0.30983083119161176
+    ],
+    "fit_cells": 175,
+    "calibration_cells": 59,
+    "test_cells": 73
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "seen_configuration",
+    "fold": 1,
+    "target": "energy_mJ",
+    "choice": "ensemble",
+    "single_inner_error": 0.039320276461773856,
+    "ensemble_inner_error": 0.026192929765547168,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "boost",
+        2
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            0.1,
+            1.0,
+            0.1
+          ],
+          false
+        ]
+      ]
+    ],
+    "weights": [
+      0.35047912324762137,
+      0.3312168083884267,
+      0.3183040683639519
+    ],
+    "fit_cells": 181,
+    "calibration_cells": 60,
+    "test_cells": 66
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "seen_configuration",
+    "fold": 1,
+    "target": "mean_P_W",
+    "choice": "ensemble",
+    "single_inner_error": 0.013706565445242963,
+    "ensemble_inner_error": 0.013031081120112212,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          true
+        ]
+      ]
+    ],
+    "weights": [
+      0.3461343412701172,
+      0.3403052953757766,
+      0.3135603633541062
+    ],
+    "fit_cells": 181,
+    "calibration_cells": 60,
+    "test_cells": 66
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "seen_configuration",
+    "fold": 1,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.05291380694390865,
+    "ensemble_inner_error": 0.052832644299069864,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            10.0,
+            100.0
+          ],
+          false
+        ]
+      ],
+      [
+        "gp",
+        [
+          3.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.3416441695433043,
+      0.3406111072561149,
+      0.31774472320058084
+    ],
+    "fit_cells": 181,
+    "calibration_cells": 60,
+    "test_cells": 66
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "seen_configuration",
+    "fold": 2,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.03279467131804188,
+    "ensemble_inner_error": 0.03465993769553067,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.36263215812919863,
+      0.3197522562158812,
+      0.3176155856549202
+    ],
+    "fit_cells": 182,
+    "calibration_cells": 68,
+    "test_cells": 57
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "seen_configuration",
+    "fold": 2,
+    "target": "mean_P_W",
+    "choice": "[\"gp\", [1.5, 0.01]]",
+    "single_inner_error": 0.011776324594203396,
+    "ensemble_inner_error": 0.011892383273306028,
+    "components": [
+      [
+        "gp",
+        [
+          1.5,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.3465047509045838,
+      0.3444076193273698,
+      0.30908762976804643
+    ],
+    "fit_cells": 182,
+    "calibration_cells": 68,
+    "test_cells": 57
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "seen_configuration",
+    "fold": 2,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.05272199233106298,
+    "ensemble_inner_error": 0.0517383431032094,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "boost",
+        2
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            10.0,
+            100.0
+          ],
+          false
+        ]
+      ]
+    ],
+    "weights": [
+      0.34632736308930107,
+      0.3281423973152056,
+      0.3255302395954934
+    ],
+    "fit_cells": 182,
+    "calibration_cells": 68,
+    "test_cells": 57
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "seen_configuration",
+    "fold": 3,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.034977062675073736,
+    "ensemble_inner_error": 0.0352992023105553,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.3437121031668714,
+      0.3307844689327055,
+      0.32550342790042314
+    ],
+    "fit_cells": 205,
+    "calibration_cells": 67,
+    "test_cells": 35
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "seen_configuration",
+    "fold": 3,
+    "target": "mean_P_W",
+    "choice": "ensemble",
+    "single_inner_error": 0.013889818193673206,
+    "ensemble_inner_error": 0.013323862253887597,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          true
+        ]
+      ]
+    ],
+    "weights": [
+      0.3525457960577597,
+      0.3278182836324075,
+      0.31963592030983284
+    ],
+    "fit_cells": 205,
+    "calibration_cells": 67,
+    "test_cells": 35
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "seen_configuration",
+    "fold": 3,
+    "target": "peak_W_max_1ms",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.045702008856003125,
+    "ensemble_inner_error": 0.04885740455809532,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.3658194228018309,
+      0.3381090845221598,
+      0.29607149267600924
+    ],
+    "fit_cells": 205,
+    "calibration_cells": 67,
+    "test_cells": 35
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "seen_configuration",
+    "fold": 4,
+    "target": "energy_mJ",
+    "choice": "ensemble",
+    "single_inner_error": 0.031122640108086144,
+    "ensemble_inner_error": 0.030903866753634296,
+    "components": [
+      [
+        "boost",
+        2
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.3384240629267563,
+      0.3376595330793022,
+      0.32391640399394156
+    ],
+    "fit_cells": 217,
+    "calibration_cells": 73,
+    "test_cells": 17
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "seen_configuration",
+    "fold": 4,
+    "target": "mean_P_W",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.010212838621383492,
+    "ensemble_inner_error": 0.01034189403039335,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          true
+        ]
+      ]
+    ],
+    "weights": [
+      0.3695999902093124,
+      0.3320848916895741,
+      0.2983151181011135
+    ],
+    "fit_cells": 217,
+    "calibration_cells": 73,
+    "test_cells": 17
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "seen_configuration",
+    "fold": 4,
+    "target": "peak_W_max_1ms",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.04129538351665942,
+    "ensemble_inner_error": 0.04140288234838698,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            10.0,
+            100.0
+          ],
+          true
+        ]
+      ]
+    ],
+    "weights": [
+      0.368340511414789,
+      0.3166555320131725,
+      0.31500395657203845
+    ],
+    "fit_cells": 217,
+    "calibration_cells": 73,
+    "test_cells": 17
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "unseen_architecture",
+    "fold": 0,
+    "target": "energy_mJ",
+    "choice": "[\"boost\", 2]",
+    "single_inner_error": 0.0669627837708141,
+    "ensemble_inner_error": 0.06740870438908952,
+    "components": [
+      [
+        "boost",
+        2
+      ],
+      [
+        "gp",
+        [
+          3.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        3
+      ]
+    ],
+    "weights": [
+      0.33724596291259606,
+      0.3317201121353992,
+      0.33103392495200473
+    ],
+    "fit_cells": 185,
+    "calibration_cells": 61,
+    "test_cells": 61
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "unseen_architecture",
+    "fold": 0,
+    "target": "mean_P_W",
+    "choice": "ensemble",
+    "single_inner_error": 0.020511355939244365,
+    "ensemble_inner_error": 0.02037338669261327,
+    "components": [
+      [
+        "boost",
+        2
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.1
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.33462505439375323,
+      0.333232620889189,
+      0.33214232471705774
+    ],
+    "fit_cells": 185,
+    "calibration_cells": 61,
+    "test_cells": 61
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "unseen_architecture",
+    "fold": 0,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.0499284429869123,
+    "ensemble_inner_error": 0.048513083524305056,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          false
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.1
+        ]
+      ]
+    ],
+    "weights": [
+      0.36236358639878147,
+      0.3305844326971789,
+      0.3070519809040396
+    ],
+    "fit_cells": 185,
+    "calibration_cells": 61,
+    "test_cells": 61
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "unseen_architecture",
+    "fold": 1,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.07151505847083062,
+    "ensemble_inner_error": 0.07181662086430032,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "boost",
+        2
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.33843619403863184,
+      0.33304564880967585,
+      0.3285181571516922
+    ],
+    "fit_cells": 185,
+    "calibration_cells": 59,
+    "test_cells": 63
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "unseen_architecture",
+    "fold": 1,
+    "target": "mean_P_W",
+    "choice": "[\"baseline\", null]",
+    "single_inner_error": 0.02267096030037721,
+    "ensemble_inner_error": 0.023135913412283552,
+    "components": [
+      [
+        "baseline",
+        null
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          true
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.3570660263154577,
+      0.3217192162653501,
+      0.32121475741919225
+    ],
+    "fit_cells": 185,
+    "calibration_cells": 59,
+    "test_cells": 63
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "unseen_architecture",
+    "fold": 1,
+    "target": "peak_W_max_1ms",
+    "choice": "[\"hierarchy\", [[1.0, 1.0, 1.0], false]]",
+    "single_inner_error": 0.04459271323441019,
+    "ensemble_inner_error": 0.04630206883569706,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          false
+        ]
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.3872447615015787,
+      0.31181184263082756,
+      0.30094339586759367
+    ],
+    "fit_cells": 185,
+    "calibration_cells": 59,
+    "test_cells": 63
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "unseen_architecture",
+    "fold": 2,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.1]]",
+    "single_inner_error": 0.06278865467848545,
+    "ensemble_inner_error": 0.0650838386308387,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.1
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.3508134261550584,
+      0.32969448455390743,
+      0.3194920892910342
+    ],
+    "fit_cells": 175,
+    "calibration_cells": 68,
+    "test_cells": 64
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "unseen_architecture",
+    "fold": 2,
+    "target": "mean_P_W",
+    "choice": "ensemble",
+    "single_inner_error": 0.016488796562397042,
+    "ensemble_inner_error": 0.01635169377487534,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            0.1,
+            1.0,
+            0.1
+          ],
+          false
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          3.0,
+          0.01
+        ]
+      ]
+    ],
+    "weights": [
+      0.346295557373474,
+      0.3290644836953776,
+      0.3246399589311484
+    ],
+    "fit_cells": 175,
+    "calibration_cells": 68,
+    "test_cells": 64
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "unseen_architecture",
+    "fold": 2,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.047719738174418574,
+    "ensemble_inner_error": 0.04480210818693744,
+    "components": [
+      [
+        "trees",
+        1
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          false
+        ]
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ]
+    ],
+    "weights": [
+      0.33712779868932014,
+      0.33325191779276936,
+      0.32962028351791045
+    ],
+    "fit_cells": 175,
+    "calibration_cells": 68,
+    "test_cells": 64
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "unseen_architecture",
+    "fold": 3,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.08305204521554525,
+    "ensemble_inner_error": 0.0852750850790242,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "boost",
+        2
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.34636645054178505,
+      0.32811278751577205,
+      0.32552076194244284
+    ],
+    "fit_cells": 205,
+    "calibration_cells": 42,
+    "test_cells": 60
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "unseen_architecture",
+    "fold": 3,
+    "target": "mean_P_W",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.01810865017313124,
+    "ensemble_inner_error": 0.018547099741760463,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            10.0,
+            100.0
+          ],
+          true
+        ]
+      ]
+    ],
+    "weights": [
+      0.3452341959477141,
+      0.32773807833978486,
+      0.327027725712501
+    ],
+    "fit_cells": 205,
+    "calibration_cells": 42,
+    "test_cells": 60
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "unseen_architecture",
+    "fold": 3,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.053565583339214,
+    "ensemble_inner_error": 0.051615741501951265,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            0.1,
+            1.0,
+            0.1
+          ],
+          false
+        ]
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.34541940023015166,
+      0.3342785747559821,
+      0.32030202501386623
+    ],
+    "fit_cells": 205,
+    "calibration_cells": 42,
+    "test_cells": 60
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "unseen_architecture",
+    "fold": 4,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.0727464055369917,
+    "ensemble_inner_error": 0.07745400424600238,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.35570361384370347,
+      0.3233087247765126,
+      0.32098766137978396
+    ],
+    "fit_cells": 175,
+    "calibration_cells": 73,
+    "test_cells": 59
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "unseen_architecture",
+    "fold": 4,
+    "target": "mean_P_W",
+    "choice": "ensemble",
+    "single_inner_error": 0.020490462665682833,
+    "ensemble_inner_error": 0.0185004901216432,
+    "components": [
+      [
+        "boost",
+        2
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            0.1,
+            1.0,
+            0.1
+          ],
+          false
+        ]
+      ],
+      [
+        "baseline",
+        null
+      ]
+    ],
+    "weights": [
+      0.34112975780232047,
+      0.3304363619299325,
+      0.32843388026774706
+    ],
+    "fit_cells": 175,
+    "calibration_cells": 73,
+    "test_cells": 59
+  },
+  {
+    "seed": 20261209,
+    "evaluation": "unseen_architecture",
+    "fold": 4,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.044445842132262284,
+    "ensemble_inner_error": 0.04383487793143245,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            10.0,
+            100.0
+          ],
+          true
+        ]
+      ],
+      [
+        "gp",
+        [
+          3.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.36191557990391543,
+      0.3223472340669845,
+      0.31573718602910006
+    ],
+    "fit_cells": 175,
+    "calibration_cells": 73,
+    "test_cells": 59
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "seen_configuration",
+    "fold": 0,
+    "target": "energy_mJ",
+    "choice": "[\"boost\", 2]",
+    "single_inner_error": 0.028518751627909313,
+    "ensemble_inner_error": 0.028810188258604087,
+    "components": [
+      [
+        "boost",
+        2
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "local",
+        1
+      ]
+    ],
+    "weights": [
+      0.34875443764020025,
+      0.3326432686821183,
+      0.3186022936776815
+    ],
+    "fit_cells": 175,
+    "calibration_cells": 56,
+    "test_cells": 76
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "seen_configuration",
+    "fold": 0,
+    "target": "mean_P_W",
+    "choice": "ensemble",
+    "single_inner_error": 0.012367087776015678,
+    "ensemble_inner_error": 0.011801146181686038,
+    "components": [
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          3.0,
+          0.01
+        ]
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          true
+        ]
+      ]
+    ],
+    "weights": [
+      0.3470415283117095,
+      0.34080567179061694,
+      0.3121527998976736
+    ],
+    "fit_cells": 175,
+    "calibration_cells": 56,
+    "test_cells": 76
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "seen_configuration",
+    "fold": 0,
+    "target": "peak_W_max_1ms",
+    "choice": "[\"hierarchy\", [[0.1, 1.0, 0.1], true]]",
+    "single_inner_error": 0.0470856186407094,
+    "ensemble_inner_error": 0.053245207622348176,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            0.1,
+            1.0,
+            0.1
+          ],
+          true
+        ]
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.1
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.3877061569543307,
+      0.3150479699685039,
+      0.2972458730771654
+    ],
+    "fit_cells": 175,
+    "calibration_cells": 56,
+    "test_cells": 76
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "seen_configuration",
+    "fold": 1,
+    "target": "energy_mJ",
+    "choice": "ensemble",
+    "single_inner_error": 0.028212827830523236,
+    "ensemble_inner_error": 0.028164264839302417,
+    "components": [
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "local",
+        1
+      ]
+    ],
+    "weights": [
+      0.3467222288175276,
+      0.3341725805553829,
+      0.31910519062708953
+    ],
+    "fit_cells": 183,
+    "calibration_cells": 62,
+    "test_cells": 62
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "seen_configuration",
+    "fold": 1,
+    "target": "mean_P_W",
+    "choice": "ensemble",
+    "single_inner_error": 0.012709078502246516,
+    "ensemble_inner_error": 0.011790512337396657,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          true
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.3440528722794998,
+      0.33268569978421847,
+      0.32326142793628165
+    ],
+    "fit_cells": 183,
+    "calibration_cells": 62,
+    "test_cells": 62
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "seen_configuration",
+    "fold": 1,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.05279198311296091,
+    "ensemble_inner_error": 0.051765286011680234,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            10.0,
+            100.0
+          ],
+          false
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.34708987655951173,
+      0.3282200412581368,
+      0.3246900821823515
+    ],
+    "fit_cells": 183,
+    "calibration_cells": 62,
+    "test_cells": 62
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "seen_configuration",
+    "fold": 2,
+    "target": "energy_mJ",
+    "choice": "[\"trees\", 1]",
+    "single_inner_error": 0.03981796692816536,
+    "ensemble_inner_error": 0.04002477576033507,
+    "components": [
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.3427048316866218,
+      0.3384538685095508,
+      0.31884129980382725
+    ],
+    "fit_cells": 184,
+    "calibration_cells": 66,
+    "test_cells": 57
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "seen_configuration",
+    "fold": 2,
+    "target": "mean_P_W",
+    "choice": "[\"trees\", 1]",
+    "single_inner_error": 0.010004418378742077,
+    "ensemble_inner_error": 0.010181238835959087,
+    "components": [
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          3.0,
+          0.1
+        ]
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.3491627026162143,
+      0.33292970888914597,
+      0.3179075884946397
+    ],
+    "fit_cells": 184,
+    "calibration_cells": 66,
+    "test_cells": 57
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "seen_configuration",
+    "fold": 2,
+    "target": "peak_W_max_1ms",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.043526047367787764,
+    "ensemble_inner_error": 0.04608473635523032,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            10.0,
+            100.0
+          ],
+          true
+        ]
+      ]
+    ],
+    "weights": [
+      0.38558153490929886,
+      0.3088368870154899,
+      0.30558157807521114
+    ],
+    "fit_cells": 184,
+    "calibration_cells": 66,
+    "test_cells": 57
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "seen_configuration",
+    "fold": 3,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.03295201578495552,
+    "ensemble_inner_error": 0.03437765760392685,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.3555293508667552,
+      0.3264534134798586,
+      0.31801723565338613
+    ],
+    "fit_cells": 204,
+    "calibration_cells": 66,
+    "test_cells": 37
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "seen_configuration",
+    "fold": 3,
+    "target": "mean_P_W",
+    "choice": "ensemble",
+    "single_inner_error": 0.013149547418842666,
+    "ensemble_inner_error": 0.012380959661938997,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          true
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.3383527031888569,
+      0.33126104158965053,
+      0.33038625522149256
+    ],
+    "fit_cells": 204,
+    "calibration_cells": 66,
+    "test_cells": 37
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "seen_configuration",
+    "fold": 3,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.05272877773312078,
+    "ensemble_inner_error": 0.051339773733892306,
+    "components": [
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            10.0,
+            100.0
+          ],
+          true
+        ]
+      ]
+    ],
+    "weights": [
+      0.34388397449129826,
+      0.3417162647271269,
+      0.31439976078157494
+    ],
+    "fit_cells": 204,
+    "calibration_cells": 66,
+    "test_cells": 37
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "seen_configuration",
+    "fold": 4,
+    "target": "energy_mJ",
+    "choice": "[\"boost\", 2]",
+    "single_inner_error": 0.0322859337900261,
+    "ensemble_inner_error": 0.03235943823583928,
+    "components": [
+      [
+        "boost",
+        2
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ]
+    ],
+    "weights": [
+      0.3432355151685157,
+      0.3299567301810267,
+      0.3268077546504576
+    ],
+    "fit_cells": 215,
+    "calibration_cells": 76,
+    "test_cells": 16
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "seen_configuration",
+    "fold": 4,
+    "target": "mean_P_W",
+    "choice": "ensemble",
+    "single_inner_error": 0.011163500772793947,
+    "ensemble_inner_error": 0.011097351323800549,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          true
+        ]
+      ]
+    ],
+    "weights": [
+      0.3483069449361377,
+      0.3273992922219792,
+      0.32429376284188316
+    ],
+    "fit_cells": 215,
+    "calibration_cells": 76,
+    "test_cells": 16
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "seen_configuration",
+    "fold": 4,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.04629381414797655,
+    "ensemble_inner_error": 0.04567657338944856,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.1
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.34393196353030225,
+      0.3281850841765975,
+      0.3278829522931002
+    ],
+    "fit_cells": 215,
+    "calibration_cells": 76,
+    "test_cells": 16
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "unseen_architecture",
+    "fold": 0,
+    "target": "energy_mJ",
+    "choice": "[\"boost\", 2]",
+    "single_inner_error": 0.06377728136831601,
+    "ensemble_inner_error": 0.06435667405119834,
+    "components": [
+      [
+        "boost",
+        2
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        3
+      ]
+    ],
+    "weights": [
+      0.338008631409771,
+      0.33339523106038454,
+      0.32859613752984446
+    ],
+    "fit_cells": 193,
+    "calibration_cells": 53,
+    "test_cells": 61
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "unseen_architecture",
+    "fold": 0,
+    "target": "mean_P_W",
+    "choice": "[\"baseline\", null]",
+    "single_inner_error": 0.017280131924640913,
+    "ensemble_inner_error": 0.017377239133075924,
+    "components": [
+      [
+        "baseline",
+        null
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.3550870624152289,
+      0.3260162463432152,
+      0.3188966912415559
+    ],
+    "fit_cells": 193,
+    "calibration_cells": 53,
+    "test_cells": 61
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "unseen_architecture",
+    "fold": 0,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.04778322249299658,
+    "ensemble_inner_error": 0.04604071345547163,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            0.1,
+            1.0,
+            0.1
+          ],
+          false
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ]
+    ],
+    "weights": [
+      0.3564203104078224,
+      0.3273191367556511,
+      0.3162605528365266
+    ],
+    "fit_cells": 193,
+    "calibration_cells": 53,
+    "test_cells": 61
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "unseen_architecture",
+    "fold": 1,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.08412947849004672,
+    "ensemble_inner_error": 0.08460064328373675,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "boost",
+        2
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.3381784648271038,
+      0.3335534510520252,
+      0.32826808412087105
+    ],
+    "fit_cells": 162,
+    "calibration_cells": 82,
+    "test_cells": 63
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "unseen_architecture",
+    "fold": 1,
+    "target": "mean_P_W",
+    "choice": "[\"trees\", 1]",
+    "single_inner_error": 0.021943745268896465,
+    "ensemble_inner_error": 0.022290516381000484,
+    "components": [
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.34535305208558226,
+      0.33056542574279796,
+      0.3240815221716197
+    ],
+    "fit_cells": 162,
+    "calibration_cells": 82,
+    "test_cells": 63
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "unseen_architecture",
+    "fold": 1,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.045142721825086,
+    "ensemble_inner_error": 0.04451386738532891,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          false
+        ]
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.1
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.36387901189792793,
+      0.32717704346794557,
+      0.3089439446341264
+    ],
+    "fit_cells": 162,
+    "calibration_cells": 82,
+    "test_cells": 63
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "unseen_architecture",
+    "fold": 2,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.10036809616787658,
+    "ensemble_inner_error": 0.10245728248482368,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.34086942972627077,
+      0.3340994085150567,
+      0.3250311617586725
+    ],
+    "fit_cells": 194,
+    "calibration_cells": 49,
+    "test_cells": 64
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "unseen_architecture",
+    "fold": 2,
+    "target": "mean_P_W",
+    "choice": "[\"hierarchy\", [[0.1, 1.0, 0.1], false]]",
+    "single_inner_error": 0.02715917321606704,
+    "ensemble_inner_error": 0.028299435769903285,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            0.1,
+            1.0,
+            0.1
+          ],
+          false
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.1
+        ]
+      ]
+    ],
+    "weights": [
+      0.3493649298563139,
+      0.3309100104068592,
+      0.31972505973682686
+    ],
+    "fit_cells": 194,
+    "calibration_cells": 49,
+    "test_cells": 64
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "unseen_architecture",
+    "fold": 2,
+    "target": "peak_W_max_1ms",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.046398144407406486,
+    "ensemble_inner_error": 0.04670994830293336,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          false
+        ]
+      ]
+    ],
+    "weights": [
+      0.3651886315769505,
+      0.3474148605644508,
+      0.28739650785859866
+    ],
+    "fit_cells": 194,
+    "calibration_cells": 49,
+    "test_cells": 64
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "unseen_architecture",
+    "fold": 3,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.06661148982364637,
+    "ensemble_inner_error": 0.06798949041857835,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.3428314198875579,
+      0.3331196425743924,
+      0.32404893753804964
+    ],
+    "fit_cells": 183,
+    "calibration_cells": 64,
+    "test_cells": 60
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "unseen_architecture",
+    "fold": 3,
+    "target": "mean_P_W",
+    "choice": "ensemble",
+    "single_inner_error": 0.016478492047212138,
+    "ensemble_inner_error": 0.015491060382321392,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            0.1,
+            1.0,
+            0.1
+          ],
+          false
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ]
+    ],
+    "weights": [
+      0.3382316114122454,
+      0.33482909409999995,
+      0.32693929448775466
+    ],
+    "fit_cells": 183,
+    "calibration_cells": 64,
+    "test_cells": 60
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "unseen_architecture",
+    "fold": 3,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.050295989814476035,
+    "ensemble_inner_error": 0.04885606754030825,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "hierarchy",
+        [
+          [
+            1.0,
+            1.0,
+            1.0
+          ],
+          false
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.35098618635300605,
+      0.33199290588323865,
+      0.31702090776375536
+    ],
+    "fit_cells": 183,
+    "calibration_cells": 64,
+    "test_cells": 60
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "unseen_architecture",
+    "fold": 4,
+    "target": "energy_mJ",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.09643424394516253,
+    "ensemble_inner_error": 0.09970999009344159,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.3449496405773479,
+      0.3349086667805064,
+      0.32014169264214565
+    ],
+    "fit_cells": 202,
+    "calibration_cells": 46,
+    "test_cells": 59
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "unseen_architecture",
+    "fold": 4,
+    "target": "mean_P_W",
+    "choice": "[\"gp\", [6.0, 0.01]]",
+    "single_inner_error": 0.018081494957275467,
+    "ensemble_inner_error": 0.018919657241658686,
+    "components": [
+      [
+        "gp",
+        [
+          6.0,
+          0.01
+        ]
+      ],
+      [
+        "trees",
+        1
+      ],
+      [
+        "boost",
+        2
+      ]
+    ],
+    "weights": [
+      0.3559656882693784,
+      0.3374031453364045,
+      0.30663116639421706
+    ],
+    "fit_cells": 202,
+    "calibration_cells": 46,
+    "test_cells": 59
+  },
+  {
+    "seed": 20261210,
+    "evaluation": "unseen_architecture",
+    "fold": 4,
+    "target": "peak_W_max_1ms",
+    "choice": "ensemble",
+    "single_inner_error": 0.048504988926426025,
+    "ensemble_inner_error": 0.0468587501122128,
+    "components": [
+      [
+        "hierarchy",
+        [
+          [
+            0.1,
+            1.0,
+            0.1
+          ],
+          true
+        ]
+      ],
+      [
+        "gp",
+        [
+          6.0,
+          0.1
+        ]
+      ],
+      [
+        "trees",
+        1
+      ]
+    ],
+    "weights": [
+      0.3497474487509435,
+      0.33554865281159263,
+      0.314703898437464
+    ],
+    "fit_cells": 202,
+    "calibration_cells": 46,
+    "test_cells": 59
+  }
+]
