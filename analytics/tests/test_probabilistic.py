@@ -2,6 +2,7 @@
 import numpy as np
 import pandas as pd
 import pytest
+import json
 
 import probabilistic as p
 
@@ -68,7 +69,7 @@ def test_guards_reject_cell_leakage_and_temporal_leakage():
         p.assert_split(fit, cal, test, 'forward_day')
 
 
-@pytest.mark.parametrize('kind,param', [('gp_residual', (1.5, .0025)), ('conformal_quantile', 1), ('peak_quantile', 1)])
+@pytest.mark.parametrize('kind,param', [('gp_residual', (1.5, .0025)), ('gp_residual_scaled', (1.5, .0025)), ('conformal_quantile', 1), ('peak_quantile', 1)])
 def test_prediction_never_reads_measured_targets_or_refits_scaler(kind, param):
     # Peak has no anchor. Power uses the real physics anchor on synthetic static features.
     df = observations(10)
@@ -86,3 +87,30 @@ def test_prediction_never_reads_measured_targets_or_refits_scaler(kind, param):
     for a, b in zip(before, after):
         np.testing.assert_array_equal(a, b)
     np.testing.assert_array_equal(mu, model.scaler.mean_)
+
+
+def test_recorded_runs_match_audited_splits_and_observation_targets():
+    if not (p.OUT / 'predictions.csv').is_file():
+        pytest.skip('recorded benchmark not present')
+    obs = pd.read_csv(p.OUT / 'observations.csv').set_index('cell_id')
+    primary = json.loads((p.OUT / 'split_audit.json').read_text())
+    followup = json.loads((p.OUT / 'split_audit_gp_scaled.json').read_text())
+    assert primary == followup
+    for name in ('predictions.csv', 'predictions_gp_scaled.csv'):
+        pred = pd.read_csv(p.OUT / name)
+        assert not pred.duplicated(['evaluation', 'fold', 'target', 'method', 'cell_id']).any()
+        for (mode, fold), group in pred.groupby(['evaluation', 'fold']):
+            audit = next(a for a in primary if a['evaluation'] == mode and a['fold'] == fold)
+            p.assert_split(*(obs.loc[audit[key]].reset_index() for key in ('fit_cells', 'calibration_cells', 'test_cells')), mode)
+            for target, target_rows in group.groupby('target'):
+                for method, rows in target_rows.groupby('method'):
+                    assert set(rows.cell_id) == set(audit['test_cells'])
+                    np.testing.assert_allclose(rows.truth, obs.loc[rows.cell_id, target])
+
+
+def test_followup_preserves_primary_predictions_and_protocol_inputs():
+    if not (p.OUT / 'followup_protocol.json').is_file():
+        pytest.skip('follow-up not present')
+    followup = json.loads((p.OUT / 'followup_protocol.json').read_text())
+    assert p.digest(p.OUT / 'predictions.csv') == followup['primary_predictions_sha256']
+    p.check_protocol()

@@ -428,6 +428,8 @@ def summarize():
         if target == 'peak_W_max_1ms':
             width = (g.upper / g.truth - 1) * 100
         groups = pd.DataFrame({'model': g.base_model, 'coverage': covered}).groupby('model').coverage.mean()
+        unit = g.base_model if ev == 'unseen_architecture' else g.fold.astype(str) + '/' + g.config_key
+        complete = pd.DataFrame({'unit': unit, 'covered': covered}).groupby('unit').covered.min()
         boot = np.mean(rng.choice(groups.to_numpy(), (1000, len(groups)), replace=True), axis=1)
         score = np.nan
         if target != 'peak_W_max_1ms':
@@ -440,6 +442,8 @@ def summarize():
                           'mdape_pct': float(ape.median()), 'p90_ape_pct': float(ape.quantile(.9)),
                           'max_ape_pct': float(ape.max()), 'cell_coverage_pct': float(covered.mean() * 100),
                           'model_balanced_coverage_pct': float(groups.mean() * 100),
+                          'complete_calibration_unit_coverage_pct': float(complete.mean() * 100),
+                          'evaluation_units': len(complete),
                           'coverage_ci_low_pct': float(np.quantile(boot, .025) * 100),
                           'coverage_ci_high_pct': float(np.quantile(boot, .975) * 100),
                           'median_halfwidth_or_peak_slack_pct': float(width.median()),
@@ -456,6 +460,21 @@ def summarize():
                               'ci_low': float(np.quantile(samples, .025)), 'ci_high': float(np.quantile(samples, .975))})
     pd.DataFrame(summaries).to_csv(OUT / 'summary.csv', index=False)
     pd.DataFrame(bootstrap).to_csv(OUT / 'paired_bootstrap.csv', index=False)
+    # Forward-day results mix old and newly introduced architectures. Expose
+    # that distinction without changing any model fit or prediction.
+    obs = pd.read_csv(OUT / 'observations.csv').set_index('cell_id')
+    audit = json.loads((OUT / 'split_audit.json').read_text())
+    seen = {a['fold']: set(obs.loc[a['fit_cells'], 'base_model']) for a in audit if a['evaluation'] == 'forward_day'}
+    forward = df[(df.evaluation == 'forward_day') & (df.subgroup == 'all')].copy()
+    forward['architecture_seen_in_fit'] = [model in seen[fold] for model, fold in zip(forward.base_model, forward.fold)]
+    strata = []
+    for (target, method, known), g in forward.groupby(['target', 'method', 'architecture_seen_in_fit']):
+        cfg = g.groupby(['base_model', 'config_key'])[['truth', 'prediction']].mean()
+        ape = np.abs(cfg.prediction / cfg.truth - 1) * 100
+        strata.append({'target': target, 'method': method, 'architecture_seen_in_fit': bool(known),
+                       'cells': len(g), 'architectures': g.base_model.nunique(), 'mdape_pct': float(ape.median()),
+                       'max_ape_pct': float(ape.max()), 'cell_coverage_pct': float(((g.truth >= g.lower) & (g.truth <= g.upper)).mean() * 100)})
+    pd.DataFrame(strata).to_csv(OUT / 'forward_day_strata.csv', index=False)
     log('summary written')
 
 

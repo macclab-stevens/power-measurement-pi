@@ -1,0 +1,22 @@
+{
+  "python": "3.13.18",
+  "numpy": "2.5.5",
+  "pandas": "3.1.1",
+  "sklearn": "1.9.1",
+  "primary_code_commit": "1deccc1",
+  "followup_code_commit": "55d74e1",
+  "protocol_sha256": "c4d49947439ef2c1eeece445171419b7b1364ff4214891ffcc4198f8b5e8ffe9",
+  "followup_protocol_sha256": "ea01b64e27023c7250397632c682971136f1052f0e7474433bc63aff74ebbdea",
+  "current_analysis_code_sha256": "21e9e8e14bf973c559337ebf74bca869536a37924d84f42f863506b1b3cbb3d5",
+  "seed": 20261208,
+  "files_sha256": {
+    "observations.csv": "d41eb3545602a0966ee0fbdbca5ca5d3881efa92127cf61af758513b3876aeeb",
+    "predictions.csv": "15aa7bc0d5a5628e8fe84b23694fe9eecd10036fa86ce8900fc80070189abc3e",
+    "predictions_gp_scaled.csv": "678048d1bd43a39e4867c5864169710f85bad9a5bc8f0622977631f77294a807",
+    "summary.csv": "52e4aeb1885ab374319ee72cf7115b5f6c28e4c0644ad9c8d30e8f44573e7a2f",
+    "paired_bootstrap.csv": "17ed384912321bd20d21c76ce98e553e4ddb736720034086b6cf8147c7ab1352",
+    "forward_day_strata.csv": "1868c84b3e7ff6f2f0a96604e6901ba026a044d374eeda5e37c2dd812e9cf2ff",
+    "split_audit.json": "461a673f5f65d9d7d066f48f10535077f768b232806a73b46a20c4f7baa1c592",
+    "split_audit_gp_scaled.json": "461a673f5f65d9d7d066f48f10535077f768b232806a73b46a20c4f7baa1c592"
+  }
+}
