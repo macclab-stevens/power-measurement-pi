@@ -70,6 +70,8 @@ def main():
     fresh=summary[summary.evaluation=='fresh_measurement_holdout']
     energy=fresh[fresh.target=='energy_mJ'].set_index('method')
     a,b=energy.loc['baseline'],energy.loc['candidate']
+    development_energy=summary[(summary.evaluation=='development_architecture_cv')&
+                               (summary.method=='candidate')&(summary.target=='energy_mJ')].iloc[0]
     direction='improved' if b.median_abs_pct<a.median_abs_pct else 'did not improve'
     tail='improved' if b.worst_under_pct<a.worst_under_pct else 'did not improve'
     compact=fresh[['method','target','median_abs_pct','p90_abs_pct','worst_abs_pct','worst_under_pct']].rename(columns={
@@ -153,6 +155,8 @@ def main():
         f'On the 20-run fresh measurement holdout, candidate median energy accuracy **{direction}** '
         f'({a.median_abs_pct:.2f}% baseline versus {b.median_abs_pct:.2f}% candidate). '
         f'Worst energy underprediction **{tail}** ({a.worst_under_pct:.2f}% versus {b.worst_under_pct:.2f}%). '
+        f'The primary development evaluation still has a {development_energy.worst_abs_pct:.2f}% worst energy error. '
+        'The coverage-fallback analysis is exploratory. These results do not establish general battery readiness. '
         'Every result below is retained; no candidate was retuned on these measurements.','',
         '## What changed','',
         'The measurement harness now preserves operator input shapes by grouping profiler averages by shape. '
