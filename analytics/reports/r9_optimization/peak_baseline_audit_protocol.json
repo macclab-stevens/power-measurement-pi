@@ -1,0 +1,9 @@
+{
+  "schema": "r9-peak-baseline-parity-audit-1",
+  "recorded_utc": "2026-12-08T04:46:45.390206+00:00",
+  "purpose": "Correct the interpretation of the peak controls, without changing candidate models, data splits or tuning.",
+  "issue": "The development controls refitted the R8 E/runtime-times-ratio formula using forward-only per-cell ratios. Original peaks_r8.cell_ratios takes the maximum peak/mean ratio across all phases classified as infer, including warmup and first:forward.",
+  "audit": "Re-extract only those phase peak/mean ratios from the already fingerprinted eligible traces. In each unchanged proper-fit and full-training split, run original peaks_r8.peak_model_r8/peak_ratios_r8 using fit cells only. Preserve same point power/latency predictors and the same forward-only test peak target.",
+  "scope": "Matched 307-cell FP32 domain; this is baseline recipe parity on the eligible data, not a reproduction of the original wider R8 peak training corpus or an R8 rescore.",
+  "forbidden": "No model changes, threshold changes, adjustment to candidate intervals, or outer-test ratios in fitting. Prior forward-only controls remain archived and clearly labelled."
+}
