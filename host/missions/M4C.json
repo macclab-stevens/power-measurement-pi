@@ -1,0 +1,42 @@
+{
+ "name": "M4C",
+ "phases": [
+  {
+   "kind": "idle",
+   "duration_s": 296
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:mobilenet_v3_large",
+   "imgsz": 224
+  },
+  {
+   "kind": "repeat",
+   "times": 4,
+   "phases": [
+    {
+     "kind": "infer",
+     "model": "torchvision:mobilenet_v3_large",
+     "n_images": 400,
+     "gap_s": 0.0
+    },
+    {
+     "kind": "radio",
+     "duration_s": 20,
+     "mode": "tx",
+     "target": "10.155.36.63:9999",
+     "mbps": 5
+    },
+    {
+     "kind": "camera",
+     "duration_s": 15,
+     "fps": 5
+    }
+   ]
+  },
+  {
+   "kind": "idle",
+   "duration_s": 296
+  }
+ ]
+}

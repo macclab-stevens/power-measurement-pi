@@ -145,8 +145,7 @@ def test_short_model_names_and_unknown_model():
     assert mission.short_model("yolo11n.pt") == "yolo11n"
     assert mission.short_model("torchvision:mobilenet_v3_small") == "mbv3"
     assert mission.short_model("torchvision:vit_l_32") == "vitl32"
-    with pytest.raises(ValueError, match="no short name"):
-        mission.short_model("torchvision:nonesuch")
+    assert mission.short_model("torchvision:nonesuch") == "nonesuch"      # R7: an unlisted torchvision name maps to itself
     with pytest.raises(ValueError, match="before any load"):
         mission.expand_profile({"phases": [{"kind": "infer", "model": "yolo11n.pt", "n_images": 1}]}, 2400, "full", "nov2026")
 
@@ -525,3 +524,382 @@ def test_cli_battery_ready(tmp_path, monkeypatch, capsys):
     f["mode_a_summary"].to_csv(tmp_path / "lockbox4_mode_a_summary.csv", index=False)
     assert cli.main(["battery-ready"]) == 0
     assert "BATTERY_READY: false (failed: G1)" in capsys.readouterr().out
+
+
+def test_explain_prints_required_capacity_sensitivity_and_peaks():
+    res = lockbox4.predict_mission(PROFILE, _ctx(), _load_model(), IDLE, None, {"nov2026": 0.07})
+    bat = mission.battery(res["board_J"], battery_Wh=5.0, hi_board_J=res["hi_J"] * 0.93, margin=0.25)
+    pm = pd.DataFrame([{"family": "*", "kind": k, "r_p99_10ms": 1.1, "r_max_1ms": 1.5, "n_cells": 4} for k in ("infer", "load", "idle")])
+    txt = lockbox4.explain(res, bat, mission.mission_peaks(res, pm), show_peaks=True)
+    assert "required capacity" in txt and "margin 25 %" in txt and "board upper band" in txt
+    for e in ("0.80", "0.90", "0.95"):
+        assert f"conv_eff {e}" in txt
+    assert "for this Pi 5 unit; converter efficiency and usable fraction are assumptions" in txt
+    assert "peak " in txt and "5.1 V" in txt and "Monsoon-side" in txt
+    assert "peaks: no peak model" in lockbox4.explain(res, bat, None, show_peaks=True)
+    assert "peaks:" not in lockbox4.explain(res, bat)                                   # opt-in: old callers unchanged
+    nb = lockbox4.explain({**res, "board_J": None, "harness_share": None}, mission.battery(res["E_J"], battery_Wh=5.0, hi_board_J=res["hi_J"]))
+    assert "no harness share" in nb and "Monsoon upper band" in nb
+
+
+def test_explain_always_says_for_this_pi_5_unit():
+    """M5: every quote carries the label, with or without a battery block or a calibrated entry."""
+    res = lockbox4.predict_mission({"name": "T", "rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full",
+                                    "phases": [{"kind": "idle", "duration_s": 10}]}, _ctx(), _load_model(), IDLE)
+    out = lockbox4.explain(res)
+    assert out.count("for this Pi 5 unit") == 1 and "battery:" not in out
+
+
+# ------------------------------------------------------------------ Task 6: generate phases in mission-predict (LM model + LM timings)
+
+def _lm_json(tmp_path, monkeypatch, ok=True):
+    """A fixture lm_model.json written by lm.write_lm_model from a synthetic table; lm.R7_LM_JSON points at it."""
+    import lm
+    from test_lm import _synthetic_table
+    t = _synthetic_table()
+    t["n_cells"] = 2
+    t["role"] = np.where(t["quant"] == "bf16", "p4-bf16", "p4")
+    d = tmp_path / "lmr7"
+    d.mkdir()
+    t.to_csv(d / "lm_table.csv", index=False)
+    monkeypatch.setattr(lm, "R7_LM_JSON", d / "lm_model.json")
+    lm.write_lm_model(d / "lm_table.csv", "L0", {"alpha": 1.0}, 0.2, {"P4-a": "met", "P4-b": "met", "P4-c": "met" if ok else "not met"}, "t")
+    return lm.load_r7_lm()
+
+
+def _lm_timing_dir(tmp_path, modes=("prefill", "decode"), mhz=2400, name="lmt"):
+    from test_lm import _timing
+    d = tmp_path / name
+    d.mkdir()
+    for m in modes:
+        _timing(d, f"{m}.json", mode=m, mean=2.0 * 128 if m == "prefill" else 40.0, cpu_mhz_requested=mhz, arm_mhz_max=mhz)
+    return d
+
+
+GEN = {"kind": "generate", "model": "smollm2-135m", "quant": "fp32", "prompt_tokens": 128, "new_tokens": 32}
+
+
+def _gen_profile(**kw):
+    return {"name": "G", "rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [{"kind": "idle", "duration_s": 5}, {**GEN, **kw}]}
+
+
+def _quote(prof, lm_model, tim_dir=None):
+    """lockbox4.predict_mission as the CLI calls it: tier_ctx from tiers.quote_context."""
+    import lm
+    import tiers
+    ctx = _ctx()
+    timings = lm.load_lm_timing(tim_dir) if tim_dir else {}
+    tc = tiers.quote_context({"ctx": ctx, "man": {}}, lm_model=lm_model, lm_timings=timings, cpu_mhz=prof["cpu_mhz"])
+    return lockbox4.predict_mission(prof, ctx, _load_model(), IDLE, None, {"nov2026": 0.07}, lm=lm_model, tier_ctx=tc)
+
+
+def test_generate_phase_quote_rules(tmp_path, monkeypatch):
+    import tiers
+    prof = _gen_profile()
+    r = lockbox4.predict_mission(prof, _ctx(), _load_model(), IDLE, None, None)               # no LM files at all
+    assert not r["complete"] and any("no LM training data" in f for f in r["flags"])
+    m = _lm_json(tmp_path, monkeypatch)
+    r = _quote(prof, m)                                                                       # LM data, no timing
+    assert not r["complete"] and any(f.startswith("refused phase 1 (generate smollm2-135m): " + tiers.LLM_BLIND_REFUSE) for f in r["flags"])
+    d = _lm_timing_dir(tmp_path)
+    r = _quote(prof, m, d)                                                                    # complete record at the clock
+    assert r["complete"] and r["phases"][1]["tier"] == "calibrated"
+    assert any(f.startswith("LM timing scale uncalibrated") for f in r["flags"])
+    pre, dec = m.predict("smollm2-135m", "fp32", 128, 2400), m.predict("smollm2-135m", "fp32", 128 + 16, 2400)
+    exp = (128 * 2.0 * pre["prefill_P_W"] + 32 * 40.0 * dec["decode_P_W"]) / 1000.0           # _generate: time per token x predicted power
+    assert r["phases"][1]["E_J"] == pytest.approx(exp, rel=1e-9)
+    r = _quote(prof, m, _lm_timing_dir(tmp_path, mhz=1500, name="other"))                     # record at another clock
+    assert not r["complete"] and any(tiers.LLM_BLIND_REFUSE in f for f in r["flags"])
+    (tmp_path / "bad").mkdir()
+    r = _quote(prof, _lm_json(tmp_path / "bad", monkeypatch, ok=False), d)                    # P4-c not met
+    assert not r["complete"] and "calibrated LLM check not met (Phase 4)" in " ".join(r["flags"])
+    r = _quote(_gen_profile(quant="bf16"), m, d)
+    assert not r["complete"] and "LM precision bf16 is not a training precision" in " ".join(r["flags"])
+
+
+def test_generate_phase_one_source_rule(tmp_path, monkeypatch):
+    m = _lm_json(tmp_path, monkeypatch)
+    for modes, word in ((("decode",), "prefill"), (("prefill",), "decode")):                  # incomplete record
+        r = _quote(_gen_profile(), m, _lm_timing_dir(tmp_path, modes, name="inc_" + word))
+        assert not r["complete"] and f"lacks {word} (both modes needed)" in " ".join(r["flags"])
+    both = {"tokens_per_s": 25.0, "prefill_tokens_per_s": 500.0}
+    for d in (None, _lm_timing_dir(tmp_path, name="full1")):                                  # both profile rates, with and without a record
+        r = _quote(_gen_profile(**both), m, d)
+        assert r["complete"] and "LM rates from the profile (no timing record used)" in r["flags"]
+        assert not any(f.startswith("LM timing scale") for f in r["flags"])
+        assert r["phases"][1]["E_J"] == pytest.approx(_quote(_gen_profile(**both), m)["phases"][1]["E_J"])
+    for d in (None, _lm_timing_dir(tmp_path, name="full2")):                                  # one profile rate, with and without a record (the mix)
+        r = _quote(_gen_profile(tokens_per_s=25.0), m, d)
+        assert not r["complete"] and "needs both from one source" in " ".join(r["flags"])
+
+
+def test_cli_mission_predict_lm_timing(bundle, tmp_path, monkeypatch, capsys):
+    _lm_json(tmp_path, monkeypatch)
+    prof = tmp_path / "gen.json"
+    prof.write_text(json.dumps(_gen_profile()))
+    assert cli.main(["mission-predict", str(prof)]) == 0
+    assert "flag: refused phase 1 (generate smollm2-135m): blind LLM not confirmed" in capsys.readouterr().out
+    assert cli.main(["mission-predict", str(prof), "--lm-timing", str(_lm_timing_dir(tmp_path))]) == 0
+    assert "flag: LM timing scale uncalibrated" in capsys.readouterr().out
+    assert cli.main(["mission-predict", str(prof), "--lm-timing", str(tmp_path / "missing")]) == 1
+    assert "error:" in capsys.readouterr().err
+    monkeypatch.setattr(__import__("lm"), "R7_LM_JSON", tmp_path / "none.json")              # no lm_model.json: no LM data
+    assert cli.main(["mission-predict", str(prof)]) == 0
+    assert "no LM training data" in capsys.readouterr().out
+
+
+def test_real_lm_quote_is_near_the_measured_energy(real_v7, tmp_path):
+    """Sanity (not an exit check): a timing record built from the real run_meta latencies of one cell, priced with the real
+    lm_model.json, lands within 10 % of 128 x prefill_mJ + 32 x decode_mJ from lm_table.csv."""
+    import lm
+    from test_lm import _timing
+    meta = json.loads((settings.data_root() / "v7" / "cells" / "r7lm_smollm2-135m_int8d_s128_2400_r00" / "run_meta.json").read_text())
+    for mode, v in meta["latency_ms_per_mode"].items():
+        _timing(tmp_path, f"{mode}.json", mode=mode, quant="int8-dynamic", seq=128, mean=float(v["mean"]),
+                cpu_mhz_requested=2400, arm_mhz_max=2400)
+    model = lm.load_r7_lm()
+    r = _quote(_gen_profile(quant="int8-dynamic", new_tokens=32), model, tmp_path)
+    tab = pd.read_csv(lm.R7_LM_JSON.parent / "lm_table.csv")
+    row = tab[(tab["model"] == "smollm2-135m") & (tab["quant"] == "int8-dynamic") & (tab["seq"] == 128) & (tab["cpu_mhz"] == 2400)].iloc[0]
+    ref = (128 * row["prefill_mJ_per_token"] + 32 * row["decode_mJ_per_token"]) / 1000.0
+    print(f"real LM sanity: quoted {r['phases'][1]['E_J']:.3f} J vs table {ref:.3f} J")
+    assert r["phases"][1]["tier"] == "calibrated" and r["phases"][1]["E_J"] == pytest.approx(ref, rel=0.10)
+
+
+def test_cli_mission_predict_ondemand_generate_is_refused_not_a_crash(bundle, tmp_path, monkeypatch, capsys):
+    """Fix 1: under --cpu-mhz ondemand a generate phase with both profile rates is refused with a reason (the LM model needs a pinned
+    clock); the idle phase is still priced and the run exits 0."""
+    _lm_json(tmp_path, monkeypatch)
+    monkeypatch.setattr(lockbox4, "idle_for", lambda *a, **k: mission.Idle(4.0, 3.9, 4.1))   # the synthetic idle table has no ondemand row
+    src = {"name": "O", "phases": [{"kind": "idle", "duration_s": 5},
+                                   {**GEN, "tokens_per_s": 25.0, "prefill_tokens_per_s": 500.0}]}
+    p = tmp_path / "o.json"
+    p.write_text(json.dumps(src))
+    assert cli.main(["mission-predict", str(p), "--cpu-mhz", "ondemand", "--lm-timing", str(_lm_timing_dir(tmp_path))]) == 0
+    out = capsys.readouterr().out
+    assert "flag: refused phase 1 (generate smollm2-135m): a generate phase needs a pinned cpu_mhz" in out
+    assert "total 20.00 J" in out and "LOWER BOUND" in out and not any(l.startswith("flag: LM") for l in out.splitlines())
+
+
+# ------------------------------------------------------------------ Task 7: tier_of in every quote
+
+def _tier_quote(prof, timings=None):
+    import tiers
+    ctx = _ctx()
+    tc = tiers.quote_context({"ctx": ctx, "man": {}}, timings=timings, cpu_mhz=prof["cpu_mhz"])
+    return lockbox4.predict_mission(prof, ctx, _load_model(), IDLE, None, {"nov2026": 0.07}, tier_ctx=tc)
+
+
+def _inf(m, **kw):
+    return {"kind": "infer", "model": m, "imgsz": 224, "n_images": 4, **kw}
+
+
+def test_predict_mission_records_a_tier_per_model_phase_and_refuses_batch_and_precision():
+    prof = {**PROFILE, "phases": [{"kind": "idle", "duration_s": 5}, _inf("shufv2x05"), _inf("googlenet"),
+                                  _inf("shufv2x05", batch=2), _inf("shufv2x05", quant="fp16")]}
+    r = _tier_quote(prof, timings={("googlenet", 224, "fp32"): object()})
+    t = r["tiers"]
+    assert sorted(t) == [1, 2, 3, 4]                                              # model phases only
+    assert t[1]["tier"] == "blind-supported" and t[1]["unchecked"] == ("op-class coverage",)
+    assert t[2]["tier"] == "calibrated" and t[2]["reason"] == "valid timing record"
+    assert t[3]["tier"] == "refuse" and "batch 2" in t[3]["reason"]
+    assert t[4]["tier"] == "refuse" and "precision fp16" in t[4]["reason"]           # already in `refuse`: keeps its reason
+    assert not r["complete"] and r["phases"][3]["E_J"] is None and r["phases"][3]["reason"] == t[3]["reason"]
+    assert any(f.startswith("refused phase 3 (infer shufv2x05): refuse rule batch") for f in r["flags"])
+    assert "tiers" not in lockbox4.predict_mission(PROFILE, _ctx(), _load_model(), IDLE, None, None)      # no tier_ctx: unchanged
+
+
+def test_predict_mission_unseen_family_is_wide():
+    r = _tier_quote({**PROFILE, "phases": [_inf("googlenet")]})
+    assert r["tiers"][0]["tier"] == "wide" and r["complete"]                       # a label only: still priced, band unchanged
+
+
+def test_explain_prints_quote_tier_column_and_the_tiers_block():
+    prof = {**PROFILE, "phases": [_inf("shufv2x05"), _inf("googlenet"), _inf("shufv2x05", batch=2)]}
+    out = lockbox4.explain(_tier_quote(prof, timings={("googlenet", 224, "fp32"): object()}))
+    assert "quote_tier" in out and "tiers (support tier" in out
+    block = out.split("tiers (support tier")[1].split("\n\n")[0]
+    assert "blind-supported: blind-supported (op-class coverage unchecked: no op graph) [unchecked: op-class coverage] (phases 0)" in block
+    assert "calibrated: valid timing record (phases 1)" in block and "refuse: refuse rule batch: batch 2" in block
+    per_image = out.split("per image:")[1].split("tiers (support")[0]
+    assert per_image.count("calibrated") == 1 and "blind-supported" in per_image
+    assert "tiers (" not in lockbox4.explain(lockbox4.predict_mission(PROFILE, _ctx(), _load_model(), IDLE, None, None))   # old callers
+
+
+def test_cli_mission_predict_prints_the_generate_phase_tier(bundle, tmp_path, monkeypatch, capsys):
+    """Moved from Task 6 (S7): `explain` shows a calibrated generate phase's tier in the phase list, a refused one's tier with its reason."""
+    _lm_json(tmp_path, monkeypatch)
+    prof = tmp_path / "gen.json"
+    prof.write_text(json.dumps(_gen_profile()))
+    assert cli.main(["mission-predict", str(prof), "--lm-timing", str(_lm_timing_dir(tmp_path))]) == 0
+    out = capsys.readouterr().out
+    row = next(ln for ln in out.split("per image:")[0].splitlines() if ln.split()[:2] == ["1", "generate"])
+    assert row.split()[-1] == "calibrated" and "calibrated: valid LM timing record (phases 1)" in out
+    assert cli.main(["mission-predict", str(prof)]) == 0
+    out = capsys.readouterr().out
+    row = next(ln for ln in out.split("per image:")[0].splitlines() if ln.split()[:2] == ["1", "generate"])
+    assert row.split()[-1] == "refuse" and "refuse: blind LLM not confirmed (LLM holdout pending) (phases 1)" in out
+
+
+# ------------------------------------------------------------------ final fix round: M7, M11
+
+def test_cli_mission_predict_does_not_load_the_lm_for_a_vision_only_profile(bundle, tmp_path, monkeypatch, capsys):
+    """M7: the R7 LM (lm_table.csv, a refit check) is loaded only when the profile has a generate phase."""
+    import lm
+    calls = []
+    real = lm.load_r7_lm
+    monkeypatch.setattr(lm, "load_r7_lm", lambda *a, **k: calls.append(1) or real(*a, **k))
+    vis = tmp_path / "vis.json"
+    vis.write_text(json.dumps({"name": "V", "rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [
+        {"kind": "idle", "duration_s": 10}, {"kind": "infer", "model": "shufv2x05", "imgsz": 224, "n_images": 4}]}))
+    assert cli.main(["mission-predict", str(vis)]) == 0 and calls == []
+    capsys.readouterr()
+    _lm_json(tmp_path, monkeypatch)                      # (its own load_r7_lm call is not the CLI's)
+    calls.clear()
+    gen = tmp_path / "gen.json"
+    gen.write_text(json.dumps(_gen_profile()))
+    assert cli.main(["mission-predict", str(gen)]) == 0 and calls == [1]
+
+
+def test_cli_lm_timing_is_repeatable_like_timing(bundle, tmp_path, monkeypatch, capsys):
+    """M11: `--lm-timing` appends (a prefill-only and a decode-only folder pair into one complete record) and may stand before the profile."""
+    _lm_json(tmp_path, monkeypatch)
+    pre, dec = _lm_timing_dir(tmp_path, ("prefill",), name="pre"), _lm_timing_dir(tmp_path, ("decode",), name="dec")
+    prof = tmp_path / "gen.json"
+    prof.write_text(json.dumps(_gen_profile()))
+    assert cli.main(["mission-predict", str(prof), "--lm-timing", str(pre), "--lm-timing", str(dec)]) == 0
+    assert "flag: LM timing scale uncalibrated" in capsys.readouterr().out
+    assert cli.main(["mission-predict", "--lm-timing", str(pre), "--lm-timing", str(dec), str(prof)]) == 0
+    assert "flag: LM timing scale uncalibrated" in capsys.readouterr().out
+    assert cli.main(["mission-predict", str(prof), "--lm-timing", str(pre)]) == 0                 # one folder alone is incomplete
+    assert "lacks decode" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------ Task 8b: mission-predict --bundle {r6,r7}
+
+Q1_LINE = "total 2398.99 J (0.6664 Wh), 90 % band 2208.20 - 2696.69 J, duration 422.1 s"
+
+
+def test_mission_predict_default_bundle_is_r6_byte_for_byte(monkeypatch, capsys):
+    import lockbox5
+    real = lockbox5.OUT / "lockbox5_frozen.json"
+    if not real.is_file():
+        pytest.skip("the frozen R6 bundle is not present")
+    monkeypatch.setattr(lockbox5, "MANIFEST", real)                      # the autouse fixture hides it
+    q1 = REPO / "host" / "missions" / "Q1.json"
+    assert cli.main(["mission-predict", str(q1), "--cpu-mhz", "2400"]) == 0
+    assert Q1_LINE in capsys.readouterr().out.splitlines()
+    assert cli.main(["mission-predict", str(q1), "--cpu-mhz", "2400", "--bundle", "r6"]) == 0
+    assert Q1_LINE in capsys.readouterr().out.splitlines()
+    assert cli.main(["mission-predict", str(q1), "--cpu-mhz", "2400", "--quant", "fp32"]) == 1       # R7-only options on the R6 path
+    assert "--bundle r7" in capsys.readouterr().err
+
+
+def test_mission_predict_r7_without_a_manifest_exits_1(tmp_path, monkeypatch, capsys):
+    import r7freeze
+    monkeypatch.setattr(r7freeze, "MANIFEST", tmp_path / "nope.json")
+    p = tmp_path / "prof.json"
+    p.write_text(json.dumps(PROFILE))
+    assert cli.main(["mission-predict", str(p), "--bundle", "r7"]) == 1
+    assert "R7 bundle not frozen: run lockbox6.py freeze" in capsys.readouterr().err
+
+
+def _r7_frozen(tmp_path, monkeypatch, **status):
+    from test_r7freeze import _freeze_to, synth_bundle
+    return _freeze_to(tmp_path, monkeypatch, synth_bundle(**status))
+
+
+R7_PROFILE = {"name": "T", "rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [
+    {"kind": "idle", "duration_s": 10}, {"kind": "swap", "model": "shufv2x05", "imgsz": 224},
+    {"kind": "infer", "model": "shufv2x05", "imgsz": 224, "n_images": 10, "gap_s": 0.5}]}
+
+
+def test_mission_predict_r7_prints_the_quote_with_tiers_and_battery(tmp_path, monkeypatch, capsys):
+    _r7_frozen(tmp_path, monkeypatch)
+    p = tmp_path / "prof.json"
+    p.write_text(json.dumps(R7_PROFILE))
+    assert cli.main(["mission-predict", str(p), "--bundle", "r7", "--battery-wh", "5"]) == 0
+    out = capsys.readouterr().out
+    assert "phases (J, 90 % band)" in out and "tiers (support tier of each quoted phase" in out and "blind-supported" in out
+    assert "peaks: no peak model" in out and "battery: draws" in out and "board energy" in out
+    import r7freeze
+    from test_r7freeze import synth_bundle
+    ref = r7freeze.predict_mission(R7_PROFILE, synth_bundle())
+    assert f"total {ref['E_J']:.2f} J" in out
+    pk = tmp_path / "peaks.csv"
+    pk.write_text("x")
+    assert cli.main(["mission-predict", str(p), "--bundle", "r7", "--peaks", str(pk)]) == 1       # an explicit bad peak model is an error
+    assert "peak model" in capsys.readouterr().err
+
+
+def test_mission_predict_r7_timing_quants_follow_the_rules(tmp_path, monkeypatch, capsys):
+    _r7_frozen(tmp_path, monkeypatch, P3_a="not met")
+    p = tmp_path / "prof.json"
+    p.write_text(json.dumps(R7_PROFILE))
+    t = tmp_path / "t"
+    t.mkdir()
+    for q, mean in (("fp32", 80.0), ("int8-static", 50.0)):
+        (t / f"{q}.json").write_text(json.dumps({"schema": "r7-timing-1", "model": "shufv2x05.pt", "task": "image", "imgsz": 224, "quant": q,
+                                                 "threads": 4, "batch": 1, "cpu_mhz_requested": 2400, "arm_mhz_max": 2400, "refused": False,
+                                                 "latency_ms_per_image": {"mean": mean, "median": mean, "n": 5},
+                                                 "started_utc": "2026-12-04T10:00:00+00:00"}))
+    assert cli.main(["mission-predict", str(p), "--bundle", "r7", "--timing", str(t)]) == 0
+    cap = capsys.readouterr()
+    assert "quant int8-static timings are not used yet (fp32 only)" in cap.err                       # int8 disabled by the frozen rules
+    assert "calibrated" in cap.out and "80.0" in cap.out
+
+
+def test_mission_predict_r7_lm_timing_is_calibrated_with_the_frozen_file(tmp_path, monkeypatch, capsys):
+    from test_r7freeze import _lm_cal_file, synth_bundle
+    _lm_json(tmp_path, monkeypatch)
+    calp = _lm_cal_file(tmp_path)
+    import lm
+    b = {**synth_bundle(), "calibration": {"image": {"scale": 1.0, "offset_ms": 0.0, "rel": 0.03, "transfer_rel": None, "sha256": "abc", "flags": []},
+                                           "lm": {"path": str(calp), "sha256": lm.load_lm_timing_calibration(calp)["sha256"]}}}
+    from test_r7freeze import _freeze_to
+    _freeze_to(tmp_path, monkeypatch, b)
+    prof = tmp_path / "gen.json"
+    prof.write_text(json.dumps(_gen_profile()))
+    td = _lm_timing_dir(tmp_path)
+    assert cli.main(["mission-predict", str(prof), "--bundle", "r7"]) == 0                               # no timing: refused (Ruling 33)
+    assert "blind LLM not confirmed" in capsys.readouterr().out
+    assert cli.main(["mission-predict", str(prof), "--bundle", "r7", "--lm-timing", str(td)]) == 0
+    out = capsys.readouterr().out
+    assert "LM timing calibrated (" in out and "uncalibrated" not in out
+    assert cli.main(["mission-predict", str(prof), "--bundle", "r7", "--lm-timing", str(td), "--lm-calibration", str(tmp_path / "no.json")]) == 1
+    assert "unreadable or invalid" in capsys.readouterr().err                                            # missing file: an error, not raw timings
+    (tmp_path / "other").mkdir()
+    other = _lm_cal_file(tmp_path / "other", 1.5)                                                         # a valid file that is not the frozen one
+    assert cli.main(["mission-predict", str(prof), "--bundle", "r7", "--lm-timing", str(td), "--lm-calibration", str(other)]) == 1
+    assert "differs from the frozen" in capsys.readouterr().err
+    calp.write_text(calp.read_text().replace("2.0", "2.5"))                                               # the frozen file itself changed
+    assert cli.main(["mission-predict", str(prof), "--bundle", "r7", "--lm-timing", str(td)]) == 1
+    assert "changed since the freeze" in capsys.readouterr().err
+
+
+def test_mission_predict_r7_quant_reaches_the_generate_phase_of_a_run_time_profile(tmp_path, monkeypatch, capsys):
+    _lm_json(tmp_path, monkeypatch)
+    _r7_frozen(tmp_path, monkeypatch)
+    rt = {"name": "G", "phases": [{"kind": "idle", "duration_s": 5},
+                                  {"kind": "generate", "model": "hf-config:smollm2-135m", "prompt_tokens": 128, "new_tokens": 32, "requests": 1}]}
+    p = tmp_path / "rt.json"
+    p.write_text(json.dumps(rt))
+    assert mission.as_analytics_profile(rt, 2400, quant="int8-dynamic")["phases"][1]["quant"] == "int8-dynamic"
+    assert "quant" not in mission.as_analytics_profile(rt, 2400)["phases"][1]
+    assert cli.main(["mission-predict", str(p), "--cpu-mhz", "2400", "--bundle", "r7", "--quant", "bf16"]) == 0     # bf16 is not a gated LM quant
+    assert "LM precision bf16 is not a training precision" in capsys.readouterr().out
+    assert cli.main(["mission-predict", str(p), "--cpu-mhz", "2400", "--bundle", "r7", "--quant", "int8-dynamic"]) == 0
+    assert "blind LLM not confirmed" in capsys.readouterr().out                                                     # a gated quant gets as far as the blind rule
+
+
+def test_mission_predict_r7_fan_auto_exits_0_with_the_refusal(tmp_path, monkeypatch, capsys):
+    """Ruling 98: the R7 bundle refuses fan auto / off phases (tier refuse, a reason), it does not error."""
+    _r7_frozen(tmp_path, monkeypatch)
+    p = tmp_path / "prof.json"
+    p.write_text(json.dumps({**R7_PROFILE, "fan_mode": "auto"}))
+    assert cli.main(["mission-predict", str(p), "--bundle", "r7", "--fan", "auto"]) == 0
+    out = capsys.readouterr().out
+    assert "fan auto/off not supported in the R7 bundle" in out and "Ruling 80" in out and "refuse" in out
+    p.write_text(json.dumps(R7_PROFILE))
+    assert cli.main(["mission-predict", str(p), "--bundle", "r7", "--fan", "full"]) == 0
+    assert "fan auto/off not supported" not in capsys.readouterr().out

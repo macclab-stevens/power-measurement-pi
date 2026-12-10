@@ -1,0 +1,5 @@
+purpose,workload,clocks_mhz,new_power_cells_if_two_repeats,conditions,status
+Check systematic CNN runtime bias,GoogLeNet 224,1500;2000;2400,6,FP32; batch 1; threads 4; pinned clock; full fan; post-fix rig; new measurement day,"Proposed diagnostic development data, not an independent architecture test; not collected"
+Separate input size and frequency effects,YOLO12n 320;640,1500;2000;2400,12,FP32; batch 1; threads 4; pinned clock; full fan; post-fix rig; new measurement day,"Proposed diagnostic development data, not an independent architecture test; not collected"
+Check hybrid memory/frequency response,MaxViT-T 224;288,1500;2000;2400,12,FP32; batch 1; threads 4; pinned clock; full fan; post-fix rig; new measurement day,"Proposed diagnostic development data, not an independent architecture test; not collected"
+Check independent mean-power bias,ConvNeXt-T 224;320,1500;2000;2400,12,FP32; batch 1; threads 4; pinned clock; full fan; post-fix rig; new measurement day,"Proposed diagnostic development data, not an independent architecture test; not collected"

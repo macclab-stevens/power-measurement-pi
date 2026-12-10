@@ -1,0 +1,14 @@
+{
+  "status": "exploratory_development_only",
+  "utc": "2026-12-08T15:32:59.845883+00:00",
+  "diagnosis": "Fold2 attention class absent from fit; ViT-B32/L32 therefore lose an operator compute term",
+  "primary_frozen_sources_and_predictions_changed": false,
+  "holdout_targets_read": false,
+  "final_holdout_fallback_count": 0,
+  "calibration_caveat": "Switching separately calibrated predictors does not guarantee conditional or mixture coverage",
+  "original_freeze_sha256": "232922d77c6ef4c9287aecfa106a6b88f8809b9e43bb3264c7eef18514cd47f7",
+  "source_sha256": {
+    "r10_coverage.py": "7112a11a7125c3b674d4761772d759e8bc10738c23579d59957bcf97eb2f6c92",
+    "scripts/r10_coverage_audit.py": "b2df99d585b08c12e23c56717d91c87bae59637f4533ea0b5a73cb0aa2dcd6f4"
+  }
+}

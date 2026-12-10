@@ -1,0 +1,56 @@
+{
+ "schema": "r7-timing-1",
+ "model": "torchvision:vit_b_16",
+ "task": "image",
+ "imgsz": 224,
+ "quant": "fp32",
+ "check_image": null,
+ "threads": 4,
+ "batch": 1,
+ "cpu_mhz_requested": 2000,
+ "governor": "pinned",
+ "fan": "full",
+ "arm_mhz_min": 2000,
+ "arm_mhz_max": 2000,
+ "temp_c_start": 44.65,
+ "temp_c_max": 60.6,
+ "throttled_start": 917504,
+ "throttled_end": 917504,
+ "refused": false,
+ "refused_reason": null,
+ "frames": 30,
+ "warmup": 10,
+ "heat_soak_s": 0.0,
+ "latency_ms_per_frame": {
+  "mean": 552.084,
+  "median": 552.037,
+  "p90": 554.06,
+  "p95": 556.432,
+  "n": 30
+ },
+ "latency_ms_per_image": {
+  "mean": 552.084,
+  "median": 552.037,
+  "p90": 554.06,
+  "p95": 556.432,
+  "n": 30
+ },
+ "started_utc": "2026-12-02T20:29:45.184312+00:00",
+ "wall_s": 34.681,
+ "hostname": "pimacc",
+ "kernel": "6.18.60+rpt-rpi-2712",
+ "torch": "2.14.0+cu130",
+ "torchvision": "0.29.0+cu130",
+ "git_commit": "56c7a2118b1d0970034c5d6562dbe6dbf78b1649",
+ "op_profile": {
+  "frames": 10,
+  "csv": "/tmp/r7timing/vitb16_224_cpu2000_fp32_t4_b1_ops.csv"
+ },
+ "profiled_latency_ms_per_frame": {
+  "mean": 567.144,
+  "median": 566.8,
+  "p90": 568.068,
+  "p95": 570.548,
+  "n": 10
+ }
+}

@@ -1,5 +1,6 @@
 """Static model features: synthetic layer tables and the real Mode A cells."""
 import math
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -184,3 +185,159 @@ def test_static_layer_tables_reads_model_imgsz_csvs(tmp_path):
     out = static.static_layer_tables(tmp_path)
     assert list(out) == [("swint", 224)]
     assert static.static_layer_tables(tmp_path / "missing") == {}
+
+
+# ------------------------------------------------------------------ R7: whole-model MACs from two files, the int8 share on them
+
+def test_quantized_mac_share_on_whole_model_macs():
+    f = {"frac_macs_conv": 0.0, "frac_macs_linear": 0.99, "macs": 1.13e10}
+    assert static.quantized_mac_share(f, "int8-dynamic", 1.76e10) == pytest.approx(0.99 * 1.13e10 / 1.76e10)
+    g = {"frac_macs_conv": 0.7, "frac_macs_linear": 0.2, "macs": 8e9}
+    assert static.quantized_mac_share(g, "int8-static", 1e10) == pytest.approx(0.9 * 0.8)
+    assert static.quantized_mac_share(g, "int8-static", 4e9) == 1.0                  # clipped at 1
+    assert static.quantized_mac_share(g, "fp32", 1e10) == 0.0 and static.quantized_mac_share(g, "fp16", 1e10) == 0.0
+    assert static.quantized_mac_share(g, "int8-static") == pytest.approx(0.9)        # no macs_total: unchanged
+    for bad in (float("nan"), float("inf"), 0.0, "x"):
+        with pytest.raises(ValueError, match="macs_total"):
+            static.quantized_mac_share(g, "int8-static", bad)
+
+
+def _flops_st():
+    return pd.DataFrame({"macs": [1e9, 2e9]}, index=pd.MultiIndex.from_tuples([("a", 224), ("b", 288)],
+                                                                              names=["base_model", "imgsz"]))
+
+
+def test_add_flops_merges_extra_paths_and_rejects_a_duplicate_key(tmp_path):
+    p1, p2, p3 = tmp_path / "one.csv", tmp_path / "two.csv", tmp_path / "dup.csv"
+    p1.write_text("base_model,imgsz,macs_total\na,224,3e9\n")
+    p2.write_text("base_model,imgsz,macs_total\nb,288,5e9\n")
+    p3.write_text("base_model,imgsz,macs_total\na,224,4e9\n")
+    out = static.add_flops(_flops_st(), p1, extra_paths=(p2,))
+    assert out["macs_total"].tolist() == [3e9, 5e9] and out["macs_attn"].tolist() == [2e9, 3e9]
+    with pytest.raises(ValueError, match="both"):
+        static.add_flops(_flops_st(), p1, extra_paths=(p2, p3))
+    with pytest.raises(ValueError, match="no whole-model"):
+        static.add_flops(_flops_st(), p1)                    # b missing from the base file alone
+
+
+def test_default_loader_ignores_the_r7_flops_file(tmp_path, monkeypatch):
+    base = pd.read_csv(static.FLOPS_CSV)
+    k = base.iloc[0]
+    st = pd.DataFrame({"macs": [1e9]}, index=pd.MultiIndex.from_tuples([(k["base_model"], int(k["imgsz"]))],
+                                                                       names=["base_model", "imgsz"]))
+    before = static.add_flops(st)
+    bad = tmp_path / "r7.csv"
+    bad.write_text(f"base_model,imgsz,macs_total\n{k['base_model']},{int(k['imgsz'])},1\n")
+    monkeypatch.setattr(static, "FLOPS_R7_CSV", bad)
+    pd.testing.assert_frame_equal(static.add_flops(st), before)
+    assert before["macs_total"].iloc[0] == k["macs_total"]
+
+
+def test_static_flops_csv_is_the_frozen_one():
+    import json
+    import runlog
+    frozen = json.loads((Path(__file__).resolve().parents[1] / "reports" / "r6" / "lockbox5_frozen.json").read_text())
+    assert runlog.file_hash(static.FLOPS_CSV) == frozen["static_flops_sha256"]
+
+
+def test_r7_static_files_and_ratios():
+    here = Path(static.__file__).parent
+    for n in ("vitb16_288", "vitb16_384", "swint_288"):
+        assert (here / "v7_static" / f"{n}.csv").is_file()
+    r7f = pd.read_csv(static.FLOPS_R7_CSV).set_index(["base_model", "imgsz"])["macs_total"]
+    base = pd.read_csv(static.FLOPS_CSV).set_index(["base_model", "imgsz"])["macs_total"]
+    assert set(r7f.index) == {("vitb16", 288), ("vitb16", 384), ("swint", 288)} and not set(r7f.index) & set(base.index)
+    for (m, s), lo, hi, ref in [(("vitb16", 288), 1.5, 2.0, ("vitb16", 224)), (("vitb16", 384), 2.8, 3.8, ("vitb16", 224)),
+                                (("swint", 288), 1.5, 2.0, ("swint", 224))]:
+        assert lo < r7f[(m, s)] / base[ref] < hi
+        lt = static.features_from_layer_table(pd.read_csv(here / "v7_static" / f"{m}_{s}.csv"))
+        assert r7f[(m, s)] > lt["macs"]
+
+
+def test_real_r6_static_features_are_unchanged_by_r7(real_data):
+    import r6
+    st = r6.static_features(data.catalogue())
+    for k in [("vitb16", 288), ("vitb16", 384), ("swint", 288)]:
+        assert k not in st.index
+    base = pd.read_csv(static.FLOPS_CSV).set_index(["base_model", "imgsz"])["macs_total"]
+    assert all(st.loc[k, "macs_total"] == base[k] for k in st.index)
+
+
+def test_add_params_total_replaces_params_and_weight_bytes_and_raises_when_missing(tmp_path):
+    st = pd.DataFrame({"params": [10.0, 20.0], "weight_bytes": [40.0, 80.0]},
+                      index=pd.MultiIndex.from_tuples([("a", 224), ("b", 288)], names=["base_model", "imgsz"]))
+    p = tmp_path / "p.csv"
+    p.write_text("base_model,imgsz,params_total\na,224,15\nb,288,30\n")
+    out = static.add_params_total(st, p)
+    assert out["params"].tolist() == [15, 30] and out["weight_bytes"].tolist() == [60, 120]
+    assert out["params_layer"].tolist() == [10, 20] and out["params_total"].tolist() == [15, 30]
+    assert st["params"].tolist() == [10, 20]                               # the input is not modified
+    p.write_text("base_model,imgsz,params_total\na,224,15\n")
+    with pytest.raises(ValueError, match="no whole-model parameter count"):
+        static.add_params_total(st, p)
+
+
+def test_add_params_total_reads_extra_paths_and_rejects_a_key_in_two_files(tmp_path):
+    st = pd.DataFrame({"params": [10.0, 20.0], "weight_bytes": [40.0, 80.0]},
+                      index=pd.MultiIndex.from_tuples([("a", 224), ("b", 288)], names=["base_model", "imgsz"]))
+    p1, p2, p3 = tmp_path / "p1.csv", tmp_path / "p2.csv", tmp_path / "p3.csv"
+    p1.write_text("base_model,imgsz,params_total\na,224,15\n")
+    p2.write_text("base_model,imgsz,params_total\nb,288,30\n")
+    p3.write_text("base_model,imgsz,params_total\na,224,16\n")
+    out = static.add_params_total(st, p1, extra_paths=(p2,))
+    assert out["params"].tolist() == [15, 30] and out["weight_bytes"].tolist() == [60, 120]
+    with pytest.raises(ValueError, match="in both"):
+        static.add_params_total(st, p1, extra_paths=(p2, p3))
+    with pytest.raises(ValueError, match="no whole-model parameter count"):
+        static.add_params_total(st, p1)                                  # the default (no extras) is unchanged
+
+
+def test_static_table_params_extra_is_passed_to_add_params_total(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(static, "add_params_total", lambda st, path=None, extra_paths=(): seen.update(extra=tuple(extra_paths)) or st)
+    cat = pd.DataFrame(columns=["cell_id", "mode_a_eligible", "precision", "batch", "source"])
+    monkeypatch.setattr(data, "training_cells", lambda c: c)
+    monkeypatch.setattr(static, "add_flops", lambda s, **k: s)
+    lt = pd.DataFrame({"path": ["m"], "class": ["Linear"], "leaf": [True], "count": [1], "macs": [4], "params": [4], "bytes_moved": [32]})
+    static.static_table(cat, {("a", 224): lt}, params_basis="total", params_extra=("x.csv",))
+    assert seen["extra"] == ("x.csv",)
+
+
+def test_real_r6_static_features_have_layer_params(real_data):
+    import r6
+    st = r6.static_features(data.catalogue())
+    assert "params_total" not in st.columns and "params_layer" not in st.columns      # default basis: R6 unchanged
+
+
+def test_real_params_file_covers_every_r7_config_and_vit_counts():
+    pt = pd.read_csv(static.PARAMS_R7_CSV).set_index(["base_model", "imgsz"])["params_total"]
+    t = pd.read_csv(Path(static.__file__).parent / "reports" / "r7" / "mode_a_configs_r7.csv")
+    assert set(zip(t["base_model"], t["imgsz"])) <= set(pt.index)
+    assert pt[("vitb16", 224)] == 86_567_656 and pt[("vitb16", 384)] > pt[("vitb16", 288)] > pt[("vitb16", 224)]
+
+
+# Ruling 55 (whole-model count, fix 1) values; Ruling 55c (parameters the forward reads) moves googlenet only
+FIX1_PARAMS = {
+    ("convnexts", 224): 50223688, ("convnextt", 224): 28589128, ("convnextt", 320): 28589128,
+    ("densenet121", 224): 7978856, ("effb0", 224): 5288548, ("effb0", 320): 5288548, ("effb1", 224): 7794184,
+    ("effb2", 224): 9109994, ("maxvitt", 224): 30919624, ("mbv2", 224): 3504872, ("mbv3", 224): 2542856,
+    ("mbv3", 320): 2542856, ("mbv3l", 224): 5483032, ("mnasnet10", 224): 4383312, ("regnetx400", 224): 5495976,
+    ("regnety800", 224): 6432512, ("resnet18", 224): 11689512, ("resnet18", 320): 11689512, ("resnet34", 224): 21797672,
+    ("resnet50", 224): 25557032, ("shufv2", 224): 2278604, ("shufv2x05", 224): 1366792, ("shufv2x15", 224): 3503624,
+    ("squeezenet11", 224): 1235496, ("swins", 224): 49606258, ("swint", 224): 28288354, ("swint", 288): 28288354,
+    ("vitb16", 224): 86567656, ("vitb16", 288): 86665960, ("vitb16", 384): 86859496, ("vitb32", 224): 88224232,
+    ("vitl32", 224): 306535400, ("yolo11m", 320): 20114688, ("yolo11m", 480): 20114688, ("yolo11m", 640): 20114688,
+    ("yolo11m", 960): 20114688, ("yolo11n", 320): 2624080, ("yolo11n", 480): 2624080, ("yolo11n", 640): 2624080,
+    ("yolo11n", 960): 2624080, ("yolo11s", 320): 9458752, ("yolo11s", 480): 9458752, ("yolo11s", 640): 9458752,
+    ("yolo11s", 960): 9458752, ("yolo12m", 640): 20201216, ("yolo12n", 320): 2603056, ("yolo12n", 640): 2603056,
+    ("yolo12s", 640): 9285632, ("yolov8m", 640): 25902640, ("yolov8n", 320): 3157200, ("yolov8n", 480): 3157200,
+    ("yolov8n", 640): 3157200, ("yolov8n", 960): 3157200, ("yolov8s", 640): 11166560,
+}
+
+
+def test_params_total_googlenet_vit_and_every_other_base_equal_fix_1():
+    pt = pd.read_csv(static.PARAMS_R7_CSV).set_index(["base_model", "imgsz"])["params_total"]
+    assert pt[("googlenet", 224)] == 6_624_904          # aux1 / aux2 (6,379,984) are never read in eval
+    assert pt[("vitb16", 224)] == 86_567_656
+    assert len(pt) == 55 and len(FIX1_PARAMS) == 54
+    assert {k: int(v) for k, v in pt.items() if k[0] != "googlenet"} == FIX1_PARAMS

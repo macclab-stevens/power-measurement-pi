@@ -1,0 +1,4 @@
+base_model,imgsz,macs_total
+vitb16,288,29742514176.0
+vitb16,384,55484350464.0
+swint,288,8647678848.0

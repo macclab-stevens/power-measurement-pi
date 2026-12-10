@@ -1,0 +1,56 @@
+{
+ "name": "M3C",
+ "phases": [
+  {
+   "kind": "idle",
+   "duration_s": 60
+  },
+  {
+   "kind": "load",
+   "model": "yolo11s.pt",
+   "imgsz": 640
+  },
+  {
+   "kind": "repeat",
+   "times": 8,
+   "phases": [
+    {
+     "kind": "infer",
+     "model": "yolo11s.pt",
+     "n_images": 15,
+     "gap_s": 0.0
+    },
+    {
+     "kind": "idle",
+     "duration_s": 20
+    }
+   ]
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:resnet50",
+   "imgsz": 224
+  },
+  {
+   "kind": "infer",
+   "model": "torchvision:resnet50",
+   "n_images": 150,
+   "gap_s": 0.3
+  },
+  {
+   "kind": "load",
+   "model": "torchvision:efficientnet_b0",
+   "imgsz": 224
+  },
+  {
+   "kind": "infer",
+   "model": "torchvision:efficientnet_b0",
+   "n_images": 100,
+   "gap_s": 0.0
+  },
+  {
+   "kind": "idle",
+   "duration_s": 90
+  }
+ ]
+}

@@ -1,0 +1,55 @@
+holdout,id,request,phase,tier,role,family,pred_mean_W,r_max_1ms,pred_peak_W,p7_2_status
+lmhold,H01,spec,prefill,blind-supported,exploratory,llm,11.649964480680623,1.4391464640801577,16.76600518903095,not applicable
+lmhold,H01,spec,decode,blind-supported,exploratory,llm,9.099228994343195,1.228073371065794,11.174520825182663,not applicable
+lmhold,H01,timed,prefill,calibrated,gated,llm,11.649964480680623,1.4391464640801577,16.76600518903095,nominal
+lmhold,H01,timed,decode,calibrated,gated,llm,9.099228994343195,1.228073371065794,11.174520825182663,nominal
+lmhold,H02,spec,prefill,blind-supported,exploratory,llm,9.913891267039112,1.4391464640801577,14.267541562234493,not applicable
+lmhold,H02,spec,decode,blind-supported,exploratory,llm,9.44167787093929,1.228073371065794,11.595073171481724,not applicable
+lmhold,H02,timed,prefill,calibrated,gated,llm,9.913891267039112,1.4391464640801577,14.267541562234493,nominal
+lmhold,H02,timed,decode,calibrated,gated,llm,9.44167787093929,1.228073371065794,11.595073171481724,nominal
+lmhold,H03,spec,prefill,blind-supported,exploratory,llm,9.606302782556545,1.4391464640801577,13.824876682399632,not applicable
+lmhold,H03,spec,decode,blind-supported,exploratory,llm,7.669079085170692,1.228073371065794,9.418191805095747,not applicable
+lmhold,H03,timed,prefill,calibrated,gated,llm,9.606302782556545,1.4391464640801577,13.824876682399632,nominal
+lmhold,H03,timed,decode,calibrated,gated,llm,7.669079085170692,1.228073371065794,9.418191805095747,nominal
+lmhold,H04,spec,prefill,blind-supported,exploratory,llm,11.647501920004327,1.4391464640801577,16.762461203541076,not applicable
+lmhold,H04,spec,decode,blind-supported,exploratory,llm,9.10291358178288,1.228073371065794,11.179045768900703,not applicable
+lmhold,H04,timed,prefill,calibrated,gated,llm,11.647501920004327,1.4391464640801577,16.762461203541076,nominal
+lmhold,H04,timed,decode,calibrated,gated,llm,9.10291358178288,1.228073371065794,11.179045768900703,nominal
+lmhold,H05,spec,prefill,blind-supported,exploratory,llm,9.91149232689106,1.4391464640801577,14.264089136002884,not applicable
+lmhold,H05,spec,decode,blind-supported,exploratory,llm,9.445314162125863,1.228073371065794,11.599538803857394,not applicable
+lmhold,H05,timed,prefill,calibrated,gated,llm,9.91149232689106,1.4391464640801577,14.264089136002884,nominal
+lmhold,H05,timed,decode,calibrated,gated,llm,9.445314162125863,1.228073371065794,11.599538803857394,nominal
+lmhold,H06,spec,prefill,blind-supported,exploratory,llm,8.125057960688123,1.4391464640801577,11.693148434570649,not applicable
+lmhold,H06,spec,decode,blind-supported,exploratory,llm,7.818762285247558,1.228073371065794,9.602013757206059,not applicable
+lmhold,H06,timed,prefill,calibrated,gated,llm,8.125057960688123,1.4391464640801577,11.693148434570649,nominal
+lmhold,H06,timed,decode,calibrated,gated,llm,7.818762285247558,1.228073371065794,9.602013757206059,nominal
+lmhold,H07,spec,prefill,wide,exploratory,llm,11.642274876328923,1.4391464640801577,16.754938722118023,not applicable
+lmhold,H07,spec,decode,wide,exploratory,llm,9.110639979567077,1.228073371065794,11.188534352273738,not applicable
+lmhold,H07,timed,prefill,calibrated,gated,llm,11.642274876328923,1.4391464640801577,16.754938722118023,nominal
+lmhold,H07,timed,decode,calibrated,gated,llm,9.110639979567077,1.228073371065794,11.188534352273738,nominal
+lmhold,H08,spec,prefill,wide,exploratory,llm,9.90617800358063,1.4391464640801577,14.256441046401699,not applicable
+lmhold,H08,spec,decode,wide,exploratory,llm,9.453106816501464,1.228073371065794,11.60910875518599,not applicable
+lmhold,H08,timed,prefill,calibrated,gated,llm,9.90617800358063,1.4391464640801577,14.256441046401699,nominal
+lmhold,H08,timed,decode,calibrated,gated,llm,9.453106816501464,1.228073371065794,11.60910875518599,nominal
+lmhold,H09,spec,prefill,wide,exploratory,llm,8.123027260559141,1.4391464640801577,11.690225959660417,not applicable
+lmhold,H09,spec,decode,wide,exploratory,llm,7.821727629307652,1.228073371065794,9.60565541728231,not applicable
+lmhold,H09,timed,prefill,calibrated,gated,llm,8.123027260559141,1.4391464640801577,11.690225959660417,nominal
+lmhold,H09,timed,decode,calibrated,gated,llm,7.821727629307652,1.228073371065794,9.60565541728231,nominal
+lmhold,H10,spec,prefill,blind-supported,exploratory,llm,11.654688002047326,1.4391464640801577,16.772803028103848,not applicable
+lmhold,H10,spec,decode,blind-supported,exploratory,llm,9.092169363669955,1.228073371065794,11.165851080743296,not applicable
+lmhold,H10,timed,prefill,calibrated,gated,llm,11.654688002047326,1.4391464640801577,16.772803028103848,nominal
+lmhold,H10,timed,decode,calibrated,gated,llm,9.092169363669955,1.228073371065794,11.165851080743296,nominal
+lmhold,H11,spec,prefill,blind-supported,exploratory,llm,9.918667852741432,1.4391464640801577,14.274415768658363,not applicable
+lmhold,H11,spec,decode,blind-supported,exploratory,llm,9.434577957535696,1.228073371065794,11.586353956893896,not applicable
+lmhold,H11,timed,prefill,calibrated,gated,llm,9.918667852741432,1.4391464640801577,14.274415768658363,nominal
+lmhold,H11,timed,decode,calibrated,gated,llm,9.434577957535696,1.228073371065794,11.586353956893896,nominal
+lmhold,H12,spec,prefill,blind-supported,exploratory,llm,9.608067372565333,1.4391464640801577,13.82741618587133,not applicable
+lmhold,H12,spec,decode,blind-supported,exploratory,llm,7.666443692591402,1.228073371065794,9.414955349646817,not applicable
+lmhold,H12,timed,prefill,calibrated,gated,llm,9.608067372565333,1.4391464640801577,13.82741618587133,nominal
+lmhold,H12,timed,decode,calibrated,gated,llm,7.666443692591402,1.228073371065794,9.414955349646817,nominal
+lmgen,G1,spec,mission,blind-supported,exploratory,llm,9.913891267039112,1.4391464640801577,14.267541562234493,not applicable
+lmgen,G1,timed,mission,calibrated,gated,llm,9.913891267039112,1.4391464640801577,14.267541562234493,nominal
+lmgen,G2,spec,mission,blind-supported,exploratory,llm,9.608067372565333,1.4391464640801577,13.82741618587133,not applicable
+lmgen,G2,timed,mission,calibrated,gated,llm,9.608067372565333,1.4391464640801577,13.82741618587133,nominal
+lmgen,G3,spec,mission,blind-supported,exploratory,llm,11.647501920004327,1.4391464640801577,16.762461203541076,not applicable
+lmgen,G3,timed,mission,calibrated,gated,llm,11.647501920004327,1.4391464640801577,16.762461203541076,nominal

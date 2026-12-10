@@ -1,0 +1,31 @@
+{
+  "schema": "r7-lm-timing-cal-1",
+  "method": "affine-lolo",
+  "modes": {
+    "prefill": {
+      "scale": 1.0069938745675537,
+      "offset_ms": 1.1916770588564183,
+      "rel": 0.011027427852780302,
+      "n": 30,
+      "lolo_median": 0.003757047309580819,
+      "lolo_max": 0.018478815707709373
+    },
+    "decode": {
+      "scale": 1.0054901944299697,
+      "offset_ms": 4.0420161279311735,
+      "rel": 0.017484520648827613,
+      "n": 30,
+      "lolo_median": 0.006760322897264248,
+      "lolo_max": 0.02796303902871955
+    }
+  },
+  "timing_dirs": [
+    "/home/macc-2026/pi-power-data/r7/timing/p7_d2/lm_calib"
+  ],
+  "lm_table": {
+    "path": "reports/r7/lm_table.csv",
+    "sha256": "c49cac31de7741a1e12387f480869a0417bd942636ae3926d9e9f0f57184a3a3"
+  },
+  "computed_utc": "2026-12-05T07:07:34+00:00",
+  "exploratory": false
+}

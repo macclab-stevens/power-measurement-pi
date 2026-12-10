@@ -1,0 +1,29 @@
+holdout,id,model,imgsz,quant,group,request,phase,tier,reason,truth,n_cells,pred,ape,covered,pred_unrestricted,ape_unrestricted,covered_unrestricted
+lockbox7,T01,swinv2b,224,fp32,vit,spec,infer,wide,ViT-family power unconfirmed (P3-b not met),8262.815956691378,2,8211.553195224871,0.006204030409874162,True,8211.553195224871,0.006204030409874162,True
+lockbox7,T01,swinv2b,224,fp32,vit,timed,infer,wide,ViT-family power unconfirmed (P3-b not met),8262.815956691378,2,8397.97614288712,0.016357642104600778,True,8397.97614288712,0.016357642104600778,True
+lockbox7,T02,swinv2b,224,fp32,vit,spec,infer,wide,ViT-family power unconfirmed (P3-b not met),6007.104901337931,2,6016.267656538374,0.0015253196591260565,True,6016.267656538374,0.0015253196591260565,True
+lockbox7,T02,swinv2b,224,fp32,vit,timed,infer,wide,ViT-family power unconfirmed (P3-b not met),6007.104901337931,2,5979.639159938408,0.004572209383825743,True,5979.639159938408,0.004572209383825743,True
+lockbox7,T03,swinv2b,256,fp32,vit,spec,infer,wide,ViT-family power unconfirmed (P3-b not met),8364.777022343103,2,8226.132199487112,0.016574837857083025,True,8226.132199487112,0.016574837857083025,True
+lockbox7,T03,swinv2b,256,fp32,vit,timed,infer,wide,ViT-family power unconfirmed (P3-b not met),8364.777022343103,2,8384.20192594976,0.002322226110124559,True,8384.20192594976,0.002322226110124559,True
+lockbox7,T04,vitl16,224,fp32,vit,spec,infer,wide,ViT-family power unconfirmed (P3-b not met),24518.829900207147,2,18797.095738475517,0.23336081636111394,True,18797.095738475517,0.23336081636111394,True
+lockbox7,T04,vitl16,224,fp32,vit,timed,infer,wide,ViT-family power unconfirmed (P3-b not met),24518.829900207147,2,23210.75222794283,0.05334992238978198,True,23210.75222794283,0.05334992238978198,True
+lockbox7,T05,vitl16,224,fp32,vit,spec,infer,wide,ViT-family power unconfirmed (P3-b not met),16945.7941984,2,13771.859773618462,0.18729924296385092,True,13771.859773618462,0.18729924296385092,True
+lockbox7,T05,vitl16,224,fp32,vit,timed,infer,wide,ViT-family power unconfirmed (P3-b not met),16945.7941984,2,16615.678886474107,0.019480663346959637,True,16615.678886474107,0.019480663346959637,True
+lockbox7,T06,swinv2s,224,fp32,vit,spec,infer,wide,ViT-family power unconfirmed (P3-b not met),4993.545787144827,2,5218.892989245638,0.04512769316763565,True,5218.892989245638,0.04512769316763565,True
+lockbox7,T06,swinv2s,224,fp32,vit,timed,infer,wide,ViT-family power unconfirmed (P3-b not met),4993.545787144827,2,5054.505394469936,0.012207679657617376,True,5054.505394469936,0.012207679657617376,True
+lockbox7,T07,swinv2s,256,fp32,vit,spec,infer,wide,ViT-family power unconfirmed (P3-b not met),5112.75729637069,2,5255.241989651535,0.02786846412247823,True,5255.241989651535,0.02786846412247823,True
+lockbox7,T07,swinv2s,256,fp32,vit,timed,infer,wide,ViT-family power unconfirmed (P3-b not met),5112.75729637069,2,5091.028758292927,0.004249866914900702,True,5091.028758292927,0.004249866914900702,True
+lockbox7,T08,swinv2t,224,fp32,vit,spec,infer,wide,ViT-family power unconfirmed (P3-b not met),2771.60956503617,2,3121.596660915672,0.1262757569805597,True,3121.596660915672,0.1262757569805597,True
+lockbox7,T08,swinv2t,224,fp32,vit,timed,infer,wide,ViT-family power unconfirmed (P3-b not met),2771.60956503617,2,2825.6188107928874,0.01948659956944998,True,2825.6188107928874,0.01948659956944998,True
+lockbox7,T09,maxvitt,256,fp32,vit,spec,infer,wide,ViT-family power unconfirmed (P3-b not met),5418.360997241381,2,4840.672846084241,0.10661677054209828,True,4840.672846084241,0.10661677054209828,True
+lockbox7,T09,maxvitt,256,fp32,vit,timed,infer,wide,ViT-family power unconfirmed (P3-b not met),5418.360997241381,2,5502.590487885482,0.015545197281426004,True,5502.590487885482,0.015545197281426004,True
+lockbox7,T10,vitb16,320,fp32,vit,spec,infer,wide,ViT-family power unconfirmed (P3-b not met),9126.019913210774,2,8735.015505705263,0.042845009239952936,True,8735.015505705263,0.042845009239952936,True
+lockbox7,T10,vitb16,320,fp32,vit,timed,infer,wide,ViT-family power unconfirmed (P3-b not met),9126.019913210774,2,9006.531153936548,0.013093195107020783,True,9006.531153936548,0.013093195107020783,True
+lockbox7,I01,shufv2x15,224,int8-static,core,spec,infer,refuse,blind int8 is disabled (P3-a not met),225.34307502056856,2,,,,419.3557713012517,0.8609658684340502,False
+lockbox7,I01,shufv2x15,224,int8-static,core,timed,infer,refuse,calibrated int8 is disabled (P3-a_cal not met),225.34307502056856,2,,,,218.42390172151633,0.030705062928695126,True
+lockbox7,I02,resnet50,288,int8-static,core,spec,infer,refuse,blind int8 is disabled (P3-a not met),1889.3132103722016,2,,,,3454.83409341841,0.828619031747412,False
+lockbox7,I02,resnet50,288,int8-static,core,timed,infer,refuse,calibrated int8 is disabled (P3-a_cal not met),1889.3132103722016,2,,,,1939.6715441980525,0.026654306733995714,True
+lockbox7,I03,swins,288,int8-dynamic,vit,spec,infer,refuse,blind int8 is disabled (P3-a not met),7126.911754772413,2,,,,6508.837965977442,0.08672392896980774,True
+lockbox7,I03,swins,288,int8-dynamic,vit,timed,infer,refuse,calibrated int8 is disabled (P3-a_cal not met),7126.911754772413,2,,,,7438.133037071569,0.0436684630044355,True
+lockbox7,I04,vitb32,320,int8-dynamic,vit,spec,infer,refuse,blind int8 is disabled (P3-a not met),3183.392277280645,2,,,,4194.464507749636,0.3176084322641761,False
+lockbox7,I04,vitb32,320,int8-dynamic,vit,timed,infer,refuse,calibrated int8 is disabled (P3-a_cal not met),3183.392277280645,2,,,,3306.035098513259,0.038525827340819996,True

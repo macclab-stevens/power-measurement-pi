@@ -1,0 +1,7 @@
+base_model,imgsz,params_total
+yolov8l,640,43691520
+mnasnet05,224,2218512
+squeezenet10,224,1248424
+resnext50,224,25028904
+effv2s,224,21458488
+swinv2t,224,28351570

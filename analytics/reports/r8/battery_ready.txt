@@ -1,0 +1,16 @@
+G-cal    PASS  worst 6.6 % vs <= 12.50 % (n 20); P7-2 status of the rows: not met 30  [BATTERY_READY_CALIBRATED]
+G-band   PASS  coverage 83 % (>= 80 %), median half-width 6.5 % (<= 8.3 %) (n 18); P7-2 status of the rows: not met 18  [BATTERY_READY_CALIBRATED]
+G-peak   PASS  coverage 97 % (>= 90 %) (n 58); P7-2 status of the rows: not met 58  [BATTERY_READY_CALIBRATED]
+BATTERY_READY_CALIBRATED: true
+G-blind  PASS  worst 17.1 % vs <= 25.00 % (n 10); P7-2 status of the rows: not applicable 10  [BATTERY_READY_CORE]
+G-band   FAIL  coverage 100 % (>= 80 %), median half-width 12.0 % (<= 8.3 %) (n 9); P7-2 status of the rows: not applicable 9  [BATTERY_READY_CORE]
+G-peak   FAIL  coverage 69 % (>= 90 %) (n 29); P7-2 status of the rows: not applicable 29  [BATTERY_READY_CORE]
+BATTERY_READY_CORE: false
+G-blind  FAIL  not evaluable: no gated spec blind-supported rows of group vit  [BATTERY_READY_VIT]
+G-band   FAIL  not evaluable: no gated spec blind-supported rows of group vit  [BATTERY_READY_VIT]
+G-peak   FAIL  not evaluable: no gated spec blind-supported rows of group vit  [BATTERY_READY_VIT]
+BATTERY_READY_VIT: false
+G-blind  PASS  worst 9.7 % vs <= 25.00 % (n 10); P7-2 status of the rows: not applicable 20  [BATTERY_READY_LLM]
+G-band   FAIL  coverage 100 % (>= 80 %), median half-width 8.4 % (<= 8.3 %) (n 9); P7-2 status of the rows: not applicable 9  [BATTERY_READY_LLM]
+G-peak   PASS  coverage 100 % (>= 90 %) (n 29); P7-2 status of the rows: not applicable 29  [BATTERY_READY_LLM]
+BATTERY_READY_LLM: false

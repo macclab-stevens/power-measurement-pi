@@ -1,0 +1,11 @@
+{
+  "schema": "r9-gp-training-scale-followup-1",
+  "written_utc": "2026-12-08T03:57:12.418204+00:00",
+  "status": "Follow-up development analysis specified after inspecting the primary comparison; not independent confirmation. Primary outputs are retained.",
+  "motivation": "Primary fixed-amplitude GP intervals were excessively wide (median roughly 59-77 percent across vision targets). Its unit-amplitude prior is much larger than observed log-residual variation.",
+  "change": "Use GaussianProcessRegressor normalize_y=True: estimate residual center and scale from the proper-fit configurations only. Keep the same kernels, hyperparameter grid, inner selection objective, splits and calibration procedure.",
+  "forbidden": "No scaling from calibration/test residuals. No further hyperparameter-grid or split changes. No new lab data. No change to R8 flags or accepted LLM result.",
+  "primary_analysis_code_commit": "1deccc1",
+  "primary_predictions_sha256": "15aa7bc0d5a5628e8fe84b23694fe9eecd10036fa86ce8900fc80070189abc3e",
+  "selection": "Report primary and follow-up results together; any candidate chosen from this development study still needs a freshly frozen independent evaluation."
+}

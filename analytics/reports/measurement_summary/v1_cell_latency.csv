@@ -1,0 +1,273 @@
+cell_id,workload_key,workload,mode,cpu_mhz,repeat,batch,imgsz,seq_len,threads,iterations,mean_latency_ms
+effb0_1500_r00,effb0,efficientnet_b0 inference (224 × 224),forward,1500,0,1,224,64,4,199,134.981036
+effb0_1500_r01,effb0,efficientnet_b0 inference (224 × 224),forward,1500,1,1,224,64,4,199,130.5756026080402
+effb0_1500_r02,effb0,efficientnet_b0 inference (224 × 224),forward,1500,2,1,224,64,4,199,129.4329940552764
+effb0_2000_r00,effb0,efficientnet_b0 inference (224 × 224),forward,2000,0,1,224,64,4,199,112.2297627638191
+effb0_2000_r01,effb0,efficientnet_b0 inference (224 × 224),forward,2000,1,1,224,64,4,199,111.66503516582914
+effb0_2000_r02,effb0,efficientnet_b0 inference (224 × 224),forward,2000,2,1,224,64,4,199,112.55750120603014
+effb0_2400_r00,effb0,efficientnet_b0 inference (224 × 224),forward,2400,0,1,224,64,4,199,104.6954472964824
+effb0_2400_r01,effb0,efficientnet_b0 inference (224 × 224),forward,2400,1,1,224,64,4,199,105.4406393165829
+effb0_2400_r02,effb0,efficientnet_b0 inference (224 × 224),forward,2400,2,1,224,64,4,199,103.28473279899498
+effb0_2400_r03,effb0,efficientnet_b0 inference (224 × 224),forward,2400,3,1,224,64,4,199,105.27051719095478
+effb0_2400_r04,effb0,efficientnet_b0 inference (224 × 224),forward,2400,4,1,224,64,4,199,106.27312801005024
+effb0_2400_r05,effb0,efficientnet_b0 inference (224 × 224),forward,2400,5,1,224,64,4,199,103.44746587939697
+effb0_2400_r06,effb0,efficientnet_b0 inference (224 × 224),forward,2400,6,1,224,64,4,199,105.95959183417085
+effb0_2400_r07,effb0,efficientnet_b0 inference (224 × 224),forward,2400,7,1,224,64,4,199,104.42713823115578
+effb0_2400_r08,effb0,efficientnet_b0 inference (224 × 224),forward,2400,8,1,224,64,4,199,104.15889659798995
+effb0_2400_r09,effb0,efficientnet_b0 inference (224 × 224),forward,2400,9,1,224,64,4,199,103.67459580904523
+lm128_1500_r00,lm128,"MiniGPT, sequence 128 prefill",prefill,1500,0,1,640,128,4,999,3.3663025585585586
+lm128_1500_r00,lm128,"MiniGPT, sequence 128 decode",decode,1500,0,1,640,128,4,999,2.1423062802802804
+lm128_1500_r01,lm128,"MiniGPT, sequence 128 prefill",prefill,1500,1,1,640,128,4,999,3.3379323853853857
+lm128_1500_r01,lm128,"MiniGPT, sequence 128 decode",decode,1500,1,1,640,128,4,999,2.1528886846846844
+lm128_1500_r02,lm128,"MiniGPT, sequence 128 prefill",prefill,1500,2,1,640,128,4,999,3.444207986986987
+lm128_1500_r02,lm128,"MiniGPT, sequence 128 decode",decode,1500,2,1,640,128,4,999,2.177871750750751
+lm128_2000_r00,lm128,"MiniGPT, sequence 128 prefill",prefill,2000,0,1,640,128,4,999,2.719092344344344
+lm128_2000_r00,lm128,"MiniGPT, sequence 128 decode",decode,2000,0,1,640,128,4,999,1.6398358288288286
+lm128_2000_r01,lm128,"MiniGPT, sequence 128 prefill",prefill,2000,1,1,640,128,4,999,2.754357457457458
+lm128_2000_r01,lm128,"MiniGPT, sequence 128 decode",decode,2000,1,1,640,128,4,999,1.6871042122122124
+lm128_2000_r02,lm128,"MiniGPT, sequence 128 prefill",prefill,2000,2,1,640,128,4,999,2.6729403763763764
+lm128_2000_r02,lm128,"MiniGPT, sequence 128 decode",decode,2000,2,1,640,128,4,999,1.6391878958958956
+lm128_2400_r00,lm128,"MiniGPT, sequence 128 prefill",prefill,2400,0,1,640,128,4,999,2.348333784784785
+lm128_2400_r00,lm128,"MiniGPT, sequence 128 decode",decode,2400,0,1,640,128,4,999,1.390885184184184
+lm128_2400_r01,lm128,"MiniGPT, sequence 128 prefill",prefill,2400,1,1,640,128,4,999,2.3415220790790787
+lm128_2400_r01,lm128,"MiniGPT, sequence 128 decode",decode,2400,1,1,640,128,4,999,1.4232257457457458
+lm128_2400_r02,lm128,"MiniGPT, sequence 128 prefill",prefill,2400,2,1,640,128,4,999,2.3730472842842842
+lm128_2400_r02,lm128,"MiniGPT, sequence 128 decode",decode,2400,2,1,640,128,4,999,1.4090708528528528
+lm128_2400_r03,lm128,"MiniGPT, sequence 128 prefill",prefill,2400,3,1,640,128,4,999,2.434283279279279
+lm128_2400_r03,lm128,"MiniGPT, sequence 128 decode",decode,2400,3,1,640,128,4,999,1.4298824774774774
+lm128_2400_r04,lm128,"MiniGPT, sequence 128 prefill",prefill,2400,4,1,640,128,4,999,2.3711917527527526
+lm128_2400_r04,lm128,"MiniGPT, sequence 128 decode",decode,2400,4,1,640,128,4,999,1.413263036036036
+lm128_2400_r05,lm128,"MiniGPT, sequence 128 prefill",prefill,2400,5,1,640,128,4,999,2.358265138138138
+lm128_2400_r05,lm128,"MiniGPT, sequence 128 decode",decode,2400,5,1,640,128,4,999,1.4284294684684684
+lm128_2400_r06,lm128,"MiniGPT, sequence 128 prefill",prefill,2400,6,1,640,128,4,999,2.3515195295295293
+lm128_2400_r06,lm128,"MiniGPT, sequence 128 decode",decode,2400,6,1,640,128,4,999,1.3925194224224224
+lm128_2400_r07,lm128,"MiniGPT, sequence 128 prefill",prefill,2400,7,1,640,128,4,999,2.403033767767768
+lm128_2400_r07,lm128,"MiniGPT, sequence 128 decode",decode,2400,7,1,640,128,4,999,1.3791933253253252
+lm128_2400_r08,lm128,"MiniGPT, sequence 128 prefill",prefill,2400,8,1,640,128,4,999,2.3244119089089086
+lm128_2400_r08,lm128,"MiniGPT, sequence 128 decode",decode,2400,8,1,640,128,4,999,1.3891533453453453
+lm128_2400_r09,lm128,"MiniGPT, sequence 128 prefill",prefill,2400,9,1,640,128,4,999,2.394873822822823
+lm128_2400_r09,lm128,"MiniGPT, sequence 128 decode",decode,2400,9,1,640,128,4,999,1.3847536976976977
+lm16_1500_r00,lm16,"MiniGPT, sequence 16 prefill",prefill,1500,0,1,640,16,4,999,2.4704064434434434
+lm16_1500_r00,lm16,"MiniGPT, sequence 16 decode",decode,1500,0,1,640,16,4,999,2.1056430990990993
+lm16_1500_r01,lm16,"MiniGPT, sequence 16 prefill",prefill,1500,1,1,640,16,4,999,2.5414686566566567
+lm16_1500_r01,lm16,"MiniGPT, sequence 16 decode",decode,1500,1,1,640,16,4,999,2.100748925925926
+lm16_1500_r02,lm16,"MiniGPT, sequence 16 prefill",prefill,1500,2,1,640,16,4,999,2.461544034034034
+lm16_1500_r02,lm16,"MiniGPT, sequence 16 decode",decode,1500,2,1,640,16,4,999,2.069765955955956
+lm16_2000_r00,lm16,"MiniGPT, sequence 16 prefill",prefill,2000,0,1,640,16,4,999,1.9543313783783782
+lm16_2000_r00,lm16,"MiniGPT, sequence 16 decode",decode,2000,0,1,640,16,4,999,1.621837057057057
+lm16_2000_r01,lm16,"MiniGPT, sequence 16 prefill",prefill,2000,1,1,640,16,4,999,1.9780712862862861
+lm16_2000_r01,lm16,"MiniGPT, sequence 16 decode",decode,2000,1,1,640,16,4,999,1.6894581411411411
+lm16_2000_r02,lm16,"MiniGPT, sequence 16 prefill",prefill,2000,2,1,640,16,4,999,1.971402717717718
+lm16_2000_r02,lm16,"MiniGPT, sequence 16 decode",decode,2000,2,1,640,16,4,999,1.6489612442442443
+lm16_2400_r00,lm16,"MiniGPT, sequence 16 prefill",prefill,2400,0,1,640,16,4,999,1.7413186326326326
+lm16_2400_r00,lm16,"MiniGPT, sequence 16 decode",decode,2400,0,1,640,16,4,999,1.387465918918919
+lm16_2400_r01,lm16,"MiniGPT, sequence 16 prefill",prefill,2400,1,1,640,16,4,999,1.71816797997998
+lm16_2400_r01,lm16,"MiniGPT, sequence 16 decode",decode,2400,1,1,640,16,4,999,1.4279719689689687
+lm16_2400_r02,lm16,"MiniGPT, sequence 16 prefill",prefill,2400,2,1,640,16,4,999,1.6632665055055056
+lm16_2400_r02,lm16,"MiniGPT, sequence 16 decode",decode,2400,2,1,640,16,4,999,1.3780848148148146
+lm16_2400_r03,lm16,"MiniGPT, sequence 16 prefill",prefill,2400,3,1,640,16,4,999,1.6644983103103104
+lm16_2400_r03,lm16,"MiniGPT, sequence 16 decode",decode,2400,3,1,640,16,4,999,1.3751786226226226
+lm16_2400_r04,lm16,"MiniGPT, sequence 16 prefill",prefill,2400,4,1,640,16,4,999,1.79674883983984
+lm16_2400_r04,lm16,"MiniGPT, sequence 16 decode",decode,2400,4,1,640,16,4,999,1.390523877877878
+lm16_2400_r05,lm16,"MiniGPT, sequence 16 prefill",prefill,2400,5,1,640,16,4,999,1.7619015655655659
+lm16_2400_r05,lm16,"MiniGPT, sequence 16 decode",decode,2400,5,1,640,16,4,999,1.4255374304304305
+lm16_2400_r06,lm16,"MiniGPT, sequence 16 prefill",prefill,2400,6,1,640,16,4,999,1.674525081081081
+lm16_2400_r06,lm16,"MiniGPT, sequence 16 decode",decode,2400,6,1,640,16,4,999,1.38002519019019
+lm16_2400_r07,lm16,"MiniGPT, sequence 16 prefill",prefill,2400,7,1,640,16,4,999,1.7639088038038038
+lm16_2400_r07,lm16,"MiniGPT, sequence 16 decode",decode,2400,7,1,640,16,4,999,1.3826484164164166
+lm16_2400_r08,lm16,"MiniGPT, sequence 16 prefill",prefill,2400,8,1,640,16,4,999,1.6967755195195193
+lm16_2400_r08,lm16,"MiniGPT, sequence 16 decode",decode,2400,8,1,640,16,4,999,1.388540978978979
+lm16_2400_r09,lm16,"MiniGPT, sequence 16 prefill",prefill,2400,9,1,640,16,4,999,1.6922040170170172
+lm16_2400_r09,lm16,"MiniGPT, sequence 16 decode",decode,2400,9,1,640,16,4,999,1.420133801801802
+lm64_1500_r00,lm64,"MiniGPT, sequence 64 prefill",prefill,1500,0,1,640,64,4,999,2.765179212212212
+lm64_1500_r00,lm64,"MiniGPT, sequence 64 decode",decode,1500,0,1,640,64,4,999,2.1815755725725725
+lm64_1500_r01,lm64,"MiniGPT, sequence 64 prefill",prefill,1500,1,1,640,64,4,999,2.757080760760761
+lm64_1500_r01,lm64,"MiniGPT, sequence 64 decode",decode,1500,1,1,640,64,4,999,2.1303585785785786
+lm64_1500_r02,lm64,"MiniGPT, sequence 64 prefill",prefill,1500,2,1,640,64,4,999,2.8003279029029025
+lm64_1500_r02,lm64,"MiniGPT, sequence 64 decode",decode,1500,2,1,640,64,4,999,2.1569302002002
+lm64_2000_r00,lm64,"MiniGPT, sequence 64 prefill",prefill,2000,0,1,640,64,4,999,2.209893048048048
+lm64_2000_r00,lm64,"MiniGPT, sequence 64 decode",decode,2000,0,1,640,64,4,999,1.6739544404404405
+lm64_2000_r01,lm64,"MiniGPT, sequence 64 prefill",prefill,2000,1,1,640,64,4,999,2.29374068968969
+lm64_2000_r01,lm64,"MiniGPT, sequence 64 decode",decode,2000,1,1,640,64,4,999,1.736529104104104
+lm64_2000_r02,lm64,"MiniGPT, sequence 64 prefill",prefill,2000,2,1,640,64,4,999,2.235670915915916
+lm64_2000_r02,lm64,"MiniGPT, sequence 64 decode",decode,2000,2,1,640,64,4,999,1.6618414684684684
+lm64_2400_r00,lm64,"MiniGPT, sequence 64 prefill",prefill,2400,0,1,640,64,4,999,2.021957134134134
+lm64_2400_r00,lm64,"MiniGPT, sequence 64 decode",decode,2400,0,1,640,64,4,999,1.492540097097097
+lm64_2400_r01,lm64,"MiniGPT, sequence 64 prefill",prefill,2400,1,1,640,64,4,999,1.9607684874874873
+lm64_2400_r01,lm64,"MiniGPT, sequence 64 decode",decode,2400,1,1,640,64,4,999,1.4334427747747749
+lm64_2400_r02,lm64,"MiniGPT, sequence 64 prefill",prefill,2400,2,1,640,64,4,999,1.9763171741741743
+lm64_2400_r02,lm64,"MiniGPT, sequence 64 decode",decode,2400,2,1,640,64,4,999,1.466422843843844
+lm64_2400_r03,lm64,"MiniGPT, sequence 64 prefill",prefill,2400,3,1,640,64,4,999,1.892397816816817
+lm64_2400_r03,lm64,"MiniGPT, sequence 64 decode",decode,2400,3,1,640,64,4,999,1.42183008008008
+lm64_2400_r04,lm64,"MiniGPT, sequence 64 prefill",prefill,2400,4,1,640,64,4,999,2.0779859779779777
+lm64_2400_r04,lm64,"MiniGPT, sequence 64 decode",decode,2400,4,1,640,64,4,999,1.4667517327327328
+lm64_2400_r05,lm64,"MiniGPT, sequence 64 prefill",prefill,2400,5,1,640,64,4,999,1.9604602432432432
+lm64_2400_r05,lm64,"MiniGPT, sequence 64 decode",decode,2400,5,1,640,64,4,999,1.4404529919919917
+lm64_2400_r06,lm64,"MiniGPT, sequence 64 prefill",prefill,2400,6,1,640,64,4,999,1.9162017047047049
+lm64_2400_r06,lm64,"MiniGPT, sequence 64 decode",decode,2400,6,1,640,64,4,999,1.4099908048048047
+lm64_2400_r07,lm64,"MiniGPT, sequence 64 prefill",prefill,2400,7,1,640,64,4,999,1.91144309009009
+lm64_2400_r07,lm64,"MiniGPT, sequence 64 decode",decode,2400,7,1,640,64,4,999,1.4469791631631632
+lm64_2400_r08,lm64,"MiniGPT, sequence 64 prefill",prefill,2400,8,1,640,64,4,999,1.9740635535535533
+lm64_2400_r08,lm64,"MiniGPT, sequence 64 decode",decode,2400,8,1,640,64,4,999,1.4801655095095094
+lm64_2400_r09,lm64,"MiniGPT, sequence 64 prefill",prefill,2400,9,1,640,64,4,999,1.9697434004004006
+lm64_2400_r09,lm64,"MiniGPT, sequence 64 decode",decode,2400,9,1,640,64,4,999,1.4030373443443445
+mbv3_1500_r00,mbv3,mobilenet_v3_small inference (224 × 224),forward,1500,0,1,224,64,4,599,42.86122681135225
+mbv3_1500_r01,mbv3,mobilenet_v3_small inference (224 × 224),forward,1500,1,1,224,64,4,599,42.64361578964942
+mbv3_1500_r02,mbv3,mobilenet_v3_small inference (224 × 224),forward,1500,2,1,224,64,4,599,43.61137831385643
+mbv3_2000_r00,mbv3,mobilenet_v3_small inference (224 × 224),forward,2000,0,1,224,64,4,599,35.4365611836394
+mbv3_2000_r01,mbv3,mobilenet_v3_small inference (224 × 224),forward,2000,1,1,224,64,4,599,35.30688380634391
+mbv3_2000_r02,mbv3,mobilenet_v3_small inference (224 × 224),forward,2000,2,1,224,64,4,599,35.47070267111853
+mbv3_2400_r00,mbv3,mobilenet_v3_small inference (224 × 224),forward,2400,0,1,224,64,4,599,31.475103484140238
+mbv3_2400_r01,mbv3,mobilenet_v3_small inference (224 × 224),forward,2400,1,1,224,64,4,599,31.13824450751252
+mbv3_2400_r02,mbv3,mobilenet_v3_small inference (224 × 224),forward,2400,2,1,224,64,4,599,31.71821003839733
+mbv3_2400_r03,mbv3,mobilenet_v3_small inference (224 × 224),forward,2400,3,1,224,64,4,599,31.402018465776294
+mbv3_2400_r04,mbv3,mobilenet_v3_small inference (224 × 224),forward,2400,4,1,224,64,4,599,31.6586874557596
+mbv3_2400_r05,mbv3,mobilenet_v3_small inference (224 × 224),forward,2400,5,1,224,64,4,599,31.168529138564274
+mbv3_2400_r06,mbv3,mobilenet_v3_small inference (224 × 224),forward,2400,6,1,224,64,4,599,31.37850052587646
+mbv3_2400_r07,mbv3,mobilenet_v3_small inference (224 × 224),forward,2400,7,1,224,64,4,599,32.09027053255426
+mbv3_2400_r08,mbv3,mobilenet_v3_small inference (224 × 224),forward,2400,8,1,224,64,4,599,31.645061267111853
+mbv3_2400_r09,mbv3,mobilenet_v3_small inference (224 × 224),forward,2400,9,1,224,64,4,599,31.24838487479132
+resnet18_1500_r00,resnet18,resnet18 inference (224 × 224),forward,1500,0,1,224,64,4,299,102.987285090301
+resnet18_1500_r01,resnet18,resnet18 inference (224 × 224),forward,1500,1,1,224,64,4,299,102.69146021070235
+resnet18_1500_r02,resnet18,resnet18 inference (224 × 224),forward,1500,2,1,224,64,4,299,103.46387106020066
+resnet18_2000_r00,resnet18,resnet18 inference (224 × 224),forward,2000,0,1,224,64,4,299,86.99654275585284
+resnet18_2000_r01,resnet18,resnet18 inference (224 × 224),forward,2000,1,1,224,64,4,299,87.92829391973244
+resnet18_2000_r02,resnet18,resnet18 inference (224 × 224),forward,2000,2,1,224,64,4,299,86.62356293645486
+resnet18_2400_r00,resnet18,resnet18 inference (224 × 224),forward,2400,0,1,224,64,4,299,77.68432304347824
+resnet18_2400_r01,resnet18,resnet18 inference (224 × 224),forward,2400,1,1,224,64,4,299,78.29634966889631
+resnet18_2400_r02,resnet18,resnet18 inference (224 × 224),forward,2400,2,1,224,64,4,299,78.96537216053513
+resnet18_2400_r03,resnet18,resnet18 inference (224 × 224),forward,2400,3,1,224,64,4,299,78.91189134113712
+resnet18_2400_r04,resnet18,resnet18 inference (224 × 224),forward,2400,4,1,224,64,4,299,79.50133924080268
+resnet18_2400_r05,resnet18,resnet18 inference (224 × 224),forward,2400,5,1,224,64,4,299,79.32499206354515
+resnet18_2400_r06,resnet18,resnet18 inference (224 × 224),forward,2400,6,1,224,64,4,299,78.5137700167224
+resnet18_2400_r07,resnet18,resnet18 inference (224 × 224),forward,2400,7,1,224,64,4,299,78.74550515384617
+resnet18_2400_r08,resnet18,resnet18 inference (224 × 224),forward,2400,8,1,224,64,4,299,78.23137979598663
+resnet18_2400_r09,resnet18,resnet18 inference (224 × 224),forward,2400,9,1,224,64,4,299,79.04803606688964
+train_lm64_adam_1500_r00,train_lm64_adam,"MiniGPT training (sequence 64, Adam)",train,1500,0,8,640,64,4,999,16.538333017017017
+train_lm64_adam_1500_r01,train_lm64_adam,"MiniGPT training (sequence 64, Adam)",train,1500,1,8,640,64,4,999,16.470124771771776
+train_lm64_adam_1500_r02,train_lm64_adam,"MiniGPT training (sequence 64, Adam)",train,1500,2,8,640,64,4,999,16.424361386386387
+train_lm64_adam_2000_r00,train_lm64_adam,"MiniGPT training (sequence 64, Adam)",train,2000,0,8,640,64,4,999,13.650491542542541
+train_lm64_adam_2000_r01,train_lm64_adam,"MiniGPT training (sequence 64, Adam)",train,2000,1,8,640,64,4,999,13.617194854854853
+train_lm64_adam_2000_r02,train_lm64_adam,"MiniGPT training (sequence 64, Adam)",train,2000,2,8,640,64,4,999,13.680220382382384
+train_lm64_adam_2400_r00,train_lm64_adam,"MiniGPT training (sequence 64, Adam)",train,2400,0,8,640,64,4,999,12.459281356356357
+train_lm64_adam_2400_r01,train_lm64_adam,"MiniGPT training (sequence 64, Adam)",train,2400,1,8,640,64,4,999,12.334107223223224
+train_lm64_adam_2400_r02,train_lm64_adam,"MiniGPT training (sequence 64, Adam)",train,2400,2,8,640,64,4,999,12.226054376376377
+train_lm64_adam_2400_r03,train_lm64_adam,"MiniGPT training (sequence 64, Adam)",train,2400,3,8,640,64,4,999,12.471255731731732
+train_lm64_adam_2400_r04,train_lm64_adam,"MiniGPT training (sequence 64, Adam)",train,2400,4,8,640,64,4,999,12.202486931931931
+train_lm64_adam_2400_r05,train_lm64_adam,"MiniGPT training (sequence 64, Adam)",train,2400,5,8,640,64,4,999,12.262027932932932
+train_lm64_adam_2400_r06,train_lm64_adam,"MiniGPT training (sequence 64, Adam)",train,2400,6,8,640,64,4,999,12.862144862862861
+train_lm64_adam_2400_r07,train_lm64_adam,"MiniGPT training (sequence 64, Adam)",train,2400,7,8,640,64,4,999,12.25520748148148
+train_lm64_adam_2400_r08,train_lm64_adam,"MiniGPT training (sequence 64, Adam)",train,2400,8,8,640,64,4,999,12.24332517317317
+train_lm64_adam_2400_r09,train_lm64_adam,"MiniGPT training (sequence 64, Adam)",train,2400,9,8,640,64,4,999,12.294493604604602
+train_lm64_sgd_1500_r00,train_lm64_sgd,"MiniGPT training (sequence 64, SGD)",train,1500,0,8,640,64,4,999,14.717022992992995
+train_lm64_sgd_1500_r01,train_lm64_sgd,"MiniGPT training (sequence 64, SGD)",train,1500,1,8,640,64,4,999,14.713372688688688
+train_lm64_sgd_1500_r02,train_lm64_sgd,"MiniGPT training (sequence 64, SGD)",train,1500,2,8,640,64,4,999,14.731018535535535
+train_lm64_sgd_2000_r00,train_lm64_sgd,"MiniGPT training (sequence 64, SGD)",train,2000,0,8,640,64,4,999,12.398389951951952
+train_lm64_sgd_2000_r01,train_lm64_sgd,"MiniGPT training (sequence 64, SGD)",train,2000,1,8,640,64,4,999,12.170920472472472
+train_lm64_sgd_2000_r02,train_lm64_sgd,"MiniGPT training (sequence 64, SGD)",train,2000,2,8,640,64,4,999,12.158003263263263
+train_lm64_sgd_2400_r00,train_lm64_sgd,"MiniGPT training (sequence 64, SGD)",train,2400,0,8,640,64,4,999,10.905636812812812
+train_lm64_sgd_2400_r01,train_lm64_sgd,"MiniGPT training (sequence 64, SGD)",train,2400,1,8,640,64,4,999,11.016778597597597
+train_lm64_sgd_2400_r02,train_lm64_sgd,"MiniGPT training (sequence 64, SGD)",train,2400,2,8,640,64,4,999,10.979532875875876
+train_lm64_sgd_2400_r03,train_lm64_sgd,"MiniGPT training (sequence 64, SGD)",train,2400,3,8,640,64,4,999,10.794898998998999
+train_lm64_sgd_2400_r04,train_lm64_sgd,"MiniGPT training (sequence 64, SGD)",train,2400,4,8,640,64,4,999,10.859973578578577
+train_lm64_sgd_2400_r05,train_lm64_sgd,"MiniGPT training (sequence 64, SGD)",train,2400,5,8,640,64,4,999,11.009992725725727
+train_lm64_sgd_2400_r06,train_lm64_sgd,"MiniGPT training (sequence 64, SGD)",train,2400,6,8,640,64,4,999,11.351566008008009
+train_lm64_sgd_2400_r07,train_lm64_sgd,"MiniGPT training (sequence 64, SGD)",train,2400,7,8,640,64,4,999,10.955552504504505
+train_lm64_sgd_2400_r08,train_lm64_sgd,"MiniGPT training (sequence 64, SGD)",train,2400,8,8,640,64,4,999,10.972738213213214
+train_lm64_sgd_2400_r09,train_lm64_sgd,"MiniGPT training (sequence 64, SGD)",train,2400,9,8,640,64,4,999,10.914790566566568
+train_mbv3_adam_1500_r00,train_mbv3_adam,mobilenet_v3_small training (Adam),train,1500,0,8,128,64,4,149,247.02361427516774
+train_mbv3_adam_1500_r01,train_mbv3_adam,mobilenet_v3_small training (Adam),train,1500,1,8,128,64,4,149,248.77345273825503
+train_mbv3_adam_1500_r02,train_mbv3_adam,mobilenet_v3_small training (Adam),train,1500,2,8,128,64,4,149,250.12595642281877
+train_mbv3_adam_2000_r00,train_mbv3_adam,mobilenet_v3_small training (Adam),train,2000,0,8,128,64,4,149,210.45956469127518
+train_mbv3_adam_2000_r01,train_mbv3_adam,mobilenet_v3_small training (Adam),train,2000,1,8,128,64,4,149,208.6768794765101
+train_mbv3_adam_2000_r02,train_mbv3_adam,mobilenet_v3_small training (Adam),train,2000,2,8,128,64,4,149,213.13590310738255
+train_mbv3_adam_2400_r00,train_mbv3_adam,mobilenet_v3_small training (Adam),train,2400,0,8,128,64,4,149,191.61729197986577
+train_mbv3_adam_2400_r01,train_mbv3_adam,mobilenet_v3_small training (Adam),train,2400,1,8,128,64,4,149,191.86736834228188
+train_mbv3_adam_2400_r02,train_mbv3_adam,mobilenet_v3_small training (Adam),train,2400,2,8,128,64,4,149,190.86128997315436
+train_mbv3_adam_2400_r03,train_mbv3_adam,mobilenet_v3_small training (Adam),train,2400,3,8,128,64,4,149,192.44750276510067
+train_mbv3_adam_2400_r04,train_mbv3_adam,mobilenet_v3_small training (Adam),train,2400,4,8,128,64,4,149,189.24483216778523
+train_mbv3_adam_2400_r05,train_mbv3_adam,mobilenet_v3_small training (Adam),train,2400,5,8,128,64,4,149,190.26653324832213
+train_mbv3_adam_2400_r06,train_mbv3_adam,mobilenet_v3_small training (Adam),train,2400,6,8,128,64,4,149,188.55909803355706
+train_mbv3_adam_2400_r07,train_mbv3_adam,mobilenet_v3_small training (Adam),train,2400,7,8,128,64,4,149,190.5699623624161
+train_mbv3_adam_2400_r08,train_mbv3_adam,mobilenet_v3_small training (Adam),train,2400,8,8,128,64,4,149,192.0066101946309
+train_mbv3_adam_2400_r09,train_mbv3_adam,mobilenet_v3_small training (Adam),train,2400,9,8,128,64,4,149,190.36372166442953
+train_mbv3_sgd_1500_r00,train_mbv3_sgd,mobilenet_v3_small training (SGD),train,1500,0,8,128,64,4,149,231.8102695973154
+train_mbv3_sgd_1500_r01,train_mbv3_sgd,mobilenet_v3_small training (SGD),train,1500,1,8,128,64,4,149,228.30241530201343
+train_mbv3_sgd_1500_r02,train_mbv3_sgd,mobilenet_v3_small training (SGD),train,1500,2,8,128,64,4,149,229.58505675167788
+train_mbv3_sgd_2000_r00,train_mbv3_sgd,mobilenet_v3_small training (SGD),train,2000,0,8,128,64,4,149,193.14661841610734
+train_mbv3_sgd_2000_r01,train_mbv3_sgd,mobilenet_v3_small training (SGD),train,2000,1,8,128,64,4,149,195.87401629530203
+train_mbv3_sgd_2000_r02,train_mbv3_sgd,mobilenet_v3_small training (SGD),train,2000,2,8,128,64,4,149,193.63467242953018
+train_mbv3_sgd_2400_r00,train_mbv3_sgd,mobilenet_v3_small training (SGD),train,2400,0,8,128,64,4,149,173.39557955033555
+train_mbv3_sgd_2400_r01,train_mbv3_sgd,mobilenet_v3_small training (SGD),train,2400,1,8,128,64,4,149,175.3805642348993
+train_mbv3_sgd_2400_r02,train_mbv3_sgd,mobilenet_v3_small training (SGD),train,2400,2,8,128,64,4,149,175.78852397315435
+train_mbv3_sgd_2400_r03,train_mbv3_sgd,mobilenet_v3_small training (SGD),train,2400,3,8,128,64,4,149,175.0065216442953
+train_mbv3_sgd_2400_r04,train_mbv3_sgd,mobilenet_v3_small training (SGD),train,2400,4,8,128,64,4,149,175.07902923489934
+train_mbv3_sgd_2400_r05,train_mbv3_sgd,mobilenet_v3_small training (SGD),train,2400,5,8,128,64,4,149,175.05456746979868
+train_mbv3_sgd_2400_r06,train_mbv3_sgd,mobilenet_v3_small training (SGD),train,2400,6,8,128,64,4,149,174.4537920805369
+train_mbv3_sgd_2400_r07,train_mbv3_sgd,mobilenet_v3_small training (SGD),train,2400,7,8,128,64,4,149,175.07397530872484
+train_mbv3_sgd_2400_r08,train_mbv3_sgd,mobilenet_v3_small training (SGD),train,2400,8,8,128,64,4,149,178.32709392617448
+train_mbv3_sgd_2400_r09,train_mbv3_sgd,mobilenet_v3_small training (SGD),train,2400,9,8,128,64,4,149,176.20471917449663
+train_resnet18_adam_1500_r00,train_resnet18_adam,resnet18 training (Adam),train,1500,0,8,128,64,4,29,1143.6451313448276
+train_resnet18_adam_1500_r01,train_resnet18_adam,resnet18 training (Adam),train,1500,1,8,128,64,4,29,1141.097688275862
+train_resnet18_adam_1500_r02,train_resnet18_adam,resnet18 training (Adam),train,1500,2,8,128,64,4,29,1142.7193355862066
+train_resnet18_adam_2000_r00,train_resnet18_adam,resnet18 training (Adam),train,2000,0,8,128,64,4,29,1005.8688493793104
+train_resnet18_adam_2000_r01,train_resnet18_adam,resnet18 training (Adam),train,2000,1,8,128,64,4,29,1007.0251408620691
+train_resnet18_adam_2000_r02,train_resnet18_adam,resnet18 training (Adam),train,2000,2,8,128,64,4,29,998.4162654137931
+train_resnet18_adam_2400_r00,train_resnet18_adam,resnet18 training (Adam),train,2400,0,8,128,64,4,29,938.6209463103448
+train_resnet18_adam_2400_r01,train_resnet18_adam,resnet18 training (Adam),train,2400,1,8,128,64,4,29,944.4403396551725
+train_resnet18_adam_2400_r02,train_resnet18_adam,resnet18 training (Adam),train,2400,2,8,128,64,4,29,938.2672022758621
+train_resnet18_adam_2400_r03,train_resnet18_adam,resnet18 training (Adam),train,2400,3,8,128,64,4,29,938.3095894827587
+train_resnet18_adam_2400_r04,train_resnet18_adam,resnet18 training (Adam),train,2400,4,8,128,64,4,29,942.3703972068967
+train_resnet18_adam_2400_r05,train_resnet18_adam,resnet18 training (Adam),train,2400,5,8,128,64,4,29,938.9659353793103
+train_resnet18_adam_2400_r06,train_resnet18_adam,resnet18 training (Adam),train,2400,6,8,128,64,4,29,944.6367187586208
+train_resnet18_adam_2400_r07,train_resnet18_adam,resnet18 training (Adam),train,2400,7,8,128,64,4,29,945.3115523793103
+train_resnet18_adam_2400_r08,train_resnet18_adam,resnet18 training (Adam),train,2400,8,8,128,64,4,29,941.0181898275861
+train_resnet18_adam_2400_r09,train_resnet18_adam,resnet18 training (Adam),train,2400,9,8,128,64,4,29,947.0182127931034
+train_resnet18_sgd_1500_r00,train_resnet18_sgd,resnet18 training (SGD),train,1500,0,8,128,64,4,29,1082.7128231724141
+train_resnet18_sgd_1500_r01,train_resnet18_sgd,resnet18 training (SGD),train,1500,1,8,128,64,4,29,1068.7742237931034
+train_resnet18_sgd_1500_r02,train_resnet18_sgd,resnet18 training (SGD),train,1500,2,8,128,64,4,29,1068.9278600689654
+train_resnet18_sgd_2000_r00,train_resnet18_sgd,resnet18 training (SGD),train,2000,0,8,128,64,4,29,935.8425808965517
+train_resnet18_sgd_2000_r01,train_resnet18_sgd,resnet18 training (SGD),train,2000,1,8,128,64,4,29,931.098507137931
+train_resnet18_sgd_2000_r02,train_resnet18_sgd,resnet18 training (SGD),train,2000,2,8,128,64,4,29,935.5904061034482
+train_resnet18_sgd_2400_r00,train_resnet18_sgd,resnet18 training (SGD),train,2400,0,8,128,64,4,29,864.6290133103449
+train_resnet18_sgd_2400_r01,train_resnet18_sgd,resnet18 training (SGD),train,2400,1,8,128,64,4,29,866.9528218275865
+train_resnet18_sgd_2400_r02,train_resnet18_sgd,resnet18 training (SGD),train,2400,2,8,128,64,4,29,862.7110330689655
+train_resnet18_sgd_2400_r03,train_resnet18_sgd,resnet18 training (SGD),train,2400,3,8,128,64,4,29,867.4723640689656
+train_resnet18_sgd_2400_r04,train_resnet18_sgd,resnet18 training (SGD),train,2400,4,8,128,64,4,29,862.2564860689655
+train_resnet18_sgd_2400_r05,train_resnet18_sgd,resnet18 training (SGD),train,2400,5,8,128,64,4,29,867.4637157931036
+train_resnet18_sgd_2400_r06,train_resnet18_sgd,resnet18 training (SGD),train,2400,6,8,128,64,4,29,861.4329106896552
+train_resnet18_sgd_2400_r07,train_resnet18_sgd,resnet18 training (SGD),train,2400,7,8,128,64,4,29,863.0018173793103
+train_resnet18_sgd_2400_r08,train_resnet18_sgd,resnet18 training (SGD),train,2400,8,8,128,64,4,29,865.6679625517241
+train_resnet18_sgd_2400_r09,train_resnet18_sgd,resnet18 training (SGD),train,2400,9,8,128,64,4,29,866.8478637931034
+yolo11n_1500_r00,yolo11n,yolo11n inference (640 × 640),forward,1500,0,1,640,64,4,59,363.46292732203386
+yolo11n_1500_r01,yolo11n,yolo11n inference (640 × 640),forward,1500,1,1,640,64,4,59,363.6306313220339
+yolo11n_1500_r02,yolo11n,yolo11n inference (640 × 640),forward,1500,2,1,640,64,4,59,362.97232786440674
+yolo11n_2000_r00,yolo11n,yolo11n inference (640 × 640),forward,2000,0,1,640,64,4,59,318.45373803389833
+yolo11n_2000_r01,yolo11n,yolo11n inference (640 × 640),forward,2000,1,1,640,64,4,59,315.8821747457627
+yolo11n_2000_r02,yolo11n,yolo11n inference (640 × 640),forward,2000,2,1,640,64,4,59,315.070226661017
+yolo11n_2400_r00,yolo11n,yolo11n inference (640 × 640),forward,2400,0,1,640,64,4,59,289.2818340169492
+yolo11n_2400_r01,yolo11n,yolo11n inference (640 × 640),forward,2400,1,1,640,64,4,59,291.5595525762712
+yolo11n_2400_r02,yolo11n,yolo11n inference (640 × 640),forward,2400,2,1,640,64,4,59,291.2731354576272
+yolo11n_2400_r03,yolo11n,yolo11n inference (640 × 640),forward,2400,3,1,640,64,4,59,289.6643201694916
+yolo11n_2400_r04,yolo11n,yolo11n inference (640 × 640),forward,2400,4,1,640,64,4,59,288.59805947457625
+yolo11n_2400_r05,yolo11n,yolo11n inference (640 × 640),forward,2400,5,1,640,64,4,59,290.0596306271186
+yolo11n_2400_r06,yolo11n,yolo11n inference (640 × 640),forward,2400,6,1,640,64,4,59,290.2736171525424
+yolo11n_2400_r07,yolo11n,yolo11n inference (640 × 640),forward,2400,7,1,640,64,4,59,290.2909398644068
+yolo11n_2400_r08,yolo11n,yolo11n inference (640 × 640),forward,2400,8,1,640,64,4,59,290.8352201186441
+yolo11n_2400_r09,yolo11n,yolo11n inference (640 × 640),forward,2400,9,1,640,64,4,59,292.3781027966101
+yolov8n_1500_r00,yolov8n,yolov8n inference (640 × 640),forward,1500,0,1,640,64,4,59,349.98521813559324
+yolov8n_1500_r01,yolov8n,yolov8n inference (640 × 640),forward,1500,1,1,640,64,4,59,336.8818688474576
+yolov8n_1500_r02,yolov8n,yolov8n inference (640 × 640),forward,1500,2,1,640,64,4,59,336.8583509999999
+yolov8n_2000_r00,yolov8n,yolov8n inference (640 × 640),forward,2000,0,1,640,64,4,59,286.3640876779661
+yolov8n_2000_r01,yolov8n,yolov8n inference (640 × 640),forward,2000,1,1,640,64,4,59,287.14109659322037
+yolov8n_2000_r02,yolov8n,yolov8n inference (640 × 640),forward,2000,2,1,640,64,4,59,287.36842805084746
+yolov8n_2400_r00,yolov8n,yolov8n inference (640 × 640),forward,2400,0,1,640,64,4,59,263.8723471016949
+yolov8n_2400_r01,yolov8n,yolov8n inference (640 × 640),forward,2400,1,1,640,64,4,59,261.05290183050846
+yolov8n_2400_r02,yolov8n,yolov8n inference (640 × 640),forward,2400,2,1,640,64,4,59,263.3960201694915
+yolov8n_2400_r03,yolov8n,yolov8n inference (640 × 640),forward,2400,3,1,640,64,4,59,259.8375517627119
+yolov8n_2400_r04,yolov8n,yolov8n inference (640 × 640),forward,2400,4,1,640,64,4,59,261.4686500847458
+yolov8n_2400_r05,yolov8n,yolov8n inference (640 × 640),forward,2400,5,1,640,64,4,59,261.36377827118645
+yolov8n_2400_r06,yolov8n,yolov8n inference (640 × 640),forward,2400,6,1,640,64,4,59,264.1854846610169
+yolov8n_2400_r07,yolov8n,yolov8n inference (640 × 640),forward,2400,7,1,640,64,4,59,264.037841
+yolov8n_2400_r08,yolov8n,yolov8n inference (640 × 640),forward,2400,8,1,640,64,4,59,261.35788520338986
+yolov8n_2400_r09,yolov8n,yolov8n inference (640 × 640),forward,2400,9,1,640,64,4,59,261.35645988135593

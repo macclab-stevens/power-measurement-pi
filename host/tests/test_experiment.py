@@ -13,13 +13,23 @@ def _cell(cid, rnd=0, mhz=2400):
                                    "--cpu-mhz", str(mhz)]}
 
 
+DEFAULT_RAIL = (
+    0,
+    "bash: warning: setlocale: LC_ALL\n"
+    "     VDD_CORE_A current(0)=1.20000000A\n"
+    "   3V3_SYS_A current(1)=0.14541360A\n"
+    "   3V3_SYS_V volt(9)=3.32209700V\n",
+)
+
+
 class FakeShell:
     def __init__(self, run_rc=None, pi_up=True, temps=("temp=42.0'C",), ping=False,
-                 pi_free_kb=100 * 1024 ** 2, pgrep=None):
+                 pi_free_kb=100 * 1024 ** 2, pgrep=None, rails=None):
         self.pgrep = list(pgrep or [(1, "")])   # (rc, out) per `pgrep` call, the last repeats
         self.run_rc = dict(run_rc or {})    # cell_id -> [rc per attempt]
         self.pi_up_ = pi_up
         self.temps = list(temps)
+        self.rails = list(rails if rails is not None else [DEFAULT_RAIL])
         self.ping_ = ping
         self.pi_free_kb = pi_free_kb
         self.cmds = []
@@ -35,6 +45,8 @@ class FakeShell:
             return 0, ""
         if cmd == "true":
             return (0, "") if self._up() else (255, "down")
+        if cmd.startswith("vcgencmd pmic_read_adc"):
+            return self.rails.pop(0) if len(self.rails) > 1 else self.rails[0]
         if cmd.startswith("vcgencmd"):
             t = self.temps.pop(0) if len(self.temps) > 1 else self.temps[0]
             return 0, "bash: warning: setlocale: LC_ALL\n" + t
@@ -386,7 +398,7 @@ def test_thermal_exit_code_is_thermal_abort_with_json_and_not_retried(tmp_path, 
     assert s["aborted"] is None and calls["align"] == []      # matrix continued; nothing aligned
     assert ex.cell_state(rows)["a_2400_r00"]["attempts"] == 1
     # the start-of-cell thermal gate still ran before the second cell
-    assert sum(1 for k, c in sh.cmds if k == "ssh" and c.startswith("vcgencmd")) == 2
+    assert sum(1 for k, c in sh.cmds if k == "ssh" and c == "vcgencmd measure_temp") == 2
 
 
 def test_thermal_abort_without_json_still_reports_stage(tmp_path):
@@ -405,7 +417,7 @@ def test_soak_cells_are_not_gated_mid_run(tmp_path):
     sh = _SubdirShell()
     o, _ = _orch(tmp_path, sh)
     o.run_cell({**_cell("a"), "family": "soak"}, 1)
-    assert sum(1 for k, c in sh.cmds if k == "ssh" and c.startswith("vcgencmd")) == 1
+    assert sum(1 for k, c in sh.cmds if k == "ssh" and c == "vcgencmd measure_temp") == 1
 
 
 def test_disk_check_thresholds(tmp_path):
@@ -655,3 +667,88 @@ def test_disk_check_retries_one_failed_df_after_10_s(tmp_path):
     o2.sleep = sleeps.append
     assert "could not read" in o2.disk_check(_cell("a")) and sleeps == [10]
     assert sum(1 for c in _ssh_cmds(sh2) if c.startswith("df")) == 2        # exactly one retry
+
+
+# ---- Task G2: 3V3_SYS rail-health gate ---------------------------------------------------------
+def _rail_out(current_str):
+    return (f"     VDD_CORE_A current(0)=1.20000000A\n"
+            f"   3V3_SYS_A current(1)={current_str}A\n"
+            f"   3V3_SYS_V volt(9)=3.32209700V\n")
+
+
+def test_parse_rail_3v3():
+    assert ex.parse_rail_3v3(_rail_out("0.14541360")) == pytest.approx(0.14541360)
+    assert ex.parse_rail_3v3(DEFAULT_RAIL[1]) == pytest.approx(0.14541360)
+    assert ex.parse_rail_3v3("bash: warning: setlocale: LC_ALL\n   VDD_CORE_A current(0)=1.2A\n") is None
+    assert ex.parse_rail_3v3(_rail_out("nan")) is None
+    assert ex.parse_rail_3v3(_rail_out("inf")) is None
+
+
+def test_healthy_cell_records_rail_readings(tmp_path):
+    sh = FakeShell()
+    o, _ = _orch(tmp_path, sh)
+    r = o.run_cell(_cell("a_2400_r00"), 1)
+    assert r["status"] == "ok"
+    assert r["rail_3v3_A"] == 0.1454
+    assert len(r["rail_3v3_reads"]) == 3
+
+
+def test_faulty_rail_aborts_matrix_without_running_or_power_cycling(tmp_path):
+    sh = FakeShell(rails=[(0, _rail_out("0.40305910"))])
+    o, calls = _orch(tmp_path, sh, auto_power_cycle=3)
+    s = o.run([_cell("a_2400_r00"), _cell("b_2400_r00")], max_attempts=2)
+    rows = ex.load_jsonl(tmp_path / "runs" / "results.jsonl")
+    assert len(rows) == 1
+    assert rows[0]["stage"] == "rig_fault"
+    assert rows[0]["attempt"] == 1
+    assert s["aborted"].startswith("rig_fault")
+    assert not any("src/run.py" in c and c.startswith("cd ") for c in _ssh_cmds(sh))
+    assert not any(k == "run" and ("vout_off.py" in " ".join(map(str, c)) or "recorder.py" in " ".join(map(str, c)))
+                   for k, c in sh.cmds)
+    assert calls["align"] == []
+
+
+def test_rail_gate_unreadable_when_two_of_three_reads_fail(tmp_path):
+    sh = FakeShell(rails=[(255, "ssh error"), (255, "ssh error"), (255, "ssh error")])
+    o, _ = _orch(tmp_path, sh)
+    s = o.run([_cell("a_2400_r00"), _cell("b_2400_r00")], max_attempts=2)
+    rows = ex.load_jsonl(tmp_path / "runs" / "results.jsonl")
+    assert len(rows) == 1
+    assert rows[0]["stage"] == "rail"
+    assert rows[0]["rail_3v3_A"] is None
+    assert rows[0]["rail_3v3_reads"] == []
+    assert "0 of 3 reads valid" in rows[0]["error"]
+    assert "last rc=255" in rows[0]["error"]
+    assert s["aborted"].startswith("rail")
+
+    sh2 = FakeShell(rails=[DEFAULT_RAIL, (255, "ssh error"), (255, "ssh error")])
+    o2, _ = _orch(tmp_path / "two", sh2)
+    s2 = o2.run([_cell("a_2400_r00"), _cell("b_2400_r00")], max_attempts=2)
+    rows2 = ex.load_jsonl(tmp_path / "two" / "runs" / "results.jsonl")
+    assert len(rows2) == 1 and rows2[0]["stage"] == "rail"
+    assert "1 of 3 reads valid" in rows2[0]["error"]
+    assert "last rc=255" in rows2[0]["error"]
+    assert s2["aborted"].startswith("rail")
+
+
+def test_rail_gate_passes_with_one_failed_read_out_of_three(tmp_path, monkeypatch):
+    monkeypatch.setattr(ex, "RAIL_READ_GAP_S", 7)
+    sh = FakeShell(rails=[(255, "ssh error"), DEFAULT_RAIL, DEFAULT_RAIL])
+    o, _ = _orch(tmp_path, sh)
+    sleeps = []
+    o.sleep = sleeps.append
+    r = o.run_cell(_cell("a_2400_r00"), 1)
+    assert r["status"] == "ok"
+    assert r["rail_3v3_A"] == 0.1454
+    assert len(r["rail_3v3_reads"]) == 2
+    assert sleeps.count(7) == 2
+
+
+def test_rail_gate_boundary_exact_025_faults_and_02499_passes(tmp_path):
+    sh_fault = FakeShell(rails=[(0, _rail_out("0.25000000"))])
+    r_fault = _orch(tmp_path / "fault", sh_fault)[0].run_cell(_cell("a_2400_r00"), 1)
+    assert r_fault["stage"] == "rig_fault" and r_fault["rail_3v3_A"] == 0.25
+
+    sh_ok = FakeShell(rails=[(0, _rail_out("0.24990000"))])
+    r_ok = _orch(tmp_path / "ok", sh_ok)[0].run_cell(_cell("a_2400_r00"), 1)
+    assert r_ok["status"] == "ok" and r_ok["rail_3v3_A"] == 0.2499

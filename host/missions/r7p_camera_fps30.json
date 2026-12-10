@@ -1,0 +1,10 @@
+{
+ "name": "r7p_camera_fps30",
+ "phases": [
+  {
+   "kind": "camera",
+   "duration_s": 60,
+   "fps": 30
+  }
+ ]
+}

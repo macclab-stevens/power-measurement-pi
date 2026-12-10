@@ -1,0 +1,1263 @@
+{
+  "bundle": {
+    "path": "/home/macc-2026/pi-power-data/derived/models/lockbox6_r7/bundle.pkl",
+    "sha256": "e3e547c1cf28a55bc3954a222659184c153069edc75edb14d98b2fb0d8c6c7b2"
+  },
+  "calibration": {
+    "image": {
+      "flags": [],
+      "offset_ms": 0.9324740178089572,
+      "rel": 0.043493459952942,
+      "scale": 1.0124677126948953,
+      "sha256": "8e961b9ebdb5f5509ad742da9b31072c247e69d3c65f98d21c5acd84b486f37c",
+      "transfer_rel": 0.059908284919777934
+    },
+    "image_file": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/p7/timing_calibration_p7.json",
+      "sha256": "8e961b9ebdb5f5509ad742da9b31072c247e69d3c65f98d21c5acd84b486f37c"
+    },
+    "lm": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/p7/lm_timing_calibration.json",
+      "sha256": "91d1f3021bfd2388f0474716dc8d48d21c09e3a832faa4d2799e42c65202bc82"
+    }
+  },
+  "calibration_files": {
+    "image": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/p7/timing_calibration_p7.json",
+      "sha256": "8e961b9ebdb5f5509ad742da9b31072c247e69d3c65f98d21c5acd84b486f37c"
+    },
+    "lm": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/p7/lm_timing_calibration.json",
+      "sha256": "91d1f3021bfd2388f0474716dc8d48d21c09e3a832faa4d2799e42c65202bc82"
+    }
+  },
+  "code": {
+    "code_sha256": "6f00d6781b13947c7754d7a3fc231b9aa625255cbcbddcb42193e7a3cb3b6016",
+    "commit": "122df806a3dde0a8d4808f59fb878bd898cdbdf2",
+    "config_toml_sha256": "21284806746137e4932b18ddae07cb0fb3772a1c4de57fcc50768fa58aba4b55",
+    "dependency_files": {
+      "analytics/pyproject.toml": "10b2009b1c8e8fa75a2696b6914e73c25e0f1889e8a001bf24c3cb3713babe3a",
+      "analytics/uv.lock": "841412776913b1adaa1df7206de6e121284d07699be3765427f337aa7c891aa3"
+    },
+    "files": {
+      "analytics/calibrated.py": "f1073344d1c90bdc831affed61f0c4eeb21df1b738ce0dda75e284c7f3f026fb",
+      "analytics/calibrated_check.py": "8d6dabc30a1fceabacc5e23fe2b588bb1e05eb8c951469695cb47c5bd43462b4",
+      "analytics/cli.py": "b354efde5cf3265ce0616ddda9be0546ae9518f5c353424bfadc0c5bf28ac243",
+      "analytics/cli_lockbox.py": "ab601271ee35b9815243846d5388c336a69ddf94eb6ebedd8eb61eec43fb03a2",
+      "analytics/cli_report.py": "5b66f03e57ccc191ca759e99f29978080af5e54eb2934161b28f43bac14025d2",
+      "analytics/data.py": "5e174f7f27c779d838fe256770ff5b75e4f62402b26a1d3b44889e1a9db6038d",
+      "analytics/data_sufficiency.py": "7a7afdb2343e8587194c13e7dce6c573b19c7efe63f8b7eb0bb14954c047c893",
+      "analytics/deploy.py": "e81bb0f4eede4961835839824067304596063efab15dbbbcf64e3d5f5ab0df0f",
+      "analytics/derive.py": "2c05df8b360254af4544738fd26da3ebf86ce67a8a6dcf26a86b33cacf8a0cd9",
+      "analytics/eda.py": "f8a47c829229065d92c17435b33897d1cdca7598e6db14325f7cb8c4b2cabec9",
+      "analytics/eda_trace.py": "55c6c385a0e06b8e2cb677c2bd3aa41015943d72f488f0bd6785166d33c15927",
+      "analytics/eda_trace_write.py": "3830ba49a9cae576d70710948a09fb54823125c5ba678b6a6db11a72f3d5d50b",
+      "analytics/eda_write.py": "7e3bdcc0b0349ad852ea136941ce470203ec80e1c480d0f4cdffcc291585c5f6",
+      "analytics/evaluate.py": "60f3bbc0c1b92132c70bbe06a8808c855649f133d32df35a8234b9404fea2573",
+      "analytics/harness.py": "e7d6934e783e4f0b1fb7f401b2e72d4edeaec111713f760925b276d018bd7f74",
+      "analytics/lm.py": "b86683366d168710b6d43a1d57ceefd26b7ab587227ea51d5e91e06c57e485f9",
+      "analytics/lmhold.py": "7e2c4e3d5af530e4ac35fcf08c91375cdf6fedd39755097593c7492ddaa548cb",
+      "analytics/lockbox.py": "12c2df1536d217a730ebf07dc1c5b22bba033896b9b723a9c72414a4ed07c92b",
+      "analytics/lockbox2.py": "06a833bd23afc29d42a066afd5f1dabe1b9e0a121b87bbd5a320b721eeff02c2",
+      "analytics/lockbox3.py": "6b407044d581a55c7b79783455e90ecc5708be58ff49129d7c950183fc543135",
+      "analytics/lockbox4.py": "23faf11eed3c19a03560dc02f5985833a32845cc5b507d90defbd975f8cae2c2",
+      "analytics/lockbox5.py": "d858f9940f0cea046ba9c4ee73ae6eeef446c9050fc358324fd88929ab2d3a17",
+      "analytics/lockbox6.py": "ee5867251aaf95db76d1c7cd6f3fadec78183327c60a9a8a146d83997c9a48c0",
+      "analytics/lockbox_checks.py": "e7be75167125b6677f22dccf36acbf49c63d7b083ba696557cd5fadd1899e3ec",
+      "analytics/lockbox_posthoc.py": "15ba2cce7531a9a95c9a0ecad38d47f4e0055b98fa75653354823ccdaeaa9732",
+      "analytics/lockbox_score.py": "eeb19cedca11adc48912a4435e7eb6b2c08ad99c572244f5f4dbf61aa848c94a",
+      "analytics/mission.py": "51ae1a13852fc5cd0138e3cd97d496a90e6822df0a4cfaeeb32d82ea85f5ad05",
+      "analytics/mode_a.py": "608b4f2a3e988499f9d44c6ebbb84715c3e74c82a7705692abfc4f36c7a52ee6",
+      "analytics/mode_a_extras.py": "bc12d8d82f6806b8ef20ee1bf99abf1a16c087328e7dd48ae37f62da571ea508",
+      "analytics/mode_a_models.py": "a22139aabe36681dca47e9734b38b03684ca04f13d55d8a8f8b394641c3bf21e",
+      "analytics/mode_a_r2_report.py": "25ff54d4e43b269960941c422d8d38199d13475a57b7d1620b7a8bd45b4038df",
+      "analytics/mode_l.py": "e557d6c149948946034b31abe0d809c4ba8304eff2766fe6bcc2d9fc1cec9260",
+      "analytics/mode_l_models.py": "d8fbca7f0e7b588b997082eb7a322f1079dc71bb94f24eebe02fba97e45787a1",
+      "analytics/mode_l_r2_report.py": "f9629cd434792d2f73f91e48d4172c27d75f75f17549fc07f17a89acdaabbcb6",
+      "analytics/mode_l_r3_report.py": "71b3d22086a3d3e25803ce1a98d4ddb848699d5ee1a14d6f782936f37e7aba78",
+      "analytics/opdata.py": "6a34b87182ef7a0e1348264584b8be02db38bb914b5f78352977c156a0360241",
+      "analytics/opsum_lomo.py": "6ea865fe17a62e30860edb922eacbf6cf0ba31bc87f009041b14675651d6e4e4",
+      "analytics/peaks.py": "17c183e4c47656015282ddab7b93a26c3fc717cf37e484e6a7b1734c1bac2f50",
+      "analytics/peripheral.py": "6c3b749278c2f3efdbfd47abaad716f6539a6d09060a645c1a6f1726f5740ad3",
+      "analytics/plotstyle.py": "c5e6427bf250147785d2bcd986d0c9daf75180ca0075996ef8b0c75ddc16834a",
+      "analytics/power_table.py": "a0207cbae0a3b60779c46a063587b7f913c9b6cfb20a9263f9d900c9836da03f",
+      "analytics/qc.py": "d918494d87cddd86969ac1b104d7fe9035782df9b98d7d02cdc18c4493c03e10",
+      "analytics/r4.py": "1d7f8b00d9c845159dedfb7eec9db0b4eb76cb23e516f2121eed3721a0c5b0db",
+      "analytics/r5.py": "f8881b972357a0eb87a7b3279a180a8f846111609ab52ed13f3109c7b9dd4214",
+      "analytics/r6.py": "998cdc1e8ae85304a3c5adbf2ed77344323524d5d78e082c921ad32a3f856097",
+      "analytics/r7.py": "f4b7d3e7e2f2c92fa8e11908982aac52fa9913f5025d8b37e6d3c989ea6ed686",
+      "analytics/r7freeze.py": "cf6f538009b032990a7802a4a8dea20d2514c5d57a7fd011c376387b3592b9a4",
+      "analytics/report.py": "3420e6f612f3c814b5e23ec97bd8881a7ded1096d50e237f0ff321b5836bdda4",
+      "analytics/report_cards.py": "c8f9c35710ada3addce3a6f8e1b9dc53dea124628c8fac4541b5fbf5f085acf3",
+      "analytics/report_figs.py": "4c2ae3100210fb107483724e849bac3a0b59b48cc38c65612efdd15594ea9667",
+      "analytics/report_frozen.py": "1a327daeed58139603bf741a413cd07553028c56c2a7307ae90b9eaffecb411f",
+      "analytics/report_inputs.py": "8d7d0833293b764b7538c858435a0cce56f37dfa6d35bd5426d967c1b90f40ca",
+      "analytics/report_l.py": "679dcc0599ca50be454c65bce5208b03ea350db072bc13230649d543eca1d611",
+      "analytics/report_tables.py": "d90f73bb581e75fcbd05a4012483c2efa2c6b046450ac9a626eda4751e909863",
+      "analytics/report_tables_l.py": "43fd3a22c3f25f3e4f9b57fa2f8c1ac8de5251f3d258cc6cc16bebd25ba320ad",
+      "analytics/runlog.py": "f2f12bdcfb488950dbeea83bb90194e7a48e46ed23c29994f04312b032223c18",
+      "analytics/settings.py": "72a351e29b42c2d66b0156e1e078b53858da650a771f5572159dcb9d4b4c492c",
+      "analytics/splits.py": "e7ef122a4b4ee81320c192042a62e12b1da5e9fffd2f300403b8578b109ad2c5",
+      "analytics/static.py": "d001a8cca6cc560506e194854f9032a754a7f6df5f40def3bdecf7fd5b10baef",
+      "analytics/tables.py": "2cf7e40bec7d7d936ee20fe35262de8a5d3af05e71c1262f391b5489898e6d55",
+      "analytics/tiers.py": "de37f15935facd495bffe2ee0bb2c67cfcc2dce60ffdb33da5ad0b332ba6158e",
+      "analytics/timefix.py": "e7eb111d32db8463b80c7c149bd44f39e160fcde74ab71cf50dce19fe98fc17e",
+      "analytics/windows.py": "738a704e068d77dd84866860ad4fee0d7a04e2519ca70122da79a4f743a0255e"
+    }
+  },
+  "configs": [
+    {
+      "change": "",
+      "group": "core",
+      "id": "L01",
+      "imgsz": 224,
+      "mhz": 2000,
+      "model": "resnet101",
+      "quant": "fp32"
+    },
+    {
+      "change": "",
+      "group": "core",
+      "id": "L02",
+      "imgsz": 224,
+      "mhz": 2400,
+      "model": "regnety16",
+      "quant": "fp32"
+    },
+    {
+      "change": "",
+      "group": "core",
+      "id": "L03",
+      "imgsz": 300,
+      "mhz": 1500,
+      "model": "effb3",
+      "quant": "fp32"
+    },
+    {
+      "change": "",
+      "group": "core",
+      "id": "L04",
+      "imgsz": 224,
+      "mhz": 2400,
+      "model": "wresnet50",
+      "quant": "fp32"
+    },
+    {
+      "change": "",
+      "group": "core",
+      "id": "L05",
+      "imgsz": 512,
+      "mhz": 2400,
+      "model": "yolo12s",
+      "quant": "fp32"
+    },
+    {
+      "change": "",
+      "group": "core",
+      "id": "L06",
+      "imgsz": 288,
+      "mhz": 2000,
+      "model": "resnet50",
+      "quant": "fp32"
+    },
+    {
+      "change": "",
+      "group": "core",
+      "id": "L07",
+      "imgsz": 224,
+      "mhz": 2400,
+      "model": "resnext101",
+      "quant": "int8-static"
+    },
+    {
+      "change": "",
+      "group": "core",
+      "id": "L08",
+      "imgsz": 224,
+      "mhz": 1500,
+      "model": "shufv2x20",
+      "quant": "int8-static"
+    },
+    {
+      "change": "",
+      "group": "core",
+      "id": "L09",
+      "imgsz": 224,
+      "mhz": 2400,
+      "model": "alexnet",
+      "quant": "fp32"
+    },
+    {
+      "change": "",
+      "group": "core",
+      "id": "L10",
+      "imgsz": 224,
+      "mhz": 2000,
+      "model": "alexnet",
+      "quant": "int8-dynamic"
+    },
+    {
+      "change": "",
+      "group": "core",
+      "id": "L11",
+      "imgsz": 224,
+      "mhz": 1500,
+      "model": "vgg16",
+      "quant": "fp32"
+    },
+    {
+      "change": "",
+      "group": "core",
+      "id": "L12",
+      "imgsz": 224,
+      "mhz": 2400,
+      "model": "vgg11",
+      "quant": "int8-dynamic"
+    },
+    {
+      "change": "",
+      "group": "core",
+      "id": "L13",
+      "imgsz": 299,
+      "mhz": 2000,
+      "model": "inceptionv3",
+      "quant": "fp32"
+    },
+    {
+      "change": "",
+      "group": "core",
+      "id": "L14",
+      "imgsz": 299,
+      "mhz": 2400,
+      "model": "inceptionv3",
+      "quant": "int8-static"
+    },
+    {
+      "change": "",
+      "group": "vit",
+      "id": "L15",
+      "imgsz": 224,
+      "mhz": 2000,
+      "model": "swinv2s",
+      "quant": "fp32"
+    },
+    {
+      "change": "",
+      "group": "vit",
+      "id": "L16",
+      "imgsz": 224,
+      "mhz": 1500,
+      "model": "swinb",
+      "quant": "fp32"
+    },
+    {
+      "change": "",
+      "group": "vit",
+      "id": "L17",
+      "imgsz": 320,
+      "mhz": 2400,
+      "model": "vitb16",
+      "quant": "fp32"
+    },
+    {
+      "change": "",
+      "group": "vit",
+      "id": "L18",
+      "imgsz": 288,
+      "mhz": 2000,
+      "model": "maxvitt",
+      "quant": "fp32"
+    },
+    {
+      "change": "",
+      "group": "vit",
+      "id": "L19",
+      "imgsz": 288,
+      "mhz": 2400,
+      "model": "vitb32",
+      "quant": "int8-dynamic"
+    },
+    {
+      "change": "",
+      "group": "vit",
+      "id": "L20",
+      "imgsz": 256,
+      "mhz": 1500,
+      "model": "swint",
+      "quant": "int8-dynamic"
+    }
+  ],
+  "dry_run": false,
+  "exit_checks": {
+    "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/exit_checks.csv",
+    "sha256": "a7598a089cf2098aa2ef0b6d82d69c53e8d5c18fe36b4fc1f2cf2ff197614648"
+  },
+  "expected_mismatches": [],
+  "frozen_at_ns": 1796476253093185364,
+  "holdout_changes": {
+    "lines": [],
+    "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/p7/holdout_changes.md",
+    "sha256": "0589b251d1544ea94d922c5b0cefc81773d1211fa1997eacca4eec8dede6b8bd"
+  },
+  "idle_model": {
+    "path": "/home/macc-2026/pi-power-data/derived/models/lockbox6_r7/idle_model.pkl",
+    "sha256": "8dd8ea5cbeb6d5d530f3ec6f0761b1a6630f163b7cdb58028a286da8aeab59f5"
+  },
+  "idle_model_params": {
+    "per_cpu_key": {
+      "1500": {
+        "n_phases": 28,
+        "r": 0.9768407646870587,
+        "tau_s": 1.0
+      },
+      "2000": {
+        "n_phases": 34,
+        "r": 0.9700969858904223,
+        "tau_s": 1.0
+      },
+      "2400": {
+        "n_phases": 106,
+        "r": 0.9652522437096285,
+        "tau_s": 1.9412981991145475
+      }
+    },
+    "pooled": {
+      "n_phases": 168,
+      "r": 0.9685565450699526,
+      "tau_s": 1.3592350877521973
+    },
+    "q_log": 0.010753044787444644
+  },
+  "inputs": {
+    "hf_config/gemma-3-270m": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/data/hf_configs/gemma-3-270m.json",
+      "sha256": "339710176d77074dd923dfa210cd764806b2a5446808d23907c416c69ead7c53"
+    },
+    "hf_config/qwen2.5-0.5b": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/data/hf_configs/qwen2.5-0.5b.json",
+      "sha256": "479dcf0c5286339e41ad3992cd08ae88a467c4187587936248e2b7c96283484b"
+    },
+    "hf_config/smollm2-135m": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/data/hf_configs/smollm2-135m.json",
+      "sha256": "1d556eab73b69c7f11f64c557a2f9c6f440bd4c6b89bb2584a6b498c92603843"
+    },
+    "hf_config/smollm2-360m": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/data/hf_configs/smollm2-360m.json",
+      "sha256": "34f7801487078de7e434e19162c497e5cc6ff397080e40e8586627cb68a5168a"
+    },
+    "hf_config/tinyllama-1.1b": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/data/hf_configs/tinyllama-1.1b.json",
+      "sha256": "7ef24df4204405995b8a3936355171b0d80f64fc3bc0ca5991158eaa5c75de50"
+    },
+    "lm_model": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/lm_model.json",
+      "sha256": "54926f52e71efbaebfdfaf9acbb83294cac9c6b9989749b590ce6c41cb2619bf"
+    },
+    "lm_table": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/lm_table.csv",
+      "sha256": "c49cac31de7741a1e12387f480869a0417bd942636ae3926d9e9f0f57184a3a3"
+    },
+    "opgraph/alexnet_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/alexnet_224.csv",
+      "sha256": "6641ada70dfed3f915fb9ce31f44e501beb1e5ba540ae233285a78f60d588b46"
+    },
+    "opgraph/effb0_224": {
+      "path": "/home/macc-2026/pi-power-data/r7/opgraph/effb0_224.csv",
+      "sha256": "665f71c0384c3bd14614168c60afeecad9243f06c145b0b95584a5079136e959"
+    },
+    "opgraph/effb3_300": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/effb3_300.csv",
+      "sha256": "90cfe91a4cea30c0d70fcb1ed2b02194e5d7844dccbf9aa41da9b29e0031899e"
+    },
+    "opgraph/inceptionv3_299": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/inceptionv3_299.csv",
+      "sha256": "d7c09e9a4117d0de80697ac33d90dc15d71e8c58ca4ecb9f79d77b27bb2c87cc"
+    },
+    "opgraph/maxvitt_256": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/maxvitt_256.csv",
+      "sha256": "d8f2e7faa8d19cf01b2e8309be6642c1360e231af996d9fc5c70f71663dfcf4f"
+    },
+    "opgraph/maxvitt_288": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/maxvitt_288.csv",
+      "sha256": "882862640c71ebcc7ef36df5505fff65d1a21a8347982d1b210bf4b2d694435e"
+    },
+    "opgraph/mbv3l_224": {
+      "path": "/home/macc-2026/pi-power-data/r7/opgraph/mbv3l_224.csv",
+      "sha256": "2ca3e2f06202089f789e5ad839ca9f1b991fbd2a15ad162ee57e28a16eebc65f"
+    },
+    "opgraph/regnety16_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/regnety16_224.csv",
+      "sha256": "0f53f3fbf08aa6ff4ade12fe9d018ace6e260bdbcaa229b9f231461b467a591c"
+    },
+    "opgraph/resnet101_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/resnet101_224.csv",
+      "sha256": "7326f49493e6699a973437e0bc459991ebe6a6d4e1effaeae5aa56d127cbf035"
+    },
+    "opgraph/resnet50_224": {
+      "path": "/home/macc-2026/pi-power-data/r7/opgraph/resnet50_224.csv",
+      "sha256": "e727fecdf137eb01b161ee91aba0d3903d52801365b76b8f7fcac86220d76ece"
+    },
+    "opgraph/resnet50_288": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/resnet50_288.csv",
+      "sha256": "8a7e19c1f0c3ec12ed57c7b18374332b8cff02bfc299ff1cddd6e4492dbac274"
+    },
+    "opgraph/resnext101_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/resnext101_224.csv",
+      "sha256": "076cb98bb2df2a56f7d7718053261ae97a317a3e3bf81e96bd62f231686f75a7"
+    },
+    "opgraph/resnext101x64_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/resnext101x64_224.csv",
+      "sha256": "e5ae748299eda5407b18991e2d6f6084ff928b27c9ea9d579541e1c979f73b93"
+    },
+    "opgraph/shufv2x15_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/shufv2x15_224.csv",
+      "sha256": "6ca93d0d5f72bee6843cb39b5e013e4cb61898ad0d9c08ea9281acdf8c78d10d"
+    },
+    "opgraph/shufv2x20_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/shufv2x20_224.csv",
+      "sha256": "45bc1683e5facd81365c34edbfc20019414d62ba6fec877c775da36099cb55ef"
+    },
+    "opgraph/swinb_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/swinb_224.csv",
+      "sha256": "500d4d724d64ca7ff7bd691f8cd018034f3ec33e0661b0440714bede9d267333"
+    },
+    "opgraph/swint_224": {
+      "path": "/home/macc-2026/pi-power-data/r7/opgraph/swint_224.csv",
+      "sha256": "7a2123ecd516766463a3a47abbe51141a1796dc692e6a5cdb0033d6bcb8d11fd"
+    },
+    "opgraph/swint_256": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/swint_256.csv",
+      "sha256": "b672eee1bf3d6d9e03109ca57fa05eff5420f2f959bf9e2d43070284ab397488"
+    },
+    "opgraph/swint_288": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/swint_288.csv",
+      "sha256": "d2461d7a1fe50151fefdbf27b1a75490760ecd5069a84f9cf292a45de4f65315"
+    },
+    "opgraph/swinv2s_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/swinv2s_224.csv",
+      "sha256": "eb5972a0f7592f838ec426230f740df165482dec08d0d117e98877e60a3b0f2a"
+    },
+    "opgraph/vgg11_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/vgg11_224.csv",
+      "sha256": "db15f44fe93bd3925db067354752026d37832359fcf8ad9255ba5dcded2dfc54"
+    },
+    "opgraph/vgg16_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/vgg16_224.csv",
+      "sha256": "8e4292e4e03785fbb8eea51842ff9954aec48cd99870a2b2a26530f4bb5921a7"
+    },
+    "opgraph/vitb16_224": {
+      "path": "/home/macc-2026/pi-power-data/r7/opgraph/vitb16_224.csv",
+      "sha256": "47d9bdf454b9ac9fcc8f42c853fb30d2d746b3dba65cdc86ba404684bbcdb38f"
+    },
+    "opgraph/vitb16_320": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/vitb16_320.csv",
+      "sha256": "2cb2a88151c19b21e6d76dabf853da6b71350a4a40f5fea49f7da09bb3362ca5"
+    },
+    "opgraph/vitb32_288": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/vitb32_288.csv",
+      "sha256": "4d7dd66da4661fd56057a97e82b576fc6c8a7433a0ac347743d744ec498f812b"
+    },
+    "opgraph/wresnet50_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/wresnet50_224.csv",
+      "sha256": "440da27241c0ec3a9499b1cdf633f98c3cfa10e7ddd6307c6b5adbbce00579b6"
+    },
+    "opgraph/yolo11s_640": {
+      "path": "/home/macc-2026/pi-power-data/r7/opgraph/yolo11s_640.csv",
+      "sha256": "8108bb8c47d110c6d5cde5667c0025d226c9e5525cfeb9b702b96b5cb4098db1"
+    },
+    "opgraph/yolo12s_512": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/yolo12s_512.csv",
+      "sha256": "15744dc0bdc9c666dd13741aa799dbe2ba5559e229db8b31e2d798ad3a32e134"
+    },
+    "static/alexnet_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/alexnet_224.csv",
+      "sha256": "5a16604dd590530b6659a99962bdad47d6167f46a6524bc611937bf48eb5ab82"
+    },
+    "static/effb3_300.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/effb3_300.csv",
+      "sha256": "738afd0dbb809aeed9b5e1e5d45044de77cb0f9708066519a86fb7d038264be3"
+    },
+    "static/inceptionv3_299.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/inceptionv3_299.csv",
+      "sha256": "d271e40f1a70ef42bd6ecd267091f46efee8d33e2573a87558ca3b7dcd5fff8f"
+    },
+    "static/maxvitt_256.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/maxvitt_256.csv",
+      "sha256": "a44a43b17a858d1e024796e9015f01d76db08f52b078ca57b8ab9f6413674924"
+    },
+    "static/maxvitt_288.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/maxvitt_288.csv",
+      "sha256": "410fb0f56e4023b03ef12b169128693d459e761b58e151363362812d60b85592"
+    },
+    "static/regnety16_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/regnety16_224.csv",
+      "sha256": "5c3d6e4ccd16107343878af8ae141d159c3fea3945a0c4cdee7feb1e749d11dc"
+    },
+    "static/resnet101_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/resnet101_224.csv",
+      "sha256": "b7aa435e44e340aa5ae6f06027ed19c0c81f6c9edb50feccc3dcf3f4eb055b70"
+    },
+    "static/resnet50_288.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/resnet50_288.csv",
+      "sha256": "b0dff60a6fd83217e97f59aae251b871a041f00507f2984554950abe20c994d9"
+    },
+    "static/resnext101_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/resnext101_224.csv",
+      "sha256": "dc71c930111d232d9df83539024d62c63b5acdf6d0d56f5f9ee6c76a94d30dac"
+    },
+    "static/resnext101x64_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/resnext101x64_224.csv",
+      "sha256": "0223d222150c9268f65511cb5dc8d4e6b0c6e1a90db42cab9e9a2988d3b3ca31"
+    },
+    "static/shufv2x15_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/shufv2x15_224.csv",
+      "sha256": "359706d543ad06543213671112d81915075f2a3d15f16dcd318d6b2cde928dbd"
+    },
+    "static/shufv2x20_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/shufv2x20_224.csv",
+      "sha256": "aaec46bed351b7e678e35af1823c014d1c8860851de9e193701b5a91fd7128b4"
+    },
+    "static/swinb_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/swinb_224.csv",
+      "sha256": "0295309870906f95eacb7ac247be73cffbb121cf62d559777fca832963ef7af6"
+    },
+    "static/swint_256.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/swint_256.csv",
+      "sha256": "d12cfc581973ea63fb89947f78c757ce18b9f0697fd93c6e82ceb59650c6f5c4"
+    },
+    "static/swint_288.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/swint_288.csv",
+      "sha256": "66f0185a029ac9a5c9ecd8caae0b06fae33c71bd67b7ce1058ee6b15dc30a6f6"
+    },
+    "static/swinv2s_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/swinv2s_224.csv",
+      "sha256": "76c5f9694c4de7f28033433442b78d3ff254b0ce4e94c96e303dacffd6ba5e88"
+    },
+    "static/vgg11_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/vgg11_224.csv",
+      "sha256": "af0827bb01a7996518130e26d5cebd2171e400cfc733a11a56cb90d2abb061aa"
+    },
+    "static/vgg16_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/vgg16_224.csv",
+      "sha256": "54a62c8a4c22129384927b06884d245313684cf3b37611c1f59d875284ea07b4"
+    },
+    "static/vitb16_320.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/vitb16_320.csv",
+      "sha256": "3396bb736b6697e63856492970a081ad8c3e74598f6ee5ec431407cc01c280d2"
+    },
+    "static/vitb32_288.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/vitb32_288.csv",
+      "sha256": "bf189ff2accc9694e20ced69058074e102c6df8b2a7235ef1a9f1e16e3c4b36e"
+    },
+    "static/wresnet50_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/wresnet50_224.csv",
+      "sha256": "610c3bac91fbc4a46936fbf6b1d780493ec9b0177b7501b456ac88b286cfd7d5"
+    },
+    "static/yolo12s_512.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/yolo12s_512.csv",
+      "sha256": "096c1e0d189b7ee436388d018a19205930886a9f02cef272e2b018c0f99922cf"
+    },
+    "static_flops_l6": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/static_flops_l6.csv",
+      "sha256": "e57308f25c724b5fc87f3b41b3fbb90706014eee0338b7581d140edbf7952f04"
+    },
+    "static_params_l6": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/static_params_l6.csv",
+      "sha256": "1f23951887a0f5931fb8d2b51791d78432f25103893bb41791877e5344b6a79e"
+    }
+  },
+  "lmhold_inputs": {
+    "hf_config": {
+      "danube3-500m": {
+        "path": "/home/macc-2026/Desktop/power-measurement-pi/data/hf_configs/danube3-500m.json",
+        "sha256": "c9ec4c2ae7ad60ed465f6541f8446078d4a150ceeb4af72c665b8dc55da7e146"
+      },
+      "gemma-3-1b": {
+        "path": "/home/macc-2026/Desktop/power-measurement-pi/data/hf_configs/gemma-3-1b.json",
+        "sha256": "708eab7a2d406d0e647306e5262549f5e5765fd1291f36130635fff4b1279909"
+      },
+      "gemma-3-270m": {
+        "path": "/home/macc-2026/Desktop/power-measurement-pi/data/hf_configs/gemma-3-270m.json",
+        "sha256": "339710176d77074dd923dfa210cd764806b2a5446808d23907c416c69ead7c53"
+      },
+      "llama-160m": {
+        "path": "/home/macc-2026/Desktop/power-measurement-pi/data/hf_configs/llama-160m.json",
+        "sha256": "999748a15dcd5eed3a8d6ca972e43e79dbef0611f4b0bcf7c2cbde03f6aa83f6"
+      },
+      "qwen2.5-0.5b": {
+        "path": "/home/macc-2026/Desktop/power-measurement-pi/data/hf_configs/qwen2.5-0.5b.json",
+        "sha256": "479dcf0c5286339e41ad3992cd08ae88a467c4187587936248e2b7c96283484b"
+      },
+      "qwen3-0.6b": {
+        "path": "/home/macc-2026/Desktop/power-measurement-pi/data/hf_configs/qwen3-0.6b.json",
+        "sha256": "660db3b73d788119c04535e48cf9be5f55bc3100841a718637ae695b442f27dd"
+      },
+      "smollm2-135m": {
+        "path": "/home/macc-2026/Desktop/power-measurement-pi/data/hf_configs/smollm2-135m.json",
+        "sha256": "1d556eab73b69c7f11f64c557a2f9c6f440bd4c6b89bb2584a6b498c92603843"
+      },
+      "smollm2-360m": {
+        "path": "/home/macc-2026/Desktop/power-measurement-pi/data/hf_configs/smollm2-360m.json",
+        "sha256": "34f7801487078de7e434e19162c497e5cc6ff397080e40e8586627cb68a5168a"
+      },
+      "tinyllama-1.1b": {
+        "path": "/home/macc-2026/Desktop/power-measurement-pi/data/hf_configs/tinyllama-1.1b.json",
+        "sha256": "7ef24df4204405995b8a3936355171b0d80f64fc3bc0ca5991158eaa5c75de50"
+      }
+    },
+    "profiles": {
+      "G1": {
+        "path": "/home/macc-2026/Desktop/power-measurement-pi/host/missions/G1.json",
+        "sha256": "b307f4168c9bf3eb47e0357044b56c3838a228f397727f2e9d8f394cb0455bf1"
+      },
+      "G2": {
+        "path": "/home/macc-2026/Desktop/power-measurement-pi/host/missions/G2.json",
+        "sha256": "67fcf766ca76f7633ec6cf5bebea1c41b5c335c46add294b0a9576b5e65462c2"
+      },
+      "G3": {
+        "path": "/home/macc-2026/Desktop/power-measurement-pi/host/missions/G3.json",
+        "sha256": "ca2bfbb815466300feb00ddf79fd05c4fdd0bf900211e33c8b923c204c0db833"
+      }
+    }
+  },
+  "load_model": {
+    "path": "/home/macc-2026/pi-power-data/derived/models/lockbox6_r7/load_model.pkl",
+    "sha256": "e3309832a91807c954a6cebaa6d5d242eb93b2c559a3e7c0ec3bbf177a1929e9"
+  },
+  "macs_range": [
+    43421152.0,
+    82806656000.0
+  ],
+  "manifests_p7": {
+    "l6.jsonl": "1cff364e5deefa68d393fbdb3dd184d89c5370a3d232f2291453c4d8d56f5186",
+    "lmgen.jsonl": "917015fedf52e03d5db26800751798e5095d92f72ec6c83e329212b460b91ff1",
+    "lmh.jsonl": "8941c2f3d9b70033c369828d780830bcc315026731b01c41b852cbc69aca2bc2",
+    "m3-radio.jsonl": "a580e0d453fd54be4a59af0cd6ec271cda9269c270fdb76ce2b30ee148fb1727",
+    "m3.jsonl": "05acf3959ced1f8e35246cd3fbbb041f7f2bc2c6591132a36218b3b802b91337"
+  },
+  "margin": 0.25,
+  "matrix_v8": {
+    "path": "/home/macc-2026/Desktop/power-measurement-pi/host/matrix_v8.py",
+    "sha256": "6b42d00f94d207ecaae59418357f6cceba0a8b83912b9362ce6f0bf29221f16d"
+  },
+  "missions": {
+    "M3A": {
+      "cpu_mhz": 2400,
+      "path": "host/missions/M3A.json",
+      "sha256": "bd7bc6854688fe7af9d7917788e891cc64886f907be37b65546db893fa73e71a"
+    },
+    "M3B": {
+      "cpu_mhz": 2000,
+      "path": "host/missions/M3B.json",
+      "sha256": "4022adc2d29cc9a1eb06274fc5419dbbc57ae4ca3a9f937818675518e2f2bef7"
+    },
+    "M3C": {
+      "cpu_mhz": 1500,
+      "path": "host/missions/M3C.json",
+      "sha256": "f2d7249a231729cff323a84ef498f5c961f0af0b7f79f078eed3ef665b5f74ca"
+    }
+  },
+  "mode_a": {
+    "energy_mJ/AUTO_R6": {
+      "macs_range": [
+        43421152.0,
+        82806656000.0
+      ],
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox6_r7/mode_a_energy_mJ.pkl",
+      "qcf": 0.3663998477529562,
+      "qcf_physics": 0.4753232482099268,
+      "sha256": "98d323ab8474a55facb428d6425665c21146b840a1cde1695caaa22faefc921e"
+    },
+    "latency_ms/AUTO_R6": {
+      "macs_range": [
+        43421152.0,
+        82806656000.0
+      ],
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox6_r7/mode_a_latency_ms.pkl",
+      "qcf": 0.3437136911025549,
+      "qcf_physics": 0.5118656801126953,
+      "sha256": "c4b6a016494acad57290ad943b573357d4681d73ebe3b0aa4a34352860500fa8"
+    }
+  },
+  "p7_2_status": {
+    "lmgen": "nominal",
+    "lmhold": "nominal",
+    "lockbox6": "nominal",
+    "mission3": "nominal"
+  },
+  "peak_model": {
+    "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/frozen/peak_model_r7.csv",
+    "sha256": "6c773e0dce770a33b45d53a047e4d0080a0dcbad91feec712807baf42df61c8d"
+  },
+  "peripheral": {
+    "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/peripheral_power.csv",
+    "sha256": "07b46b08d2d087fa393491a005f6ce2f044d694556cebaa71eafbd5fb664dad0"
+  },
+  "power": {
+    "path": "/home/macc-2026/pi-power-data/derived/models/lockbox6_r7/power_mean_P_W.pkl",
+    "qcf": 0.06564462579365227,
+    "sha256": "8e8501acd8e63200e83fda9cc098bcc56dc797a7517e519b098d37ee84729e9e"
+  },
+  "predictions": {
+    "expected": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/frozen/expected_vs_frozen_tiers.csv",
+      "sha256": "a774db26f82f55bad74d376c13c64a98e8cd370f4abf31d2c6f61a215a7c33c8"
+    },
+    "mission": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/frozen/mission3_predictions.csv",
+      "sha256": "432e40870c0fdfdc995371983ef4a549c67b99d601052ec6860747dbc3f04974"
+    },
+    "peaks": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/frozen/peak_predictions.csv",
+      "sha256": "4ab0f9c46d53a9a8c2a35d45dc371de1f4a145fb1fb4fafa197cd2721252a273"
+    },
+    "pred": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/frozen/lockbox6_predictions.csv",
+      "sha256": "5ee0cbf570547452dd68c2a8487568031a254d60a8967e20eb9d0637a5a43819"
+    }
+  },
+  "prereg_commit": "2852555457d39d77853e3e071fb1389ca639de7b",
+  "protocol_commit": "58d64e524279359f3f97f787b9f9abdea850008f",
+  "rig": "nov2026",
+  "rules": {
+    "capped_families": [
+      "vit",
+      "swin",
+      "maxvit"
+    ],
+    "fp16_enabled": false,
+    "int8_enabled": false,
+    "llm_blind_candidate": false,
+    "llm_calibrated_enabled": true,
+    "margin": 0.25,
+    "peripheral_reproducible": {
+      "camera|15|||1500": true,
+      "camera|15|||2400": true,
+      "camera|30|||1500": true,
+      "camera|30|||2400": true,
+      "camera|5|||1500": true,
+      "camera|5|||2400": true,
+      "radio||idle|0|2400": true,
+      "radio||tx|1|2400": true,
+      "radio||tx|20|2400": true,
+      "radio||tx|5|2400": true
+    },
+    "schema": "r7-p7-rules-1",
+    "statuses": {
+      "P3-a": "not met",
+      "P3-b": "not met",
+      "P4-a": "not met",
+      "P4-b": "met",
+      "P4-c": "met",
+      "P5-a": "met"
+    },
+    "train_precisions": [
+      "fp32"
+    ],
+    "vit_supported": false
+  },
+  "rules_json": {
+    "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/frozen/rules.json",
+    "sha256": "15c2070726a26ec9be4e1fd48ea6a56095b4ad2a30cbd5fdb62594819746c1aa"
+  },
+  "schema": "r7-p7-lockbox6-freeze-1",
+  "sealed_manifest": {
+    "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/frozen/p7_sealed_manifest.sha256",
+    "sha256": "240e9540f0f5173d6f7bc600d77621c43b40d224f5372acee3a7e1ab6e283224"
+  },
+  "sealed_sha": "240e9540f0f5173d6f7bc600d77621c43b40d224f5372acee3a7e1ab6e283224",
+  "seed": 20261122,
+  "seen_family": {
+    "L01": true,
+    "L02": true,
+    "L03": true,
+    "L04": true,
+    "L05": true,
+    "L06": true,
+    "L07": true,
+    "L08": true,
+    "L09": false,
+    "L10": false,
+    "L11": false,
+    "L12": false,
+    "L13": false,
+    "L14": false,
+    "L15": true,
+    "L16": true,
+    "L17": true,
+    "L18": true,
+    "L19": true,
+    "L20": true
+  },
+  "seen_model": {
+    "energy_mJ/AUTO_R6": {
+      "macs_range": [
+        43421152.0,
+        82806656000.0
+      ],
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox6_r7/seen_model_energy_mJ.pkl",
+      "qcf": 1.0436479252730537,
+      "qcf_physics": 1.2743274230446344,
+      "sha256": "2b13f5659bdcbf6aa8ab093a0363cab7ec88be1b5017ff06ddba15187d55dc4d"
+    },
+    "latency_ms/AUTO_R6": {
+      "macs_range": [
+        43421152.0,
+        82806656000.0
+      ],
+      "path": "/home/macc-2026/pi-power-data/derived/models/lockbox6_r7/seen_model_latency_ms.pkl",
+      "qcf": 1.0361903450284995,
+      "qcf_physics": 1.231837692328909,
+      "sha256": "af320762b943b2026526078106613eeac20fbf526f248af54232c851bb7298c2"
+    }
+  },
+  "static": {
+    "opgraph/alexnet_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/alexnet_224.csv",
+      "sha256": "6641ada70dfed3f915fb9ce31f44e501beb1e5ba540ae233285a78f60d588b46"
+    },
+    "opgraph/effb0_224": {
+      "path": "/home/macc-2026/pi-power-data/r7/opgraph/effb0_224.csv",
+      "sha256": "665f71c0384c3bd14614168c60afeecad9243f06c145b0b95584a5079136e959"
+    },
+    "opgraph/effb3_300": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/effb3_300.csv",
+      "sha256": "90cfe91a4cea30c0d70fcb1ed2b02194e5d7844dccbf9aa41da9b29e0031899e"
+    },
+    "opgraph/inceptionv3_299": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/inceptionv3_299.csv",
+      "sha256": "d7c09e9a4117d0de80697ac33d90dc15d71e8c58ca4ecb9f79d77b27bb2c87cc"
+    },
+    "opgraph/maxvitt_256": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/maxvitt_256.csv",
+      "sha256": "d8f2e7faa8d19cf01b2e8309be6642c1360e231af996d9fc5c70f71663dfcf4f"
+    },
+    "opgraph/maxvitt_288": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/maxvitt_288.csv",
+      "sha256": "882862640c71ebcc7ef36df5505fff65d1a21a8347982d1b210bf4b2d694435e"
+    },
+    "opgraph/mbv3l_224": {
+      "path": "/home/macc-2026/pi-power-data/r7/opgraph/mbv3l_224.csv",
+      "sha256": "2ca3e2f06202089f789e5ad839ca9f1b991fbd2a15ad162ee57e28a16eebc65f"
+    },
+    "opgraph/regnety16_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/regnety16_224.csv",
+      "sha256": "0f53f3fbf08aa6ff4ade12fe9d018ace6e260bdbcaa229b9f231461b467a591c"
+    },
+    "opgraph/resnet101_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/resnet101_224.csv",
+      "sha256": "7326f49493e6699a973437e0bc459991ebe6a6d4e1effaeae5aa56d127cbf035"
+    },
+    "opgraph/resnet50_224": {
+      "path": "/home/macc-2026/pi-power-data/r7/opgraph/resnet50_224.csv",
+      "sha256": "e727fecdf137eb01b161ee91aba0d3903d52801365b76b8f7fcac86220d76ece"
+    },
+    "opgraph/resnet50_288": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/resnet50_288.csv",
+      "sha256": "8a7e19c1f0c3ec12ed57c7b18374332b8cff02bfc299ff1cddd6e4492dbac274"
+    },
+    "opgraph/resnext101_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/resnext101_224.csv",
+      "sha256": "076cb98bb2df2a56f7d7718053261ae97a317a3e3bf81e96bd62f231686f75a7"
+    },
+    "opgraph/resnext101x64_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/resnext101x64_224.csv",
+      "sha256": "e5ae748299eda5407b18991e2d6f6084ff928b27c9ea9d579541e1c979f73b93"
+    },
+    "opgraph/shufv2x15_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/shufv2x15_224.csv",
+      "sha256": "6ca93d0d5f72bee6843cb39b5e013e4cb61898ad0d9c08ea9281acdf8c78d10d"
+    },
+    "opgraph/shufv2x20_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/shufv2x20_224.csv",
+      "sha256": "45bc1683e5facd81365c34edbfc20019414d62ba6fec877c775da36099cb55ef"
+    },
+    "opgraph/swinb_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/swinb_224.csv",
+      "sha256": "500d4d724d64ca7ff7bd691f8cd018034f3ec33e0661b0440714bede9d267333"
+    },
+    "opgraph/swint_224": {
+      "path": "/home/macc-2026/pi-power-data/r7/opgraph/swint_224.csv",
+      "sha256": "7a2123ecd516766463a3a47abbe51141a1796dc692e6a5cdb0033d6bcb8d11fd"
+    },
+    "opgraph/swint_256": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/swint_256.csv",
+      "sha256": "b672eee1bf3d6d9e03109ca57fa05eff5420f2f959bf9e2d43070284ab397488"
+    },
+    "opgraph/swint_288": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/swint_288.csv",
+      "sha256": "d2461d7a1fe50151fefdbf27b1a75490760ecd5069a84f9cf292a45de4f65315"
+    },
+    "opgraph/swinv2s_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/swinv2s_224.csv",
+      "sha256": "eb5972a0f7592f838ec426230f740df165482dec08d0d117e98877e60a3b0f2a"
+    },
+    "opgraph/vgg11_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/vgg11_224.csv",
+      "sha256": "db15f44fe93bd3925db067354752026d37832359fcf8ad9255ba5dcded2dfc54"
+    },
+    "opgraph/vgg16_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/vgg16_224.csv",
+      "sha256": "8e4292e4e03785fbb8eea51842ff9954aec48cd99870a2b2a26530f4bb5921a7"
+    },
+    "opgraph/vitb16_224": {
+      "path": "/home/macc-2026/pi-power-data/r7/opgraph/vitb16_224.csv",
+      "sha256": "47d9bdf454b9ac9fcc8f42c853fb30d2d746b3dba65cdc86ba404684bbcdb38f"
+    },
+    "opgraph/vitb16_320": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/vitb16_320.csv",
+      "sha256": "2cb2a88151c19b21e6d76dabf853da6b71350a4a40f5fea49f7da09bb3362ca5"
+    },
+    "opgraph/vitb32_288": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/vitb32_288.csv",
+      "sha256": "4d7dd66da4661fd56057a97e82b576fc6c8a7433a0ac347743d744ec498f812b"
+    },
+    "opgraph/wresnet50_224": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/wresnet50_224.csv",
+      "sha256": "440da27241c0ec3a9499b1cdf633f98c3cfa10e7ddd6307c6b5adbbce00579b6"
+    },
+    "opgraph/yolo11s_640": {
+      "path": "/home/macc-2026/pi-power-data/r7/opgraph/yolo11s_640.csv",
+      "sha256": "8108bb8c47d110c6d5cde5667c0025d226c9e5525cfeb9b702b96b5cb4098db1"
+    },
+    "opgraph/yolo12s_512": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_opgraph/yolo12s_512.csv",
+      "sha256": "15744dc0bdc9c666dd13741aa799dbe2ba5559e229db8b31e2d798ad3a32e134"
+    },
+    "static/alexnet_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/alexnet_224.csv",
+      "sha256": "5a16604dd590530b6659a99962bdad47d6167f46a6524bc611937bf48eb5ab82"
+    },
+    "static/effb3_300.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/effb3_300.csv",
+      "sha256": "738afd0dbb809aeed9b5e1e5d45044de77cb0f9708066519a86fb7d038264be3"
+    },
+    "static/inceptionv3_299.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/inceptionv3_299.csv",
+      "sha256": "d271e40f1a70ef42bd6ecd267091f46efee8d33e2573a87558ca3b7dcd5fff8f"
+    },
+    "static/maxvitt_256.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/maxvitt_256.csv",
+      "sha256": "a44a43b17a858d1e024796e9015f01d76db08f52b078ca57b8ab9f6413674924"
+    },
+    "static/maxvitt_288.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/maxvitt_288.csv",
+      "sha256": "410fb0f56e4023b03ef12b169128693d459e761b58e151363362812d60b85592"
+    },
+    "static/regnety16_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/regnety16_224.csv",
+      "sha256": "5c3d6e4ccd16107343878af8ae141d159c3fea3945a0c4cdee7feb1e749d11dc"
+    },
+    "static/resnet101_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/resnet101_224.csv",
+      "sha256": "b7aa435e44e340aa5ae6f06027ed19c0c81f6c9edb50feccc3dcf3f4eb055b70"
+    },
+    "static/resnet50_288.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/resnet50_288.csv",
+      "sha256": "b0dff60a6fd83217e97f59aae251b871a041f00507f2984554950abe20c994d9"
+    },
+    "static/resnext101_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/resnext101_224.csv",
+      "sha256": "dc71c930111d232d9df83539024d62c63b5acdf6d0d56f5f9ee6c76a94d30dac"
+    },
+    "static/resnext101x64_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/resnext101x64_224.csv",
+      "sha256": "0223d222150c9268f65511cb5dc8d4e6b0c6e1a90db42cab9e9a2988d3b3ca31"
+    },
+    "static/shufv2x15_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/shufv2x15_224.csv",
+      "sha256": "359706d543ad06543213671112d81915075f2a3d15f16dcd318d6b2cde928dbd"
+    },
+    "static/shufv2x20_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/shufv2x20_224.csv",
+      "sha256": "aaec46bed351b7e678e35af1823c014d1c8860851de9e193701b5a91fd7128b4"
+    },
+    "static/swinb_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/swinb_224.csv",
+      "sha256": "0295309870906f95eacb7ac247be73cffbb121cf62d559777fca832963ef7af6"
+    },
+    "static/swint_256.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/swint_256.csv",
+      "sha256": "d12cfc581973ea63fb89947f78c757ce18b9f0697fd93c6e82ceb59650c6f5c4"
+    },
+    "static/swint_288.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/swint_288.csv",
+      "sha256": "66f0185a029ac9a5c9ecd8caae0b06fae33c71bd67b7ce1058ee6b15dc30a6f6"
+    },
+    "static/swinv2s_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/swinv2s_224.csv",
+      "sha256": "76c5f9694c4de7f28033433442b78d3ff254b0ce4e94c96e303dacffd6ba5e88"
+    },
+    "static/vgg11_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/vgg11_224.csv",
+      "sha256": "af0827bb01a7996518130e26d5cebd2171e400cfc733a11a56cb90d2abb061aa"
+    },
+    "static/vgg16_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/vgg16_224.csv",
+      "sha256": "54a62c8a4c22129384927b06884d245313684cf3b37611c1f59d875284ea07b4"
+    },
+    "static/vitb16_320.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/vitb16_320.csv",
+      "sha256": "3396bb736b6697e63856492970a081ad8c3e74598f6ee5ec431407cc01c280d2"
+    },
+    "static/vitb32_288.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/vitb32_288.csv",
+      "sha256": "bf189ff2accc9694e20ced69058074e102c6df8b2a7235ef1a9f1e16e3c4b36e"
+    },
+    "static/wresnet50_224.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/wresnet50_224.csv",
+      "sha256": "610c3bac91fbc4a46936fbf6b1d780493ec9b0177b7501b456ac88b286cfd7d5"
+    },
+    "static/yolo12s_512.csv": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/lockbox6_static/yolo12s_512.csv",
+      "sha256": "096c1e0d189b7ee436388d018a19205930886a9f02cef272e2b018c0f99922cf"
+    },
+    "static_flops_l6": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/static_flops_l6.csv",
+      "sha256": "e57308f25c724b5fc87f3b41b3fbb90706014eee0338b7581d140edbf7952f04"
+    },
+    "static_params_l6": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/static_params_l6.csv",
+      "sha256": "1f23951887a0f5931fb8d2b51791d78432f25103893bb41791877e5344b6a79e"
+    }
+  },
+  "swap_model": {
+    "path": "/home/macc-2026/pi-power-data/derived/models/lockbox6_r7/swap_model.pkl",
+    "sha256": "a1140337caa71aae224021bd4e32a12aca24400396bdcecf4f2990d4b4738f03"
+  },
+  "swap_training_cells": [
+    "mission2_Q1_2400_r00",
+    "mission2_Q1_2400_r01",
+    "mission2_Q1_2400_r02",
+    "mission2_Q2_2400_r00",
+    "mission2_Q2_2400_r01",
+    "mission2_Q2_2400_r02",
+    "mission2_Q3_2000_r00",
+    "mission2_Q3_2000_r01",
+    "mission2_Q3_2000_r02",
+    "mission_P1_2400_r00",
+    "mission_P1_2400_r01",
+    "mission_P1_2400_r02",
+    "mission_P2_2400_r00",
+    "mission_P2_2400_r01",
+    "mission_P2_2400_r02",
+    "mission_P3_2400_r00",
+    "mission_P3_2400_r01",
+    "mission_P3_2400_r02",
+    "v6_T1_1500_r00",
+    "v6_T1_1500_r01",
+    "v6_T1_2000_r00",
+    "v6_T1_2000_r01",
+    "v6_T1_2400_r00",
+    "v6_T1_2400_r01"
+  ],
+  "table": {
+    "base_models": [
+      "convnexts",
+      "convnextt",
+      "densenet121",
+      "effb0",
+      "effb1",
+      "effb2",
+      "effv2s",
+      "googlenet",
+      "maxvitt",
+      "mbv2",
+      "mbv3",
+      "mbv3l",
+      "mnasnet05",
+      "mnasnet10",
+      "regnetx400",
+      "regnety800",
+      "resnet18",
+      "resnet34",
+      "resnet50",
+      "resnext50",
+      "shufv2",
+      "shufv2x05",
+      "shufv2x15",
+      "squeezenet10",
+      "squeezenet11",
+      "swins",
+      "swint",
+      "swinv2t",
+      "vitb16",
+      "vitb32",
+      "vitl32",
+      "yolo11m",
+      "yolo11n",
+      "yolo11s",
+      "yolo12m",
+      "yolo12n",
+      "yolo12s",
+      "yolov8l",
+      "yolov8m",
+      "yolov8n",
+      "yolov8s"
+    ],
+    "ingest_table": {
+      "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/mode_a_configs_r7.csv",
+      "sha256": "de51917289dd37049f6ea7c64be3cbf47902a3562e933712a0ac0f352a27281a"
+    },
+    "n_configs": 159,
+    "n_models": 41,
+    "path": "/home/macc-2026/Desktop/power-measurement-pi/analytics/reports/r7/frozen/mode_a_configs_r7f.csv",
+    "sha256": "10cac8236a286d6ae405bfc1e7dced459c215bddb247d6aec0da25874b792919"
+  },
+  "threshold": 2.996986079494865,
+  "tier_counts": [
+    {
+      "n": 6,
+      "request": "spec",
+      "role": "gated",
+      "tier": "blind-supported"
+    },
+    {
+      "n": 7,
+      "request": "spec",
+      "role": "exploratory",
+      "tier": "refuse"
+    },
+    {
+      "n": 7,
+      "request": "spec",
+      "role": "exploratory",
+      "tier": "wide"
+    },
+    {
+      "n": 9,
+      "request": "timed",
+      "role": "gated",
+      "tier": "calibrated"
+    },
+    {
+      "n": 7,
+      "request": "timed",
+      "role": "exploratory",
+      "tier": "refuse"
+    },
+    {
+      "n": 4,
+      "request": "timed",
+      "role": "exploratory",
+      "tier": "wide"
+    }
+  ],
+  "timing": {
+    "images": {
+      "dir": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images",
+      "files": {
+        "alexnet|224|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/alexnet_224_cpu2400_fp32_t4_b1.json",
+          "sha256": "41b634e4a2c724a55aabd0665e64bbfd265aea4aadd84775108933696b3d34c2"
+        },
+        "alexnet|224|int8-dynamic": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/alexnet_224_cpu2000_int8-dynamic_t4_b1.json",
+          "sha256": "c899ba3033278cc964af96fc0ed32bc5c62d8e9f2739d917d3c850c6d7d4b2b5"
+        },
+        "effb3|300|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/effb3_300_cpu1500_fp32_t4_b1.json",
+          "sha256": "a089c27cbca626b5e3e3df7149e1561133abc0cee1c9f367c014aab68bd1002c"
+        },
+        "inceptionv3|299|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/inceptionv3_299_cpu2000_fp32_t4_b1.json",
+          "sha256": "65f2e20b03408ecac6150fd6733b3633e969396a17a0b1f9b7c6376e45b45356"
+        },
+        "inceptionv3|299|int8-static": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/inceptionv3_299_cpu2400_int8-static_t4_b1.json",
+          "sha256": "c1a824b963a016b57e7877b592f4bafc342f735f2d0b932ac9fa1a8a417feed1"
+        },
+        "maxvitt|288|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/maxvitt_288_cpu2000_fp32_t4_b1.json",
+          "sha256": "d20008ade246251094ba020fb5def68e5c680d5396762613c07b13d63048cbc5"
+        },
+        "regnety16|224|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/regnety16_224_cpu2400_fp32_t4_b1.json",
+          "sha256": "67be0a8b3b2c8f87f5dbcc401225c2dc73cdc696f877ab414b68c39a421dbba4"
+        },
+        "resnet101|224|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/resnet101_224_cpu2000_fp32_t4_b1.json",
+          "sha256": "50966395aae5e1f54e916e7d8553e1f1cb4c71d00deb021ba2555ec4e55041b8"
+        },
+        "resnet50|288|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/resnet50_288_cpu2000_fp32_t4_b1.json",
+          "sha256": "1816fe128f67a44a0a5095c5e787f92f497668ab063a9b7a5c9add7636d2e199"
+        },
+        "resnext101|224|int8-static": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/resnext101_224_cpu2400_int8-static_t4_b1.json",
+          "sha256": "2de43275646889318ef9a0755e5a3bef2a834cd2d20ea17fece2cacd55301e07"
+        },
+        "shufv2x20|224|int8-static": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/shufv2x20_224_cpu1500_int8-static_t4_b1.json",
+          "sha256": "25363944cc5971a22a036e5ba086a1ac3e9f49e9377ee8e64b4a68e93144a1dd"
+        },
+        "swinb|224|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/swinb_224_cpu1500_fp32_t4_b1.json",
+          "sha256": "c86fabaec6d033e413a6e64ad36811f9ad7dfeeae29d37049f21eaae3eca08b6"
+        },
+        "swint|256|int8-dynamic": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/swint_256_cpu1500_int8-dynamic_t4_b1.json",
+          "sha256": "c2f1c54abbc16c8cf86c63a3c9b2e60b7ff3366fd9b53168c4e6b9838a8713da"
+        },
+        "swinv2s|224|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/swinv2s_224_cpu2000_fp32_t4_b1.json",
+          "sha256": "190c64d01f07aa3aa79ec95ce18ac7a98a2e7a477dd1905d9672c438a0f4c692"
+        },
+        "vgg11|224|int8-dynamic": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/vgg11_224_cpu2400_int8-dynamic_t4_b1.json",
+          "sha256": "6ca41aa687655a1408a5b3eaee1c4085461b5ce72c96080fae9c83c8e52e0b11"
+        },
+        "vgg16|224|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/vgg16_224_cpu1500_fp32_t4_b1.json",
+          "sha256": "400efbbf11fd58843304eba76f8e460e2af1bad7a08383c295aca6b3358405ab"
+        },
+        "vitb16|320|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/vitb16_320_cpu2400_fp32_t4_b1.json",
+          "sha256": "fa51750d0ad69c133e491e0f7fcc32e3f8023dff1cd5b442ac165104e8475949"
+        },
+        "vitb32|288|int8-dynamic": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/vitb32_288_cpu2400_int8-dynamic_t4_b1.json",
+          "sha256": "1e416f818d99f2089cc3f3b1799e905caba9cf0d5174cb3db8a9623a21c1332f"
+        },
+        "wresnet50|224|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/wresnet50_224_cpu2400_fp32_t4_b1.json",
+          "sha256": "ddf2c558c1af40633aa22c4cd05800cf455e8b0ab474a0121187c23af93a9ff8"
+        },
+        "yolo12s|512|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/images/yolo12s_512_cpu2400_fp32_t4_b1.json",
+          "sha256": "63240f8b22f9b7639f5dbd9ced8ae374bbd03cf86917b159b3a4bc051019e323"
+        }
+      }
+    },
+    "missions": {
+      "dir": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/missions",
+      "files": {
+        "effb0|224|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/missions/effb0_224_cpu1500_fp32_t4_b1.json",
+          "sha256": "879af0b1986ae288c5d8612e43aeaacb9f687c6aea0d21011231c034e93c32db"
+        },
+        "mbv3l|224|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/missions/mbv3l_224_cpu2400_fp32_t4_b1.json",
+          "sha256": "fcb0d45ce1af60aa7e46486236f15d18f20de60c416cafcd58d54919b4c3147a"
+        },
+        "resnet50|224|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/missions/resnet50_224_cpu1500_fp32_t4_b1.json",
+          "sha256": "c9e95962b029c30c92a10495deffd1ee114c190d3728b7548fcf0155fe2f62ca"
+        },
+        "swint|224|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/missions/swint_224_cpu2000_fp32_t4_b1.json",
+          "sha256": "d76de48820db3d3a7bc8401513e89742f47bb3cd9e3cfac7c6f4f303610871c2"
+        },
+        "vitb16|224|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/missions/vitb16_224_cpu2000_fp32_t4_b1.json",
+          "sha256": "288a1f51954f30289d1abf21ee697d010b9c7d3024c2192a3d5e40611853f260"
+        },
+        "yolo11s|640|fp32": {
+          "path": "/home/macc-2026/pi-power-data/r7/timing/p7_d2/missions/yolo11s_640_cpu1500_fp32_t4_b1.json",
+          "sha256": "f322fc80e4a248029e7685dad59e8aca7df77de3c63905888cd77fe8254e9566"
+        }
+      }
+    },
+    "warnings": []
+  }
+}

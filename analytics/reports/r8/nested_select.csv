@@ -1,0 +1,179 @@
+grid,outer_unit,pick,final_pick
+N1,alexnet,"('RQ20', False, True, 3.0)","('RQ20', False, True, 0.1)"
+N1,convnexts,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,convnextt,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,densenet121,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,effb0,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,effb1,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,effb2,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,effb3,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,effv2s,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,googlenet,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,inceptionv3,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,maxvitt,"('RQ20', False, True, 1.0)","('RQ20', False, True, 0.1)"
+N1,mbv2,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,mbv3,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,mbv3l,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,mnasnet05,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,mnasnet10,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,regnetx400,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,regnety16,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,regnety800,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,resnet101,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,resnet18,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,resnet34,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,resnet50,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,resnext101,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,resnext50,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,shufv2,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,shufv2x05,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,shufv2x15,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,shufv2x20,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,squeezenet10,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,squeezenet11,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,swinb,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,swins,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,swint,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,swinv2s,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,swinv2t,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,vgg11,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,vgg16,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,vitb16,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,vitb32,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,vitl32,"('RQ20', False, True, 3.0)","('RQ20', False, True, 0.1)"
+N1,wresnet50,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,yolo11m,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,yolo11n,"('RQ20', False, True, 0.3)","('RQ20', False, True, 0.1)"
+N1,yolo11s,"('RQ20', False, True, 0.3)","('RQ20', False, True, 0.1)"
+N1,yolo12m,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,yolo12n,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,yolo12s,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,yolov8l,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,yolov8m,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,yolov8n,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N1,yolov8s,"('RQ20', False, True, 0.1)","('RQ20', False, True, 0.1)"
+N2,danube3-500m,"('SepQ_L', 'wbs', True)","('SepQ_L', 'wbs', True)"
+N2,gemma-3-1b,"('SepQ_L', 'wbs', True)","('SepQ_L', 'wbs', True)"
+N2,gemma-3-270m,"('SepQ_L', 'wbs', True)","('SepQ_L', 'wbs', True)"
+N2,llama-160m,"('SepQ_L', 'wbs', True)","('SepQ_L', 'wbs', True)"
+N2,qwen2.5-0.5b,"('SepQ_L', 'wbs', True)","('SepQ_L', 'wbs', True)"
+N2,qwen3-0.25b,"('SepQ_L', 'wbs', True)","('SepQ_L', 'wbs', True)"
+N2,qwen3-0.6b,"('SepQ_L', 'wbs', True)","('SepQ_L', 'wbs', True)"
+N2,smollm2-135m,"('SepQ_L', 'wbs', True)","('SepQ_L', 'wbs', True)"
+N2,smollm2-360m,"('SepQ_L', 'wbs', True)","('SepQ_L', 'wbs', True)"
+N2,tinyllama-1.1b,"('SepQ_L', 'wbs', True)","('SepQ_L', 'wbs', True)"
+N3,convnexts|convnexts|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,convnexts|convnexts|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,convnextt|convnextt|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,convnextt|convnextt|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,convnextt|convnextt|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,convnextt|convnextt|fp32|320|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,convnextt|convnextt|fp32|320|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,effb0|effb0|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,effb0|effb0|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,effb0|effb0|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,effb0|effb0|fp32|320|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.01,LOCO_M1Ridge_a0.1
+N3,googlenet|googlenet|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,googlenet|googlenet|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,googlenet|googlenet|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,maxvitt|maxvitt|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,maxvitt|maxvitt|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,maxvitt|maxvitt|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,maxvitt|maxvitt|fp32|288|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,maxvitt|maxvitt|fp32|288|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,maxvitt|maxvitt|fp32|288|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,mbv2|mbv2|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,mbv2|mbv2|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.01,LOCO_M1Ridge_a0.1
+N3,mbv2|mbv2|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,mbv3l|mbv3l|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,mbv3l|mbv3l|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,mbv3l|mbv3l|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,mbv3|mbv3|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.01,LOCO_M1Ridge_a0.1
+N3,mbv3|mbv3|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,mbv3|mbv3|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,mbv3|mbv3|fp32|320|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.01,LOCO_M1Ridge_a0.1
+N3,regnetx400|regnetx400|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,regnetx400|regnetx400|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,regnetx400|regnetx400|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.01,LOCO_M1Ridge_a0.1
+N3,regnety800|regnety800|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,regnety800|regnety800|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,regnety800|regnety800|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,resnet18|resnet18|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.01,LOCO_M1Ridge_a0.1
+N3,resnet18|resnet18|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,resnet18|resnet18|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,resnet18|resnet18|fp32|320|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,resnet50|resnet50|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,resnet50|resnet50|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,resnet50|resnet50|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,resnet50|resnet50|fp32|288|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,shufv2x05|shufv2x05|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,shufv2x05|shufv2x05|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,shufv2|shufv2|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,shufv2|shufv2|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.01,LOCO_M1Ridge_a0.1
+N3,shufv2|shufv2|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,squeezenet11|squeezenet11|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,squeezenet11|squeezenet11|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,squeezenet11|squeezenet11|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,swins|swins|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,swins|swins|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,swins|swins|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,swint|swint|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,swint|swint|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,swint|swint|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,swint|swint|fp32|288|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,swint|swint|fp32|288|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,swint|swint|fp32|288|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,vitb16|vitb16|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,vitb16|vitb16|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,vitb16|vitb16|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,vitb16|vitb16|fp32|288|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,vitb16|vitb16|fp32|288|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,vitb16|vitb16|fp32|320|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,vitb16|vitb16|fp32|384|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,vitb16|vitb16|fp32|384|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,vitb16|vitb16|fp32|384|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,vitb32|vitb32|fp32|224|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,vitb32|vitb32|fp32|224|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,vitb32|vitb32|fp32|224|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,vitb32|vitb32|fp32|288|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11m|yolo11m|fp32|320|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11m|yolo11m|fp32|480|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11m|yolo11m|fp32|640|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11m|yolo11m|fp32|640|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11m|yolo11m|fp32|640|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11m|yolo11m|fp32|960|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11n|yolo11n|fp32|320|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11n|yolo11n|fp32|480|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11n|yolo11n|fp32|640|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11n|yolo11n|fp32|640|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11n|yolo11n|fp32|640|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11n|yolo11n|fp32|640|2|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11n|yolo11n|fp32|640|4|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11n|yolo11n|fp32|640|8|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11n|yolo11n|fp32|960|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11s|yolo11s|fp32|320|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11s|yolo11s|fp32|480|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11s|yolo11s|fp32|640|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.01,LOCO_M1Ridge_a0.1
+N3,yolo11s|yolo11s|fp32|640|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11s|yolo11s|fp32|640|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo11s|yolo11s|fp32|960|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.01,LOCO_M1Ridge_a0.1
+N3,yolo12n|yolo12n|fp32|320|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo12n|yolo12n|fp32|640|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo12n|yolo12n|fp32|640|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo12n|yolo12n|fp32|640|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo12s|yolo12s|fp32|512|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo12s|yolo12s|fp32|640|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo12s|yolo12s|fp32|640|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolo12s|yolo12s|fp32|640|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolov8m|yolov8m|fp32|640|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolov8m|yolov8m|fp32|640|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolov8m|yolov8m|fp32|640|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolov8n|yolov8n|fp32|320|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolov8n|yolov8n|fp32|480|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolov8n|yolov8n|fp32|640|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolov8n|yolov8n|fp32|640|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolov8n|yolov8n|fp32|640|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolov8n|yolov8n|fp32|960|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.01,LOCO_M1Ridge_a0.1
+N3,yolov8s|yolov8s|fp32|640|1|4|1500|nov2026|hooks=off,LOCO_M1Ridge_a0.1,LOCO_M1Ridge_a0.1
+N3,yolov8s|yolov8s|fp32|640|1|4|2000|nov2026|hooks=off,LOCO_M1Ridge_a0.01,LOCO_M1Ridge_a0.1
+N3,yolov8s|yolov8s|fp32|640|1|4|2400|nov2026|hooks=off,LOCO_M1Ridge_a0.01,LOCO_M1Ridge_a0.1

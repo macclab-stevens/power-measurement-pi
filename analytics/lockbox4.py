@@ -47,6 +47,7 @@ import lockbox_checks as checks
 import lockbox_score as ls
 import mission
 import mode_a
+import tiers
 import mode_a_models as mm
 import qc as qcm
 import r5
@@ -130,13 +131,28 @@ def _static_features(model: str, imgsz: int, table, dirs) -> tuple:
                           f"training static table and not in {[str(d) for d in dirs]} (tools/static_features.py writes it)")
 
 
-def build_rows(configs, table=None, dirs=(), rig: str = "nov2026") -> tuple:
-    """(Mode A feature rows of `configs` [(model, imgsz, cpu_mhz)], {(model, imgsz): static CSV sha256 or None})."""
+QUANT_OF = {"fp32": "fp32", "fp16": "fp16", "int8": "int8-static"}   # a request's precision -> the row's `quant`
+
+
+def build_rows(configs, table=None, dirs=(), rig: str = "nov2026", precision: dict | None = None) -> tuple:
+    """(Mode A feature rows of `configs` [(model, imgsz, cpu_mhz)], {(model, imgsz): static CSV sha256 or None}).
+    `precision` {(model, imgsz): fp32 | int8 | fp16} (R7; default fp32 for every key, FIXED unchanged) sets the row's
+    precision and quant, and, off fp32, its weight_bytes (`static.weight_bytes`: the static features are the fp32 graph's,
+    4 x params). A bare `int8` means int8-static (every Conv2d and Linear); int8-dynamic is reachable only through the
+    `tables.mode_a_table(precision_bytes=True)` path (rows whose `quant` says so). n_quantized_modules is the count
+    `static.n_quantized_modules` derives from the fp32 layer data (0 for fp32 and fp16). Threads, batch and hooks stay FIXED."""
     rows, shas = [], {}
+    precision = precision or {}
     for model, imgsz, mhz in configs:
         feat, shas[(model, int(imgsz))] = _static_features(model, imgsz, table, dirs)
-        rows.append({"base_model": model, "variant": model, "imgsz": int(imgsz), "cpu_mhz": int(mhz), "quant": "fp32",
-                     "n_quantized_modules": 0, "rig": rig, **FIXED, **feat})
+        prec = precision.get((model, int(imgsz)), FIXED["precision"])
+        if prec not in QUANT_OF:
+            raise lb.LockboxError(f"precision must be one of {tuple(QUANT_OF)}, got {prec!r} for {(model, imgsz)}")
+        quant = QUANT_OF[prec]
+        if prec != "fp32":
+            feat = {**feat, "weight_bytes": static.weight_bytes(feat["params"], prec, static.quantized_mac_share(feat, quant))}
+        rows.append({"base_model": model, "variant": model, "imgsz": int(imgsz), "cpu_mhz": int(mhz), "quant": quant,
+                     "n_quantized_modules": static.n_quantized_modules(feat, quant), "rig": rig, **FIXED, **feat, "precision": prec})
     st = static.add_flops(pd.DataFrame(rows).set_index(["base_model", "imgsz"])).reset_index()
     t = tables.add_derived_columns(st)
     t.insert(0, "config_key", [tables.config_key(r) for _, r in t.iterrows()])
@@ -214,13 +230,22 @@ class Ctx:
         self.desc_train, self.threshold, self.static_table, self.dirs = desc_train, float(threshold), static_table, tuple(dirs)
 
 
+row_key = mission.feature_key       # (model, imgsz) at fp32, else (model, imgsz, precision): the key of `mission.phase_key`
+
+
 def predict_per_image(ctx: Ctx, keys, cpu_mhz, rig: str = "nov2026") -> tuple:
     """({(model, imgsz): mission.PerImage}, feature rows) of `keys` at `cpu_mhz` (`ondemand` is read at 2400 MHz). A model in
     training uses the seen-model AUTO; any other the new-model AUTO and its novelty flag (flagged above the threshold).
-    The band is the conformal half-width of the fit that predicts."""
+    The band is the conformal half-width of the fit that predicts. A key is (model, imgsz) for fp32 or (model, imgsz,
+    precision) (R7, `mission.phase_key`); the result and the feature rows are keyed the same way."""
     mhz = deploy.ONDEMAND_MHZ if str(cpu_mhz) == "ondemand" else int(float(cpu_mhz))
-    keys = sorted(set((str(m), int(s)) for m, s in keys))
-    feats, _ = build_rows([(m, s, mhz) for m, s in keys], ctx.static_table, ctx.dirs, rig)
+    keys = sorted(set((str(k[0]), int(k[1])) + ((str(k[2]),) if len(k) > 2 and str(k[2]) != "fp32" else ()) for k in keys))
+    parts = []
+    for prec in sorted({k[2] if len(k) > 2 else "fp32" for k in keys}):      # one build_rows per precision
+        sub = [k for k in keys if (k[2] if len(k) > 2 else "fp32") == prec]
+        parts.append(build_rows([(k[0], k[1], mhz) for k in sub], ctx.static_table, ctx.dirs, rig,
+                                {(k[0], k[1]): prec for k in sub})[0])
+    feats = pd.concat(parts, ignore_index=True) if len(parts) > 1 else parts[0]
     nov = lb.novelty_by_model(lb.descriptor(ctx.desc_train, feats), feats["base_model"], ctx.train_models)
     pred = {t: {} for t in MISSION_TARGETS}
     for t in MISSION_TARGETS:
@@ -231,7 +256,7 @@ def predict_per_image(ctx: Ctx, keys, cpu_mhz, rig: str = "nov2026") -> tuple:
         s = "seen" if r.base_model in ctx.train_models else "new"
         (e, qe), (t_, qt) = pred["energy_mJ"][s], pred["latency_ms"][s]
         flagged = s == "new" and nov[r.base_model] > ctx.threshold
-        out[(r.base_model, int(r.imgsz))] = mission.PerImage(
+        out[row_key(r)] = mission.PerImage(
             float(e[i]), float(e[i] * np.exp(-qe)), float(e[i] * np.exp(qe)), float(t_[i]), float(t_[i] * np.exp(-qt)),
             float(t_[i] * np.exp(qt)), bool(flagged), float(nov[r.base_model]))
     return out, feats
@@ -268,42 +293,114 @@ def check_offsets(profile: dict, offsets) -> None:
 
 
 def predict_mission(profile: dict, ctx: Ctx, load_model: mission.LoadModel, idle: pd.DataFrame, offsets: dict | None = None,
-                    share: dict | None = None) -> dict:
+                    share: dict | None = None, train_precisions=None, lm=None, tier_ctx=None,
+                    wifi_idle_W: float = float("nan")) -> dict:
     """mission.compose of `profile` (analytics format; `repeat` items are expanded) with per-image predictions from `ctx`, the
-    load model and the frozen idle table. Adds profile (the expanded one), board_J and harness_share to the result."""
+    load model and the frozen idle table. Adds profile (the expanded one), board_J and harness_share to the result. This idle
+    table is R5's, so `wifi_idle_W` (the R6 fan-full idle the Wi-Fi delta needs, `mission.compose`) is NaN by default and the
+    Wi-Fi flag says the delta is not computed. A model phase
+    whose precision is not in `train_precisions` (default: the bundle's FIXED precision, fp32) is refused, not priced
+    (Ruling 34: `tiers.precision_refusal`). `lm` (lm.LMModel) prices `generate` phases; with `tier_ctx` (`tiers.quote_context`) a
+    generate phase is tiered first (Ruling 33, P4, S8): refused unless calibrated, and a timing record's rates fill it."""
     prof = {**profile, "phases": mission.expand_repeats(profile["phases"])}
     mission.validate_profile(prof)
     check_offsets(prof, offsets)
-    keys = sorted({(p["model"], int(p["imgsz"])) for p in prof["phases"] if p["kind"] in ("load", "infer")})
-    pimg, feats = predict_per_image(ctx, keys, prof["cpu_mhz"], prof["rig"])
-    params = {(r.base_model, int(r.imgsz)): float(r.params) for r in feats.itertuples()}
-    loads = {k: load_model.predict(k[0], k[1], "fp32", prof["cpu_mhz"], params=params[k])
-             for k in sorted({(p["model"], int(p["imgsz"])) for p in prof["phases"] if p["kind"] == "load"})}
-    res = mission.compose(prof, pimg, loads, idle_for(idle, prof, offsets), offsets if prof["fan_mode"] != "full" else None)
+    refuse = tiers.refused_phases(prof["phases"], {FIXED["precision"]} if train_precisions is None else train_precisions, tier_ctx)
+    live = [p for i, p in enumerate(prof["phases"]) if i not in refuse]
+    keys = sorted({mission.phase_key(p) for p in live if p["kind"] in ("load", "infer")})
+    pimg, feats = predict_per_image(ctx, keys, prof["cpu_mhz"], prof["rig"]) if keys else ({}, pd.DataFrame())
+    params = {row_key(r): (float(r.params), float(r.weight_bytes)) for r in feats.itertuples()}
+    phase_tiers = None
+    if tier_ctx is not None:        # every quote says its tier (R7 final-review item 4); threads / batch refusals join `refuse`
+        phase_tiers, refuse = tiers.tier_records(refuse, tiers.quote_tiers(prof["phases"], pimg, feats, tier_ctx, refuse))
+    lm_flags = []
+    if tier_ctx is not None:        # S8: calibrated generate phases get both rates from one source
+        phases, lm_flags = tiers.with_lm_rates(prof["phases"], tier_ctx, refuse)
+        prof = {**prof, "phases": phases}
+    loads = {k: load_model.predict(k[0], k[1], k[2] if len(k) > 2 else "fp32", prof["cpu_mhz"], params=params[k][0],
+                                   weight_bytes=params[k][1] if len(k) > 2 else None)
+             for k in sorted({mission.phase_key(p) for p in live if p["kind"] == "load"})}
+    res = mission.compose(prof, pimg, loads, idle_for(idle, prof, offsets), offsets if prof["fan_mode"] != "full" else None,
+                          lm=lm, refuse=refuse, wifi_idle_W=wifi_idle_W)
+    res["flags"] += lm_flags
+    if phase_tiers is not None:
+        res["tiers"] = tiers.tiers_result(phase_tiers)
     sh = (share or {}).get(prof["rig"])
     res.update({"profile": prof, "per_image": pimg, "harness_share": sh,
                 "board_J": mission.board(res["E_J"], sh) if sh is not None else None})
     return res
 
 
-def explain(res: dict, bat: dict | None = None) -> str:
+def explain(res: dict, bat: dict | None = None, pk: dict | None = None, show_peaks: bool = False) -> str:
     """Text of a composed mission (`predict_mission`): per-phase table, per-image predictions, total with band, board energy,
-    flags and, when `bat` (mission.battery) is given, the battery block with its assumptions."""
+    flags and, when `bat` (mission.battery) is given, the battery block (required capacity with its margin, the converter
+    efficiency sensitivity, the assumptions). `show_peaks` adds the peak block of `pk` (mission.mission_peaks), or
+    `peaks: no peak model` when `pk` is None."""
     ph = pd.DataFrame([{**{k: p[k] for k in ("i", "kind", "model", "E_J", "lo_J", "hi_J", "duration_s")},
                         "share_%": p["share_pct"]} for p in res["phases"]]).round(3)
-    pi = pd.DataFrame([{"model": m, "imgsz": s, "e_mJ": v.e_mJ, "e_lo": v.e_lo_mJ, "e_hi": v.e_hi_mJ, "t_ms": v.t_ms,
-                        "novelty": v.novelty, "flagged": v.flagged} for (m, s), v in sorted(res["per_image"].items())]).round(3)
-    L = ["phases (J, 90 % band):", ph.to_string(index=False), "", "per image:", pi.to_string(index=False), "",
+    qt = res.get("tiers")          # R7: the support tier of each quoted phase (`tiers.tier_of`), absent for a quote made without a tier context
+    key_tier: dict = {}
+    for i, t in (qt or {}).items():
+        p = res["profile"]["phases"][i]
+        if p["kind"] in mission.MODEL_KINDS:
+            key_tier.setdefault(mission.phase_key(p), t["tier"])
+    if qt:
+        ph["quote_tier"] = [(qt.get(p["i"]) or {}).get("tier", "") for p in res["phases"]]
+    pi = pd.DataFrame([{"model": k[0], "imgsz": k[1], "precision": k[2] if len(k) > 2 else "fp32", "e_mJ": v.e_mJ, "e_lo": v.e_lo_mJ, "e_hi": v.e_hi_mJ, "t_ms": v.t_ms,
+                        "novelty": v.novelty, "flagged": v.flagged, "tier": v.tier, **({"quote_tier": key_tier.get(k, "")} if qt else {})}
+                       for k, v in sorted(res["per_image"].items())]).round(3)
+    note = ["calibrated: measured latency on this Pi 5 unit x predicted power (exploratory until lockbox 6)"] \
+        if len(pi) and (pi["tier"] == "calibrated").any() else []      # an idle-only mission has no per-image rows
+    blocks: dict = {}
+    for i, t in (qt or {}).items():
+        blocks.setdefault((t["tier"], t["reason"], tuple(t["unchecked"])), []).append(i)
+    tier_lines = ["tiers (support tier of each quoted phase, tiers.tier_of):"] + [
+        f"  {tier}: {reason}" + (f" [unchecked: {', '.join(unch)}]" if unch else "") + f" (phases {', '.join(map(str, ix))})"
+        for (tier, reason, unch), ix in blocks.items()] + [""] if blocks else []
+    L = ["phases (J, 90 % band):", ph.to_string(index=False), "", "per image:", *note, pi.to_string(index=False), "", *tier_lines,
          f"total {res['E_J']:.2f} J ({res['Wh']:.4f} Wh), 90 % band {res['lo_J']:.2f} - {res['hi_J']:.2f} J, "
-         f"duration {res['duration_s']:.1f} s" + ("" if res["complete"] else " (INCOMPLETE: unsupported phases left out)")]
+         f"duration {res['duration_s']:.1f} s" + ("" if res["complete"] else " LOWER BOUND (incomplete): unpriced phases are left out")]
     if res.get("board_J") is not None:
         L.append(f"board energy {res['board_J']:.2f} J = Monsoon x (1 - {res['harness_share']:.3f}); "
                  f"{mission.HARNESS_ASSUMPTION}")
+    if res.get("wifi_assoc_J"):       # Task 8 minor: the Wi-Fi term is in the total but is no phase, so say where the missing share is
+        L.append(f"phase shares are of the total; the Wi-Fi association term ({res['wifi_assoc_J']:.2f} J, "
+                 f"{100.0 * res['wifi_assoc_J'] / res['E_J']:.1f} %) is not a phase")
+    L.append("for this Pi 5 unit: a quote for one board, not a model-wide guarantee")      # M5: every quote carries the label
     L += [f"flag: {f}" for f in res["flags"]]
-    if bat:
+    unpriced = [p for p in res["phases"] if p.get("E_J") is None]
+    if bat and unpriced:      # Ruling 36: never size a battery from an incomplete mission
+        what = "; ".join(f"{p['i']} {p['kind']}: {p.get('reason') or 'unsupported phase kind'}" for p in unpriced)
+        L += ["", f"required capacity: NOT SIZED \u2014 {len(unpriced)} phase(s) not priced ({what})"]
+    elif bat:
         L += ["", f"battery: draws {bat['battery_J']:.1f} J ({bat['battery_Wh']:.4f} Wh) per mission, "
                   f"{100 * bat['fraction_of_usable']:.2f} % of the usable {bat['usable_Wh']:.2f} Wh, "
-                  f"{bat['missions_per_charge']:.1f} missions per charge"] + bat["assumptions"]
+                  f"{bat['missions_per_charge']:.1f} missions per charge"]
+        basis = "board upper band" if res.get("board_J") is not None else \
+            "no harness share for this rig: Monsoon upper band (conservative)"
+        L += [f"required capacity {bat['required_Wh']:.4f} Wh = {basis} {bat['hi_board_J']:.1f} J / 3600 x (1 + margin) / "
+              f"(conv_eff x usable), margin {100 * bat['margin']:.0f} %",
+              "sensitivity of the required capacity to the converter efficiency:"]
+        L += [f"  conv_eff {r['conv_eff']:.2f}: {r['required_Wh']:.4f} Wh" for r in bat["sensitivity"]]
+        L += bat["assumptions"]
+    if show_peaks:
+        if pk is None:
+            L += ["", "peaks: no peak model"]
+        else:
+            L += ["", f"peaks (p99 over 10 ms and max over 1 ms; current at {mission.SUPPLY_V} V, the Pi 5 supply voltage):",
+                  pd.DataFrame([{"i": p["i"], "kind": p["kind"], "model": p["model"], "mean_W": p["mean_W"], "p99_W": p["p99_W"],
+                                 "peak_W": p["peak_W"], "peak_A_5V1": p["peak_A_5V1"], "ratios": p["family"],
+                                 "via": p["via"] if p["kind"] != p["via"] else ""}
+                                for p in pk["phases"]]).round(3).to_string(index=False),
+                  f"peak {pk['peak_W']:.2f} W = {pk['peak_A_5V1']:.2f} A at {mission.SUPPLY_V} V (phase {pk['peak_phase']}), "
+                  f"p99 over 10 ms up to {pk['p99_W']:.2f} W",
+                  "load / swap phases report the same model's infer peak: they end with the first forward (via infer)",
+                  "peaks are Monsoon-side values (they include the harness), which is conservative for sizing"]
+            if pk.get("excluded"):
+                by: dict = {}
+                for x in pk["excluded"]:
+                    by.setdefault(x["reason"], []).append(str(x["i"]))
+                L.append("peak excludes phases " + "; ".join(f"{', '.join(ix)}: {why}" for why, ix in by.items()))
     return "\n".join(L)
 
 

@@ -1,0 +1,233 @@
+{
+  "evaluation": "family",
+  "seed": 0,
+  "fold": 2,
+  "test_models": [
+    "densenet121",
+    "densenet169"
+  ],
+  "held_family": "densenet121",
+  "fit_models": [
+    "alexnet",
+    "convnextbase",
+    "convnexts",
+    "convnextt",
+    "effb0",
+    "effb1",
+    "effb2",
+    "effb3",
+    "effb4",
+    "effv2s",
+    "googlenet",
+    "inceptionv3",
+    "maxvitt",
+    "mbv2",
+    "mbv3",
+    "mbv3l",
+    "mnasnet05",
+    "mnasnet10",
+    "regnetx400",
+    "regnety16",
+    "regnety800",
+    "resnet101",
+    "resnet18",
+    "resnet34",
+    "resnet50",
+    "resnext50",
+    "shufv2",
+    "shufv2x05",
+    "shufv2x15",
+    "squeezenet10",
+    "squeezenet11",
+    "swinb",
+    "swins",
+    "swint",
+    "swinv2b",
+    "swinv2s",
+    "swinv2t",
+    "vgg16",
+    "vitb16",
+    "vitb32",
+    "vitl32",
+    "wresnet50",
+    "yolo11m",
+    "yolo11n",
+    "yolo11s",
+    "yolo12m",
+    "yolo12n",
+    "yolo12s",
+    "yolov8l",
+    "yolov8m",
+    "yolov8n",
+    "yolov8s",
+    "yolov8x"
+  ],
+  "fit_profile_models": [
+    "convnexts",
+    "convnextt",
+    "effb0",
+    "effb1",
+    "effb2",
+    "googlenet",
+    "maxvitt",
+    "mbv2",
+    "mbv3",
+    "mbv3l",
+    "mnasnet10",
+    "regnetx400",
+    "regnety800",
+    "resnet18",
+    "resnet34",
+    "resnet50",
+    "shufv2",
+    "shufv2x05",
+    "shufv2x15",
+    "squeezenet11",
+    "swins",
+    "swint",
+    "vitb16",
+    "vitb32",
+    "vitl32",
+    "yolo11m",
+    "yolo11n",
+    "yolo11s",
+    "yolo12m",
+    "yolo12n",
+    "yolo12s",
+    "yolov8m",
+    "yolov8n",
+    "yolov8s"
+  ],
+  "support": [
+    {
+      "op_class": "act",
+      "rows": 1386,
+      "profiles": 87,
+      "architectures": 34,
+      "expert": true
+    },
+    {
+      "op_class": "attention",
+      "rows": 7,
+      "profiles": 7,
+      "architectures": 3,
+      "expert": false
+    },
+    {
+      "op_class": "conv_1x1",
+      "rows": 1698,
+      "profiles": 71,
+      "architectures": 27,
+      "expert": true
+    },
+    {
+      "op_class": "conv_dw",
+      "rows": 398,
+      "profiles": 53,
+      "architectures": 19,
+      "expert": true
+    },
+    {
+      "op_class": "conv_kxk",
+      "rows": 869,
+      "profiles": 87,
+      "architectures": 34,
+      "expert": true
+    },
+    {
+      "op_class": "dispatch",
+      "rows": 87,
+      "profiles": 87,
+      "architectures": 34,
+      "expert": true
+    },
+    {
+      "op_class": "elementwise",
+      "rows": 2703,
+      "profiles": 87,
+      "architectures": 34,
+      "expert": true
+    },
+    {
+      "op_class": "matmul",
+      "rows": 334,
+      "profiles": 74,
+      "architectures": 30,
+      "expert": true
+    },
+    {
+      "op_class": "matmul_opaque",
+      "rows": 3,
+      "profiles": 3,
+      "architectures": 1,
+      "expert": false
+    },
+    {
+      "op_class": "memory_cat",
+      "rows": 95,
+      "profiles": 57,
+      "architectures": 19,
+      "expert": true
+    },
+    {
+      "op_class": "memory_copy",
+      "rows": 1088,
+      "profiles": 87,
+      "architectures": 34,
+      "expert": true
+    },
+    {
+      "op_class": "memory_view",
+      "rows": 3411,
+      "profiles": 87,
+      "architectures": 34,
+      "expert": true
+    },
+    {
+      "op_class": "norm",
+      "rows": 1118,
+      "profiles": 86,
+      "architectures": 33,
+      "expert": true
+    },
+    {
+      "op_class": "other",
+      "rows": 1160,
+      "profiles": 87,
+      "architectures": 34,
+      "expert": true
+    },
+    {
+      "op_class": "pool_global",
+      "rows": 143,
+      "profiles": 35,
+      "architectures": 18,
+      "expert": true
+    },
+    {
+      "op_class": "pool_window",
+      "rows": 67,
+      "profiles": 47,
+      "architectures": 15,
+      "expert": true
+    }
+  ],
+  "scales": [
+    {
+      "method": "op_physics",
+      "scale": {
+        "classification": 1.2251510103901326,
+        "detection": 1.3713254535916592
+      },
+      "fallback_scale": 1.2541493179893457
+    },
+    {
+      "method": "op_trees",
+      "scale": {
+        "classification": 1.0550058877898956,
+        "detection": 1.0698152688169613
+      },
+      "fallback_scale": 1.0580625795019079
+    }
+  ]
+}

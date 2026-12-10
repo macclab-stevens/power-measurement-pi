@@ -1,0 +1,121 @@
+=== 1. CONFIRMATORY G-CAL BREAKDOWN (n=21?) ===
+l6 calibrated gated rows: 9, lmhold calibrated gated rows: 24 (lmhold uses min/max or pooled? note cal_l6=9 + 12 lmhold configs = 21!)
+l6 calibrated (n=9) + lmhold configs (n=12) = 21 rows (plus 0? check lmgen!)
+
+-- l6 calibrated gated rows (n=9) --
+  L09 alexnet fp32@224 c=2400: pred=1483.36 vs truth=1284.81 (+15.45%, cov=False)
+  L05 yolo12s fp32@512 c=2400: pred=5322.42 vs truth=5119.10 (+3.97%, cov=True)
+  L04 wresnet50 fp32@224 c=2400: pred=4775.75 vs truth=4933.94 (-3.21%, cov=True)
+  L03 effb3 fp32@300 c=1500: pred=2145.77 vs truth=2191.88 (-2.10%, cov=True)
+  L06 resnet50 fp32@288 c=2000: pred=3431.41 vs truth=3379.51 (+1.54%, cov=True)
+  L13 inceptionv3 fp32@299 c=2000: pred=2472.44 vs truth=2447.55 (+1.02%, cov=True)
+  L02 regnety16 fp32@224 c=2400: pred=1237.76 vs truth=1249.87 (-0.97%, cov=True)
+  L01 resnet101 fp32@224 c=2000: pred=3492.08 vs truth=3503.70 (-0.33%, cov=True)
+  L11 vgg16 fp32@224 c=1500: pred=5314.13 vs truth=5313.67 (+0.01%, cov=True)
+
+-- lmhold calibrated gated phase rows (n=24 rows across 12 configs) --
+  H10 gemma-3-1b fp32 s=256 c=2400 prefill: pred=298.71 vs truth=345.87 (-13.63%, ape=13.63%)
+  H07 qwen3-0.6b fp32 s=256 c=2400 prefill: pred=198.99 vs truth=228.46 (-12.90%, ape=12.90%)
+  H01 danube3-500m fp32 s=256 c=2400 prefill: pred=148.76 vs truth=170.71 (-12.86%, ape=12.86%)
+  H04 llama-160m fp32 s=256 c=2400 prefill: pred=42.57 vs truth=47.93 (-11.18%, ape=11.18%)
+  H11 gemma-3-1b int8-dynamic s=256 c=2400 decode: pred=3028.67 vs truth=3255.11 (-6.96%, ape=6.96%)
+  H11 gemma-3-1b int8-dynamic s=256 c=2400 prefill: pred=306.91 vs truth=321.76 (-4.61%, ape=4.61%)
+  H12 gemma-3-1b fp32 s=128 c=2000 prefill: pred=321.29 vs truth=335.67 (-4.28%, ape=4.28%)
+  H03 danube3-500m fp32 s=128 c=2000 prefill: pred=161.06 vs truth=167.69 (-3.96%, ape=3.96%)
+  H02 danube3-500m int8-dynamic s=256 c=2400 prefill: pred=146.97 vs truth=152.49 (-3.62%, ape=3.62%)
+  H06 llama-160m int8-dynamic s=128 c=2000 decode: pred=620.71 vs truth=599.92 (+3.47%, ape=3.47%)
+  (Worst total config APE on lmhold = 6.75%, whereas worst phase APE = 13.63%)
+
+-- G-blind CORE (n=6) --
+  L02 regnety16@224 c=2400: pred=1529.31 vs truth=1249.87 (ape=22.36%, cov=True)
+  L04 wresnet50@224 c=2400: pred=4212.59 vs truth=4933.94 (ape=14.62%, cov=True)
+  L06 resnet50@288 c=2000: pred=3741.00 vs truth=3379.51 (ape=10.70%, cov=True)
+  L03 effb3@300 c=1500: pred=2029.09 vs truth=2191.88 (ape=7.43%, cov=True)
+  L05 yolo12s@512 c=2400: pred=4869.74 vs truth=5119.10 (ape=4.87%, cov=True)
+  L01 resnet101@224 c=2000: pred=3433.40 vs truth=3503.70 (ape=2.01%, cov=True)
+
+-- G-band CORE (n=6) & CALIBRATED (n=9) --
+  lockbox6_missions gated (n=12):
+    ('M3A', 'spec', 'blind-supported'): n=3, cov=100.0%, ape=[0.23%, 0.29%], med_hw=5.65% (max 5.65%)
+    ('M3A', 'timed', 'calibrated'): n=3, cov=100.0%, ape=[0.13%, 0.19%], med_hw=2.63% (max 2.63%)
+    ('M3C', 'spec', 'blind-supported'): n=3, cov=100.0%, ape=[0.30%, 0.35%], med_hw=34.91% (max 34.91%)
+    ('M3C', 'timed', 'calibrated'): n=3, cov=100.0%, ape=[0.18%, 0.24%], med_hw=2.50% (max 2.50%)
+  lmhold_missions gated (n=3):
+    ('G1', 'timed', 'calibrated'): n=1, cov=100.0%, ape=[0.45%, 0.45%], med_hw=11.54% (max 11.54%)
+    ('G2', 'timed', 'calibrated'): n=1, cov=100.0%, ape=[0.20%, 0.20%], med_hw=16.29% (max 16.29%)
+    ('G3', 'timed', 'calibrated'): n=1, cov=100.0%, ape=[1.84%, 1.84%], med_hw=18.32% (max 18.32%)
+
+-- G-peak breakdown (confirmatory) --
+  request=spec, group=core: n=18, cov=16/18 (88.9%)
+  request=timed, group=core: n=24, cov=23/24 (95.8%)
+  request=timed, group=llm: n=27, cov=19/27 (70.4%)
+  CALIBRATED G-peak total: 42/51 (82.35%)
+  CORE G-peak total: 16/18 (88.89%)
+
+=== 2. FP16 & INT8 TRAINING-CV AND EXPLORATORY EVIDENCE ===
+Training mode_a_configs_r7 fp16 rows:
+  effb0|torchvision:efficientnet_b0_fp16|fp16|224|1|4|2400|nov2026|hooks=off: lat=71.97ms (speedup vs fp32=1.225x), P=9.467W (deltaP=-0.205W), E=681.35mJ
+  mbv2|torchvision:mobilenet_v2_fp16|fp16|224|1|4|2400|nov2026|hooks=off: lat=50.72ms (speedup vs fp32=1.395x), P=9.462W (deltaP=+0.137W), E=479.88mJ
+  resnet18|torchvision:resnet18_fp16|fp16|224|1|4|2400|nov2026|hooks=off: lat=48.71ms (speedup vs fp32=1.545x), P=10.230W (deltaP=-0.696W), E=498.36mJ
+  yolo11n|yolo11n_fp16|fp16|640|1|4|2400|nov2026|hooks=off: lat=360.45ms (speedup vs fp32=0.745x), P=10.260W (deltaP=+0.156W), E=3698.07mJ
+
+Training mode_a_configs_r7 int8 speedup & quant_mac_share summary (n=36):
+  int8-dynamic swins       : speedup=[0.89x, 0.89x], q_share=0.655
+  int8-dynamic swint       : speedup=[0.83x, 0.90x], q_share=0.657
+  int8-dynamic vitb16      : speedup=[0.80x, 0.90x], q_share=0.635
+  int8-dynamic vitb32      : speedup=[1.02x, 1.20x], q_share=0.642
+  int8-static  googlenet   : speedup=[1.35x, 1.61x], q_share=1.000
+  int8-static  mbv2        : speedup=[2.97x, 3.90x], q_share=1.000
+  int8-static  mbv3l       : speedup=[2.13x, 2.75x], q_share=1.000
+  int8-static  resnet18    : speedup=[1.05x, 1.27x], q_share=1.000
+  int8-static  resnet50    : speedup=[1.34x, 1.73x], q_share=1.000
+  int8-static  shufv2      : speedup=[1.41x, 1.68x], q_share=1.000
+  int8-static  yolo11n     : speedup=[1.12x, 1.37x], q_share=0.991
+  int8-static  yolo11s     : speedup=[1.33x, 1.33x], q_share=0.994
+  int8-static  yolo12n     : speedup=[0.99x, 1.04x], q_share=0.868
+  int8-static  yolov8n     : speedup=[1.09x, 1.16x], q_share=1.000
+  int8-static  yolov8s     : speedup=[1.03x, 1.11x], q_share=1.000
+
+LM exploratory rows (n=146); sections: {'hot-r7lm-vs-r7lmh': np.int64(126), 'r01-vs-r02': np.int64(6), 'r7lmh-r01-vs-r7lmhn': np.int64(6), 'probe-vs-record': np.int64(6), 'bf16-prediction': np.int64(2)}
+        section                        unit cell_id measure  value  ref_value  rel_diff
+bf16-prediction qwen2.5-0.5b bf16 s128 2400     NaN     NaN    NaN        NaN       NaN
+bf16-prediction smollm2-135m bf16 s128 2400     NaN     NaN    NaN        NaN       NaN
+
+=== 3. TRAINING S-LOMO MEAN POWER (mode_a_configs_r7, n=153) ===
+  M4Physics_exact(a=1)   | all(153)   : Md=2.10%, Max=14.13% (vitb16|vitb16|fp32|384|1|4|2400|nov2026|hooks=off)
+  M4Physics_exact(a=1)   | fp32(113)  : Md=2.35%, Max=14.13% (vitb16|vitb16|fp32|384|1|4|2400|nov2026|hooks=off)
+  M4Physics_exact(a=1)   | ViT_set(28): Md=3.11%, Max=14.13% (vitb16|vitb16|fp32|384|1|4|2400|nov2026|hooks=off)
+  M4Physics_exact(a=1)   | int8(36)   : Md=1.83%, Max=5.37% (vitb16|torchvision:vit_b_16_int8d|int8|224|1|4|2400|nov2026|hooks=off)
+  M4Physics_exact(a=1)   | fp16(4)    : Md=1.38%, Max=2.09% (resnet18|torchvision:resnet18_fp16|fp16|224|1|4|2400|nov2026|hooks=off)
+  RQ_lin_weighted(a=1)   | all(153)   : Md=2.04%, Max=8.74% (convnextt|convnextt|fp32|320|1|4|2400|nov2026|hooks=off)
+  RQ_lin_weighted(a=1)   | fp32(113)  : Md=1.76%, Max=8.74% (convnextt|convnextt|fp32|320|1|4|2400|nov2026|hooks=off)
+  RQ_lin_weighted(a=1)   | ViT_set(28): Md=2.35%, Max=7.69% (vitb16|torchvision:vit_b_16_int8d|int8|224|1|4|2400|nov2026|hooks=off)
+  RQ_lin_weighted(a=1)   | int8(36)   : Md=3.72%, Max=7.69% (vitb16|torchvision:vit_b_16_int8d|int8|224|1|4|2400|nov2026|hooks=off)
+  RQ_lin_weighted(a=1)   | fp16(4)    : Md=1.65%, Max=5.36% (resnet18|torchvision:resnet18_fp16|fp16|224|1|4|2400|nov2026|hooks=off)
+  RQ_log(a=1.0)          | all(153)   : Md=2.12%, Max=8.79% (swint|swint|fp32|288|1|4|2400|nov2026|hooks=off)
+  RQ_log(a=1.0)          | fp32(113)  : Md=2.06%, Max=8.79% (swint|swint|fp32|288|1|4|2400|nov2026|hooks=off)
+  RQ_log(a=1.0)          | ViT_set(28): Md=2.64%, Max=8.79% (swint|swint|fp32|288|1|4|2400|nov2026|hooks=off)
+  RQ_log(a=1.0)          | int8(36)   : Md=2.84%, Max=6.94% (googlenet|torchvision:googlenet_int8s|int8|224|1|4|2400|nov2026|hooks=off)
+  RQ_log(a=1.0)          | fp16(4)    : Md=1.53%, Max=5.42% (resnet18|torchvision:resnet18_fp16|fp16|224|1|4|2400|nov2026|hooks=off)
+
+=== 4. POST-HOC EXPLORATORY (SPENT) ON LOCKBOX-6 TIMED ROWS (SEPARATING POWER FROM LATENCY) ===
+  L01 resnet101    fp32        @224 calibrated AI= 14.0 qsh=0.000: P_truth= 8.66W R7= 8.63W ( 0.33%) -> linW= 8.65W ( 0.16%) | log= 8.37W ( 3.32%)
+  L02 regnety16    fp32        @224 calibrated AI=  6.6 qsh=0.000: P_truth=10.18W R7=10.08W ( 0.97%) -> linW=10.02W ( 1.58%) | log= 9.96W ( 2.16%)
+  L03 effb3        fp32        @300 calibrated AI=  2.8 qsh=0.000: P_truth= 5.96W R7= 5.83W ( 2.10%) -> linW= 5.81W ( 2.48%) | log= 6.00W ( 0.68%)
+  L04 wresnet50    fp32        @224 calibrated AI= 18.6 qsh=0.000: P_truth=11.01W R7=10.65W ( 3.21%) -> linW=10.68W ( 2.97%) | log=10.64W ( 3.31%)
+  L05 yolo12s      fp32        @512 calibrated AI= 10.4 qsh=0.000: P_truth=10.09W R7=10.49W ( 3.97%) -> linW=10.46W ( 3.63%) | log=10.43W ( 3.36%)
+  L06 resnet50     fp32        @288 calibrated AI= 12.8 qsh=0.000: P_truth= 8.49W R7= 8.62W ( 1.54%) -> linW= 8.64W ( 1.80%) | log= 8.37W ( 1.40%)
+  L07 resnext101   int8-static @224 refuse     AI= 19.8 qsh=1.000: P_truth= 9.28W R7= 9.31W ( 0.28%) -> linW= 9.35W ( 0.73%) | log= 9.40W ( 1.30%)
+  L08 shufv2x20    int8-static @224 refuse     AI=  6.3 qsh=1.000: P_truth= 5.28W R7= 5.30W ( 0.25%) -> linW= 5.26W ( 0.35%) | log= 5.40W ( 2.28%)
+  L09 alexnet      fp32        @224 calibrated AI=  2.8 qsh=0.000: P_truth= 9.11W R7=10.51W (15.45%) -> linW= 9.13W ( 0.27%) | log= 9.27W ( 1.78%)
+  L10 alexnet      int8-dynamic@224 refuse     AI=  3.0 qsh=0.082: P_truth= 8.67W R7= 7.52W (13.21%) -> linW= 7.50W (13.48%) | log= 7.53W (13.09%)
+  L11 vgg16        fp32        @224 calibrated AI= 19.7 qsh=0.000: P_truth= 6.25W R7= 6.25W ( 0.01%) -> linW= 6.16W ( 1.44%) | log= 6.22W ( 0.43%)
+  L12 vgg11        int8-dynamic@224 refuse     AI= 11.6 qsh=0.016: P_truth=11.20W R7= 9.20W (17.91%) -> linW=10.11W ( 9.78%) | log=10.11W ( 9.71%)
+  L13 inceptionv3  fp32        @299 calibrated AI= 21.0 qsh=0.000: P_truth= 8.72W R7= 8.80W ( 1.02%) -> linW= 8.89W ( 1.95%) | log= 8.57W ( 1.65%)
+  L14 inceptionv3  int8-static @299 refuse     AI= 28.5 qsh=1.000: P_truth= 9.02W R7= 9.50W ( 5.32%) -> linW= 9.64W ( 6.85%) | log= 9.67W ( 7.21%)
+  L15 swinv2s      fp32        @224 wide       AI= 16.4 qsh=0.000: P_truth= 9.14W R7= 9.01W ( 1.40%) -> linW= 9.40W ( 2.80%) | log= 9.05W ( 0.95%)
+  L16 swinb        fp32        @224 wide       AI= 18.9 qsh=0.000: P_truth= 6.56W R7= 6.36W ( 3.05%) -> linW= 6.56W ( 0.04%) | log= 6.48W ( 1.28%)
+  L17 vitb16       fp32        @320 wide       AI= 43.5 qsh=0.000: P_truth=13.37W R7=11.58W (13.42%) -> linW=12.86W ( 3.83%) | log=13.24W ( 1.00%)
+  L18 maxvitt      fp32        @288 wide       AI=  7.5 qsh=0.000: P_truth= 8.38W R7= 8.77W ( 4.67%) -> linW= 8.61W ( 2.76%) | log= 8.38W ( 0.04%)
+  L19 vitb32       int8-dynamic@288 refuse     AI= 25.2 qsh=0.638: P_truth=10.15W R7= 9.91W ( 2.34%) -> linW=10.50W ( 3.45%) | log=10.39W ( 2.39%)
+  L20 swint        int8-dynamic@256 refuse     AI= 20.6 qsh=0.524: P_truth= 5.96W R7= 5.64W ( 5.48%) -> linW= 5.89W ( 1.25%) | log= 5.82W ( 2.46%)

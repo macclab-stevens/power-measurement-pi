@@ -1,0 +1,40 @@
+{
+  "schema": "r9-development-optimization-1",
+  "recorded_utc": "2026-12-08T04:18:47.834845+00:00",
+  "user_authorization": "okay optimize the numbers in which ever way you want and give me a report after you think you're done. I'll read the report and we'll decide what to do next.",
+  "status": "Exploratory optimization after viewing R8/R9 development results; all metrics require fresh independent confirmation before deployment.",
+  "baseline_commit": "782298c",
+  "observations_sha256": "d41eb3545602a0966ee0fbdbca5ca5d3881efa92127cf61af758513b3876aeeb",
+  "scope": "Same 307 FP32 vision cells / 135 configurations / 50 architectures; no fresh measurements, no R8 final-test labels in fitting, no LLM or production change.",
+  "seeds": [
+    20261208,
+    20261209,
+    20261210
+  ],
+  "outer_evaluation": "Five unseen-architecture and five seen-configuration folds per seed; chronological forward-day tests once. R9 split implementation unchanged. Every method in a split gets identical proper-fit/calibration/test cells.",
+  "inner_evaluation": "Unseen architectures: 3 GroupKFold architecture folds. Known configurations: deterministic within-architecture configuration folds, with singleton architectures fit-only. Forward day: last proper-fit day if >=2 proper-fit days; otherwise architecture folds. Calibration and test targets are never used for model or hyperparameter selection.",
+  "selection_objective": "Mean absolute log error balanced by architecture for point energy/power/peak predictions; report median/P90/worst error separately. For peaks, this objective selects the center, with a separately calibrated upper envelope.",
+  "candidate_families": {
+    "baseline": "R8 refit energy/power forms; peak point anchor is direct predicted power times training family median peak/mean ratio; R8 old upper and direct-power old upper retained as controls.",
+    "hierarchy": "Ridge with physical numeric features, family effects and shrunk architecture effects. Four global/family/model penalty triples (.1,1,.1),(1,1,1),(10,10,10),(1,10,100); optional categorical clock-slope terms. Linear targets for power and peaks, log for energy.",
+    "factored": "Nonnegative latency regression on convolution, linear, attention, weight/activation traffic and dispatch costs, times a hierarchy power model. Architecture residual shrinkage [0,1,4]. Energy only.",
+    "local_physics": "Physical prediction scaled by observed same-architecture residuals from the nearest [1,3,all] proper-fit configurations. Unknown architectures use the global physical prediction.",
+    "extra_trees_residual": "Residual to physical anchor, 128 trees, minimum leaf [1,3,5], max_features 1, fixed algorithm seed.",
+    "boosted_residual": "Huber-loss gradient boosting on physical residual, depths [1,2], 160 trees, learning_rate .04, min_leaf 5.",
+    "gp_residual": "Training-normalized residual to physical anchor, fixed Matern nu1.5; lengths [1.5,3,6], white-noise [.01,.1]. No optimization using calibration/test targets.",
+    "ensemble": "Top candidate from each family ranked by inner OOF error. Geometric average of top 3, weights inverse inner error; select ensemble only if its inner OOF score improves over the best single model."
+  },
+  "uncertainty": "90% split conformal using group-maximum calibration scores and finite-sample order statistic. Compare constant scale with Ridge(alpha10) and 5-neighbor scale estimated only from proper-fit inner OOF residuals. Peak interval is one-sided. Report cell coverage and complete-group coverage, plus width/slack. No shrinking to pass a gate.",
+  "baseline_fairness": "Refit baselines in every fold, and show the same calibration where meaningful. Published R8/R9 scores remain immutable; no claim that restricted/refit development metrics equal original holdout scores.",
+  "stopping_rule": "One bounded registered candidate screen, then at most one explicitly recorded development follow-up for a demonstrated modeling issue; keep all results and changes. Stop if gains are regime-specific or uncertainty/tail limits persist rather than repeatedly tuning against outer folds.",
+  "reporting": [
+    "all candidate inner scores and selected configurations",
+    "all outer predictions and split memberships",
+    "results by seed and regime, Core/ViT, known/new architecture on forward days",
+    "architecture-cluster bootstrap paired differences, treating repeated seeds as repeated evaluations of the same architectures",
+    "point accuracy, interval coverage/width, peak upper-bound coverage/slack",
+    "worst architecture failures and remaining limitations",
+    "independent-validation requirement and suggested next shortlist"
+  ],
+  "deployment": "None. No threshold changes, new BATTERY_READY claims, GitHub push, or lab runs."
+}

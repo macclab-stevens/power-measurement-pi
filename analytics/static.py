@@ -75,6 +75,60 @@ def features_from_layer_table(lt: pd.DataFrame, batch: int = 1) -> dict:
     return out
 
 
+BYTES_PER_PARAM = {"fp32": 4.0, "fp16": 2.0, "int8": 1.0}   # the same table as mission.BYTES_PER_PARAM
+
+
+def quantized_mac_share(feat, quant: str, macs_total=None) -> float:
+    """Fraction of a model's MACs that run in quantized modules, from the FP32 graph's `frac_macs_*` (a quantized module
+    reports 0 MACs in its own layer table, so the share has to come from the fp32 graph of the same model).
+    APPROXIMATION: the share is the MAC fraction of the module types the Pi-side variant quantizes (src/ Task 9):
+    `int8-static` (and a bare `int8`, read as the static variant) quantizes every Conv2d and Linear (conv + linear MACs;
+    attention matrix products and norms stay float), `int8-dynamic` only nn.Linear (linear MACs). Per-module counts
+    (`n_quantized_modules`) would be exact but the fp32 layer table has no per-module MACs by instance for the variant.
+    fp32 and fp16 have no quantized modules: 0.
+    `macs_total` (R7, the whole-model MAC count of tools/flop_count.py) rebases the share: the layer table misses the
+    functional matrix products (attention: vit_b_16 holds 1.13e10 of 1.76e10 MACs, swin_t 2.98e9 of 4.49e9), so the share
+    of the whole model is the layer-table share x feat["macs"] / macs_total, clipped to [0, 1]. A missing or non-finite
+    `macs_total` raises ValueError. Without it the layer-table share is returned, as in R1-R6."""
+    q = str(quant)
+    if not q.startswith("int8"):
+        return 0.0
+    conv, lin = float(feat["frac_macs_conv"]), float(feat["frac_macs_linear"])
+    share = lin if q == "int8-dynamic" else conv + lin
+    if macs_total is None:
+        return share
+    try:
+        total = float(macs_total)
+    except (TypeError, ValueError):
+        total = float("nan")
+    if not math.isfinite(total) or total <= 0:
+        raise ValueError(f"quantized_mac_share: macs_total must be finite and positive, got {macs_total!r}")
+    return float(min(1.0, max(0.0, share * float(feat["macs"]) / total)))
+
+
+def n_quantized_modules(feat, quant: str) -> int:
+    """Modules the variant quantizes, from the fp32 graph's unique-layer counts `n_conv` / `n_linear`: int8-static (and a
+    bare `int8`) every Conv2d + Linear, int8-dynamic the Linear layers; fp32 and fp16 0. APPROXIMATES the Pi's
+    `count_quantized_modules`, which counts converted quantized modules (fused conv-bn-relu blocks count once, so the Pi's
+    count can be lower). A missing count column raises (no placeholder)."""
+    q = str(quant)
+    if not q.startswith("int8"):
+        return 0
+    cols = ("n_linear",) if q == "int8-dynamic" else ("n_conv", "n_linear")
+    miss = [c for c in cols if c not in feat or not math.isfinite(float(feat[c]))]
+    if miss:
+        raise ValueError(f"cannot count the modules {q} quantizes: the fp32 layer data has no {miss}")
+    return int(sum(float(feat[c]) for c in cols))
+
+
+def weight_bytes(params: float, precision: str, quant_share: float = 1.0) -> float:
+    """Weight bytes of `params` parameters at `precision`: params x bytes per parameter (fp32 4, fp16 2); for int8
+    params x (share x 1 + (1 - share) x 4), `quant_share` the MAC fraction in quantized modules (the rest stays fp32)."""
+    if precision == "int8":
+        return float(params) * (quant_share * BYTES_PER_PARAM["int8"] + (1.0 - quant_share) * BYTES_PER_PARAM["fp32"])
+    return float(params) * BYTES_PER_PARAM.get(precision, 4.0)
+
+
 def static_layer_tables(static_dir=None) -> dict:
     """{(base_model, imgsz): layer table} from `static_dir`/<base_model>_<imgsz>.csv (default analytics/static_v3/):
     layer tables built on the NUC by tools/static_features.py for configurations whose cells ran with the hooks off and
@@ -88,12 +142,17 @@ def static_layer_tables(static_dir=None) -> dict:
     return out
 
 
-def static_table(cat: pd.DataFrame, extra: dict | None = None) -> pd.DataFrame:
+def static_table(cat: pd.DataFrame, extra: dict | None = None, flops_extra=(), params_basis: str = "layer",
+                 params_path=None, params_extra=()) -> pd.DataFrame:
     """Static features per (base_model, imgsz) from FP32 batch-1 Mode A cells that have a
     layer_table.csv. The first cell by cell_id supplies the row; every candidate must agree on
     `macs` within 0.1 % (else ValueError). No QC input: selection is by configuration only.
     `extra` ({(base_model, imgsz): layer table}, see `static_layer_tables`) fills configurations no cell covers;
-    a cell's own layer table always wins."""
+    a cell's own layer table always wins. `flops_extra` (R7: static_flops_r7.csv) are further whole-model MAC files read
+    by `add_flops` beside static_flops.csv; the default () reads static_flops.csv alone, so R1-R6 tables are unchanged.
+    `params_basis` "layer" (default, R1-R6) keeps the layer table's leaf-module parameter count; "total" (R7, Ruling 55)
+    takes the whole-model count of static_params_r7.csv (`add_params_total`); `params_extra` (Phase 7: static_params_l5.csv) are
+    further count files read beside it, as `flops_extra` is for the MACs."""
     sel = data.training_cells(cat)
     sel = sel[sel["mode_a_eligible"].astype(bool) & (sel["precision"] == "fp32")
               & (sel["batch"] == 1)].sort_values("cell_id")
@@ -116,21 +175,64 @@ def static_table(cat: pd.DataFrame, extra: dict | None = None) -> pd.DataFrame:
             feats[key] = {"cell_id": f"static:{key[0]}_{key[1]}", **features_from_layer_table(lt, batch=1)}
     st = pd.DataFrame.from_dict(feats, orient="index")
     st.index = pd.MultiIndex.from_tuples(st.index, names=["base_model", "imgsz"])
-    return add_flops(st.sort_index())
+    st = add_flops(st.sort_index(), extra_paths=flops_extra)
+    if params_basis not in ("layer", "total"):
+        raise ValueError(f"params_basis must be 'layer' or 'total', got {params_basis!r}")
+    return add_params_total(st, params_path, extra_paths=params_extra) if params_basis == "total" else st
 
 
-FLOPS_CSV = Path(__file__).parent / "static_flops.csv"
+FLOPS_CSV = Path(__file__).parent / "static_flops.csv"       # sha256 pinned in reports/r6/lockbox5_frozen.json: never edit
+FLOPS_R7_CSV = Path(__file__).parent / "static_flops_r7.csv"  # R7 rows (ViT-B/16 288 and 384, Swin-T 288); R7 path only
 
 
-def add_flops(st: pd.DataFrame, path=None) -> pd.DataFrame:
+PARAMS_R7_CSV = Path(__file__).parent / "static_params_r7.csv"   # whole-model parameter counts (tools/param_count.py), R7 only
+PARAMS_L5_CSV = Path(__file__).parent / "static_params_l5.csv"   # the same for the six lockbox-5 models (the frozen table, Phase 7)
+
+
+def add_params_total(st: pd.DataFrame, path=None, extra_paths=()) -> pd.DataFrame:
+    """R7 (Ruling 55): `st` with `params` and `weight_bytes` (4 x params) replaced by the whole-model parameter count of
+    static_params_r7.csv (columns base_model, imgsz, params_total), the layer table's count kept as `params_layer` and the new
+    one also as `params_total`. The layer table sums leaf modules only and misses parameters held elsewhere
+    (nn.MultiheadAttention's in_proj / out_proj: ViT-B/16 58 M against 86.6 M, class tokens, position embeddings). A
+    (base_model, imgsz) with no count raises ValueError. `extra_paths` (Phase 7: static_params_l5.csv) are read beside `path`;
+    a (base_model, imgsz) in two files raises ValueError, as in `add_flops`. Never called on an R1-R6 path."""
+    p = Path(path) if path else PARAMS_R7_CSV
+    if not p.is_file():
+        raise ValueError(f"{p} is missing: run tools/param_count.py")
+    pt = pd.read_csv(p).set_index(["base_model", "imgsz"])["params_total"]
+    for e in extra_paths:
+        more = pd.read_csv(e).set_index(["base_model", "imgsz"])["params_total"]
+        dup = [k for k in more.index if k in pt.index]
+        if dup:
+            raise ValueError(f"whole-model parameter counts of {dup[:3]} are in both {p.name} and {Path(e).name}")
+        pt = pd.concat([pt, more])
+    missing = [k for k in st.index if k not in pt.index]
+    if missing:
+        raise ValueError(f"no whole-model parameter count in {p.name} for {missing[:3]}; run tools/param_count.py")
+    st = st.copy()
+    st["params_layer"] = st["params"]
+    st["params_total"] = [float(pt.loc[k]) for k in st.index]
+    st["params"] = st["params_total"]
+    st["weight_bytes"] = 4 * st["params_total"]
+    return st
+
+
+def add_flops(st: pd.DataFrame, path=None, extra_paths=()) -> pd.DataFrame:
     """`st` (indexed by base_model, imgsz, with `macs`) plus macs_total (whole-model count, tools/flop_count.py),
     macs_attn = max(0, macs_total - macs) (matrix products the layer table misses: attention) and
     frac_attn = macs_attn / macs_total. With no static_flops.csv the three columns are absent (R1 / R2 tables);
-    a configuration missing from an existing file raises ValueError."""
+    a configuration missing from an existing file raises ValueError. `extra_paths` (R7) are read beside `path`; a
+    (base_model, imgsz) in two files raises ValueError (one source per configuration)."""
     p = Path(path) if path else FLOPS_CSV
     if not p.is_file():
         return st
     fl = pd.read_csv(p).set_index(["base_model", "imgsz"])["macs_total"]
+    for e in extra_paths:
+        more = pd.read_csv(e).set_index(["base_model", "imgsz"])["macs_total"]
+        dup = [k for k in more.index if k in fl.index]
+        if dup:
+            raise ValueError(f"whole-model MACs of {dup[:3]} are in both {p.name} and {Path(e).name}")
+        fl = pd.concat([fl, more])
     missing = [k for k in st.index if k not in fl.index]
     if missing:
         raise ValueError(f"no whole-model MAC count in {p.name} for {missing[:3]}; run tools/flop_count.py")

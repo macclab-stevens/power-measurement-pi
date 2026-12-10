@@ -1,0 +1,6 @@
+base_model,imgsz,family,family_seen_in_fit,macs_relative_to_family_max,weights_relative_to_family_max,all_fit_outside_descriptor_count,same_family_outside_descriptor_count
+swinv2b,224,swin,True,1.7583475205192705,1.76790048832829,7,20.0
+effb4,320,mobile,True,1.0750171745222277,0.9013503654125118,5,14.0
+densenet169,224,densenet121,False,,,3,
+yolov8x,640,yolo,True,1.561045425642765,1.5616222095271577,4,6.0
+convnextbase,224,convnext,True,1.6887949971984537,3.098781606770238,4,20.0

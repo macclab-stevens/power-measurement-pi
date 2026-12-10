@@ -79,11 +79,11 @@ def test_same_model_phases_add_but_idle_and_other_models_combine_in_quadrature()
 
 
 def test_unsupported_kind_is_reported_and_left_out():
-    p = _prof({"kind": "idle", "duration_s": 10}, {"kind": "capture", "duration_s": 5}, {"kind": "radio"})
+    p = _prof({"kind": "idle", "duration_s": 10}, {"kind": "capture", "duration_s": 5}, {"kind": "foo"})
     r = mission.compose(p, {}, {}, FLAT_IDLE)
     assert r["phases"][1]["E_J"] is None and r["phases"][2]["E_J"] is None
     assert not r["complete"]
-    assert "unsupported phase kind capture" in r["flags"] and "unsupported phase kind radio" in r["flags"]
+    assert "unsupported phase kind capture" in r["flags"] and "unsupported phase kind foo" in r["flags"]
     assert r["E_J"] == pytest.approx(40.0) and r["duration_s"] == pytest.approx(10.0)
     assert r["phases"][0]["share_pct"] == pytest.approx(100.0)
 
@@ -95,6 +95,18 @@ def test_flags_novelty_and_soak_extrapolation():
     short = mission.compose(_prof(_infer(10)), {KEY: _pi()}, {}, FLAT_IDLE, soak=1.1)
     assert "soak extrapolated" in long["flags"] and "soak extrapolated" not in short["flags"]
     assert long["E_J"] > mission.compose(_prof(_infer(10, gap_s=200.0)), {KEY: _pi()}, {}, FLAT_IDLE)["E_J"]
+
+
+def test_long_mission_without_a_soak_factor_is_flagged():
+    """R7 Phase 0: the R5/R6 mission-predict path composes without a soak factor, so a mission past the 30-minute soak ramp
+    was neither corrected nor flagged (docs/battery-ready.md promises a flag)."""
+    long = mission.compose(_prof(_infer(10, gap_s=200.0)), {KEY: _pi()}, {}, FLAT_IDLE)
+    short = mission.compose(_prof(_infer(10)), {KEY: _pi()}, {}, FLAT_IDLE)
+    with_soak = mission.compose(_prof(_infer(10, gap_s=200.0)), {KEY: _pi()}, {}, FLAT_IDLE, soak=1.1)
+    assert long["duration_s"] > mission.deploy.SOAK_RAMP_S
+    assert mission.SOAK_NOT_MODELLED in long["flags"]
+    assert short["flags"] == []
+    assert mission.SOAK_NOT_MODELLED not in with_soak["flags"] and "soak extrapolated" in with_soak["flags"]
 
 
 def test_fan_offsets_keep_the_given_idle_power():
@@ -154,7 +166,7 @@ def test_battery_numbers_by_hand():
     assert b["usable_Wh"] == pytest.approx(8.0)
     assert b["fraction_of_usable"] == pytest.approx(2000.0 / 3600.0 / 8.0)
     assert b["missions_per_charge"] == pytest.approx(14.4)
-    assert b["assumptions"] == ["assumption: DC-DC efficiency 0.90", "assumption: usable capacity 80 %"]
+    assert b["assumptions"] == ["assumption: DC-DC efficiency 0.90", "assumption: usable capacity 80 %", mission.UNIT_ASSUMPTION]
     c = mission.battery(1800.0, mAh=2000, volts=3.7, conv_eff=1.0, usable=1.0)        # 7.4 Wh
     assert c["usable_Wh"] == pytest.approx(7.4) and c["battery_J"] == pytest.approx(1800.0)
     assert c["missions_per_charge"] == pytest.approx(7.4 * 3600 / 1800)
@@ -275,3 +287,388 @@ def test_real_mission_validate_covers_the_r4_cells(real_missions, tmp_path):
             "truth_share_load", "truth_share_infer", "truth_share_idle"} <= set(v.columns)
     assert (v["lo_J"] <= v["pred_J"]).all() and (v["pred_J"] <= v["hi_J"]).all()
     assert s["mdape"].iloc[0] < s["naive_mdape"].iloc[0]                       # composing beats n_images * e
+
+
+# ------------------------------------------------------------------ R7 Phase 6: battery margin, sensitivity, peaks
+
+def test_required_capacity_uses_the_upper_band_margin_and_efficiency():
+    b = mission.battery(1800.0, battery_Wh=10.0, hi_board_J=2160.0, margin=0.25, conv_eff=0.90, usable=0.80)
+    assert b["required_Wh"] == pytest.approx(2160.0 / 3600 * 1.25 / (0.90 * 0.80))        # 1.0417 Wh
+    assert b["margin"] == 0.25 and b["hi_board_J"] == 2160.0
+    assert [r["conv_eff"] for r in b["sensitivity"]] == [0.80, 0.90, 0.95]
+    for r in b["sensitivity"]:
+        assert r["required_Wh"] == pytest.approx(2160.0 / 3600 * 1.25 / (r["conv_eff"] * 0.80))
+    assert b["sensitivity"][1]["required_Wh"] == pytest.approx(b["required_Wh"])
+    assert b["missions_per_charge"] == pytest.approx(1.0 / b["fraction_of_usable"])     # existing outputs stay
+    assert "for this Pi 5 unit; converter efficiency and usable fraction are assumptions" in b["assumptions"]
+    d = mission.battery(1800.0, battery_Wh=10.0)                                         # no band: the energy itself
+    assert d["required_Wh"] == pytest.approx(1800.0 / 3600 * 1.25 / (0.90 * 0.80)) and d["margin"] == 0.25
+
+
+def _pm():
+    rows = [{"family": "*", "kind": k, "r_p99_10ms": 1.1, "r_max_1ms": 1.5, "n_cells": 100} for k in ("infer", "load", "idle")]
+    rows += [{"family": "yolo", "kind": "infer", "r_p99_10ms": 1.2, "r_max_1ms": 2.0, "n_cells": 50},
+             {"family": "yolo", "kind": "load", "r_p99_10ms": 9.0, "r_max_1ms": 9.0, "n_cells": 50}]      # must never be used
+    return pd.DataFrame(rows)
+
+
+def _res(per_image=None):
+    return {"profile": {"phases": [{"kind": "idle"}, {"kind": "swap", "model": "yolo11n", "imgsz": 640},
+                                   {"kind": "infer", "model": "yolo11n", "imgsz": 640}]},
+            "per_image": {("yolo11n", 640): mission.PerImage(300.0, 0, 0, 100.0, 0, 0)} if per_image is None else per_image,   # 3 W busy
+            "phases": [{"i": 0, "kind": "idle", "model": None, "E_J": 20.0, "duration_s": 5.0},
+                       {"i": 1, "kind": "swap", "model": "yolo11n", "E_J": 12.0, "duration_s": 2.0},
+                       {"i": 2, "kind": "infer", "model": "yolo11n", "E_J": 40.0, "duration_s": 20.0}]}
+
+
+def test_mission_peaks_arithmetic():
+    pk = mission.mission_peaks(_res(), _pm())
+    ph = {p["i"]: p for p in pk["phases"]}
+    assert ph[0]["mean_W"] == pytest.approx(4.0) and ph[0]["peak_W"] == pytest.approx(6.0)   # pooled idle ratio 1.5
+    assert ph[2]["mean_W"] == pytest.approx(3.0)                       # busy power e_mJ/t_ms, not E/duration (2 W)
+    assert ph[2]["peak_W"] == pytest.approx(6.0) and ph[2]["p99_W"] == pytest.approx(3.6)    # yolo family row
+    assert ph[2]["peak_A_5V1"] == pytest.approx(6.0 / 5.1)
+    # Ruling 16: a swap phase ends with the first forward, so it reports the same model's infer peak, not a load ratio
+    assert ph[1]["peak_W"] == pytest.approx(6.0) and ph[1]["p99_W"] == pytest.approx(3.6) and ph[1]["via"] == "infer"
+    assert pk["peak_W"] == pytest.approx(6.0) and pk["peak_A_5V1"] == pytest.approx(6.0 / 5.1)
+    assert mission.mission_peaks(_res(), None) is None
+
+
+@pytest.mark.parametrize("bad", [{}, {("yolo11n", 640): mission.PerImage(300.0, 0, 0, 0.0, 0, 0)},
+                                 {("yolo11n", 640): mission.PerImage(300.0, 0, 0, -5.0, 0, 0)}])
+def test_mission_peaks_skips_a_phase_without_a_usable_per_image_entry(bad):
+    pk = mission.mission_peaks(_res(bad), _pm())                       # no crash; the infer and swap phases are skipped
+    assert [p["i"] for p in pk["phases"]] == [0]
+
+
+# ------------------------------------------------------------------ R7 camera and radio phases (peripheral_power.csv)
+
+def _periph():
+    return pd.DataFrame([
+        {"kind": "camera", "fps": 5, "mode": None, "mbps": None, "cpu_mhz": 2400, "P_W": 5.0, "lo_W": 4.8, "hi_W": 5.3},
+        {"kind": "camera", "fps": 15, "mode": None, "mbps": None, "cpu_mhz": 2400, "P_W": 5.5, "lo_W": 5.4, "hi_W": 5.6},
+        {"kind": "radio", "fps": None, "mode": "idle", "mbps": 0.0, "cpu_mhz": 2400, "P_W": 4.5, "lo_W": 4.4, "hi_W": 4.6},
+        {"kind": "radio", "fps": None, "mode": "tx", "mbps": 2.0, "cpu_mhz": 2400, "P_W": 6.0, "lo_W": 5.5, "hi_W": 6.5},
+    ])
+
+
+def test_camera_and_radio_energy_is_power_times_duration_with_table_band():
+    p = _prof({"kind": "camera", "duration_s": 10, "fps": 5},
+              {"kind": "radio", "duration_s": 20, "mode": "tx", "mbps": 2, "target": "h:9"},
+              {"kind": "radio", "duration_s": 4, "mode": "idle"})
+    r = mission.compose(p, {}, {}, FLAT_IDLE, peripheral=_periph())
+    assert r["complete"]
+    assert [x["E_J"] for x in r["phases"]] == pytest.approx([50.0, 120.0, 18.0])
+    assert r["E_J"] == pytest.approx(188.0) and r["duration_s"] == pytest.approx(34.0)
+    # three independent groups: lower deltas 2, 10, 0.4; upper 3, 10, 0.4
+    assert r["E_J"] - r["lo_J"] == pytest.approx(math.sqrt(2.0 ** 2 + 10.0 ** 2 + 0.4 ** 2))
+    assert r["hi_J"] - r["E_J"] == pytest.approx(math.sqrt(3.0 ** 2 + 10.0 ** 2 + 0.4 ** 2))
+
+
+def test_same_peripheral_row_deltas_add_not_quadrature():
+    cam = {"kind": "camera", "duration_s": 10, "fps": 5}
+    r = mission.compose(_prof(cam, cam), {}, {}, FLAT_IDLE, peripheral=_periph())
+    assert r["E_J"] - r["lo_J"] == pytest.approx(4.0)
+
+
+@pytest.mark.parametrize("ph", [
+    {"kind": "camera", "duration_s": 10, "fps": 30},                                      # fps not in the table
+    {"kind": "radio", "duration_s": 10, "mode": "tx", "mbps": 5, "target": "h:9"},         # mbps not in the table
+])
+def test_peripheral_without_a_matching_row_is_unsupported(ph):
+    r = mission.compose(_prof({"kind": "idle", "duration_s": 10}, ph), {}, {}, FLAT_IDLE, peripheral=_periph())
+    assert not r["complete"] and r["phases"][1]["E_J"] is None and r["phases"][1]["reason"] == "no peripheral data"
+    assert f"unsupported phase kind {ph['kind']}: no peripheral data" in r["flags"]
+    assert r["E_J"] == pytest.approx(40.0)
+
+
+def test_peripheral_row_with_an_extra_key_on_the_phase_still_matches():
+    r = mission.compose(_prof({"kind": "radio", "duration_s": 10, "mode": "idle", "extra": 1}), {}, {}, FLAT_IDLE,
+                        peripheral=_periph())
+    assert r["complete"] and r["E_J"] == pytest.approx(45.0)
+
+
+@pytest.mark.parametrize("drop", ["fps", "mode", "mbps"])
+def test_table_missing_a_key_column_is_no_peripheral_data_not_a_keyerror(drop):
+    ph = {"kind": "camera", "duration_s": 10, "fps": 5} if drop == "fps" else \
+        {"kind": "radio", "duration_s": 10, "mode": "tx", "mbps": 2, "target": "h:9"}
+    r = mission.compose(_prof(ph), {}, {}, FLAT_IDLE, peripheral=_periph().drop(columns=[drop]))
+    assert r["phases"][0]["reason"] == "no peripheral data" and not r["complete"]
+
+
+def test_camera_startup_columns_split_the_phase_into_startup_and_steady():
+    t = _periph()
+    t["startup_s"], t["startup_J"] = [3.0, 0.0, 0.0, 0.0], [20.0, 0.0, 0.0, 0.0]
+    p = _prof({"kind": "camera", "duration_s": 10, "fps": 5}, {"kind": "camera", "duration_s": 2, "fps": 5})
+    r = mission.compose(p, {}, {}, FLAT_IDLE, peripheral=t)
+    assert r["phases"][0]["E_J"] == pytest.approx(20.0 + 5.0 * 7.0)
+    assert r["phases"][1]["E_J"] == pytest.approx(20.0)             # shorter than the startup: no steady part, startup at face value
+    assert r["phases"][0]["duration_s"] == pytest.approx(10.0)
+    # band on the steady part only (0.2 / 0.3 W): 7 s and 0 s, added within one row
+    assert r["E_J"] - r["lo_J"] == pytest.approx(0.2 * 7.0) and r["hi_J"] - r["E_J"] == pytest.approx(0.3 * 7.0)
+    assert mission.compose(_prof({"kind": "camera", "duration_s": 10, "fps": 5}), {}, {}, FLAT_IDLE,
+                           peripheral=_periph())["E_J"] == pytest.approx(50.0)     # no startup columns: unchanged
+
+
+def test_peripheral_wrong_clock_is_unsupported_and_missing_file_is_no_data(tmp_path, monkeypatch):
+    cam = {"kind": "camera", "duration_s": 10, "fps": 5}
+    r = mission.compose(_prof(cam, cpu=1500), {}, {}, FLAT_IDLE, peripheral=_periph())
+    assert r["phases"][0]["reason"] == "no peripheral data"
+    r = mission.compose(_prof(cam, cpu="ondemand"), {}, {}, FLAT_IDLE, peripheral=_periph())
+    assert r["phases"][0]["reason"] == "no peripheral data"
+    monkeypatch.setattr(mission, "PERIPHERAL_CSV", tmp_path / "absent.csv")     # the file does not exist yet: same as no row
+    r = mission.compose(_prof(cam), {}, {}, FLAT_IDLE)
+    assert r["phases"][0]["reason"] == "no peripheral data" and not r["complete"]
+    f = tmp_path / "pp.csv"
+    _periph().to_csv(f, index=False)
+    monkeypatch.setattr(mission, "PERIPHERAL_CSV", f)                            # default table is read when none is passed
+    assert mission.compose(_prof(cam), {}, {}, FLAT_IDLE)["E_J"] == pytest.approx(50.0)
+
+
+@pytest.mark.parametrize("bad,msg", [
+    ({"kind": "camera", "duration_s": 5}, "fps"),
+    ({"kind": "camera", "fps": 5}, "duration_s"),
+    ({"kind": "radio", "duration_s": 5, "mode": "rx"}, "mode"),
+    ({"kind": "radio", "duration_s": 5, "mode": "tx"}, "mbps"),
+])
+def test_validate_profile_camera_radio_errors(bad, msg):
+    with pytest.raises(ValueError, match=msg):
+        mission.validate_profile(_prof(bad))
+
+
+def test_run_time_camera_radio_phases_expand_with_their_labels():
+    src = {"phases": [{"kind": "camera", "duration_s": 3, "fps": 5},
+                      {"kind": "radio", "duration_s": 3, "mode": "idle"}]}
+    p = mission.expand_profile(src, 2400, "full", "nov2026")
+    assert [(x["kind"], x["label"]) for x in p["phases"]] == [("camera", "mission:0:camera"), ("radio", "mission:1:radio")]
+    assert mission.compose(p, {}, {}, FLAT_IDLE, peripheral=_periph())["complete"]
+
+
+# ------------------------------------------------------------------ Task 7: peripheral compose flags
+
+def _periph_rep(reproducible=False):
+    t = _periph()
+    t["reproducible"] = [True, reproducible, True, True]        # the fps-15 camera row is the one that may not repeat
+    return t
+
+
+def test_non_reproducible_camera_row_adds_a_flag_with_the_half_width_from_hi_W():
+    cam = {"kind": "camera", "duration_s": 10, "fps": 15}
+    r = mission.compose(_prof(cam, cam), {}, {}, FLAT_IDLE, peripheral=_periph_rep(False))
+    h = 100 * (5.6 / 5.5 - 1)
+    want = f"camera power not reproducible within 3 % across repeats (Phase 5): band ±{h:.1f} %"
+    assert r["flags"].count(want) == 1                                   # once, however many phases use the row
+    ok = mission.compose(_prof(cam), {}, {}, FLAT_IDLE, peripheral=_periph_rep(True))
+    assert not any("not reproducible" in f for f in ok["flags"])
+    assert not any("not reproducible" in f for f in mission.compose(_prof(cam), {}, {}, FLAT_IDLE, peripheral=_periph())["flags"])
+    rad = _periph_rep(True)
+    rad["reproducible"] = [True, True, False, True]
+    r = mission.compose(_prof({"kind": "radio", "duration_s": 4, "mode": "idle"}), {}, {}, FLAT_IDLE, peripheral=rad)
+    assert f"radio power not reproducible within 3 % across repeats (Phase 5): band ±{100 * (4.6 / 4.5 - 1):.1f} %" in r["flags"]
+
+
+def test_wifi_flag_calls_peripheral_wifi_assoc_delta_and_sums_the_non_radio_time(monkeypatch):
+    import peripheral
+    seen = []
+    monkeypatch.setattr(peripheral, "wifi_assoc_delta_W", lambda table, mhz, idle_W: seen.append((len(table), mhz, idle_W)) or 0.25)
+    p = _prof({"kind": "idle", "duration_s": 30}, {"kind": "camera", "duration_s": 10, "fps": 5},
+              {"kind": "radio", "duration_s": 20, "mode": "tx", "mbps": 2, "target": "h:9"})
+    r = mission.compose(p, {}, {}, Idle(4.0, 4.0, 4.0), peripheral=_periph())
+    assert seen == [(4, 2400, 4.0)]
+    assert "non-radio phases priced with Wi-Fi off: if Wi-Fi stays associated add about 0.25 W x 40 s" in r["flags"]
+
+
+def test_no_wifi_flag_without_a_radio_phase_or_when_the_delta_is_none(monkeypatch):
+    import peripheral
+    cam = _prof({"kind": "camera", "duration_s": 10, "fps": 5})
+    monkeypatch.setattr(peripheral, "wifi_assoc_delta_W", lambda *a, **k: pytest.fail("called without a radio phase"))
+    assert not any("Wi-Fi" in f for f in mission.compose(cam, {}, {}, FLAT_IDLE, peripheral=_periph())["flags"])
+    monkeypatch.setattr(peripheral, "wifi_assoc_delta_W", lambda *a, **k: None)
+    r = mission.compose(_prof({"kind": "idle", "duration_s": 5}, {"kind": "radio", "duration_s": 4, "mode": "idle"}), {}, {}, FLAT_IDLE,
+                        peripheral=_periph())
+    assert not any("Wi-Fi" in f for f in r["flags"])
+
+
+def test_wifi_flag_uses_the_real_delta_function_on_the_table():
+    import peripheral
+    t = _periph()                                                        # radio idle 4.5 W at 2400 against FLAT_IDLE 4.0 W
+    r = mission.compose(_prof({"kind": "idle", "duration_s": 10}, {"kind": "radio", "duration_s": 4, "mode": "idle"}), {}, {}, FLAT_IDLE,
+                        peripheral=t)
+    d = peripheral.wifi_assoc_delta_W(t, 2400, FLAT_IDLE.P_W)
+    assert d == pytest.approx(0.5) and f"add about {d:.2f} W x 10 s" in " ".join(r["flags"])
+
+
+# ------------------------------------------------------------------ final fix round: M1, M2
+
+def test_no_wifi_flag_when_the_non_radio_time_is_zero():
+    """M1: a radio-only profile prices no non-radio phase, so there is nothing to under-quote."""
+    r = mission.compose(_prof({"kind": "radio", "duration_s": 4, "mode": "idle"}), {}, {}, FLAT_IDLE, peripheral=_periph())
+    assert not any("Wi-Fi" in f for f in r["flags"])
+    r = mission.compose(_prof({"kind": "idle", "duration_s": 5}, {"kind": "radio", "duration_s": 4, "mode": "idle"}), {}, {}, FLAT_IDLE,
+                        peripheral=_periph())
+    assert any("add about 0.50 W x 5 s" in f for f in r["flags"])
+
+
+FAN_FLAG = mission.FAN_FLAG
+OFF = {"off": {"idle_W": 0.3, "active_W": 0.4}}
+
+
+def test_camera_and_radio_at_another_fan_mode_are_flagged_and_unchanged_at_full():
+    cam = {"kind": "camera", "duration_s": 10, "fps": 5}
+    full = mission.compose(_prof(cam), {}, {}, FLAT_IDLE, peripheral=_periph())
+    assert not any(FAN_FLAG in f for f in full["flags"])
+    off = mission.compose(_prof(cam, cam, {"kind": "radio", "duration_s": 4, "mode": "idle"}, fan="off"), {}, {}, Idle(4.3, 4.3, 4.3),
+                          offsets=OFF, peripheral=_periph())
+    hits = [f for f in off["flags"] if FAN_FLAG in f]
+    assert len(hits) == 1 and "fan off" in hits[0]                          # once, naming the mode
+    idle_only = mission.compose(_prof({"kind": "idle", "duration_s": 5}, fan="off"), {}, {}, Idle(4.3, 4.3, 4.3), offsets=OFF)
+    assert not any(FAN_FLAG in f for f in idle_only["flags"])               # no camera or radio phase priced
+
+
+def test_wifi_delta_uses_the_given_fan_full_idle_not_the_fan_offset_idle():
+    """M2: the delta is peripheral.wifi_assoc_delta_W's definition (radio idle minus the fan-full R6 idle), whatever the fan mode."""
+    p = _prof({"kind": "idle", "duration_s": 10}, {"kind": "radio", "duration_s": 4, "mode": "idle"}, fan="off")
+    r = mission.compose(p, {}, {}, Idle(4.3, 4.3, 4.3), offsets=OFF, peripheral=_periph(), wifi_idle_W=4.0)
+    assert any("add about 0.50 W x 10 s" in f for f in r["flags"])          # 4.5 - 4.0, not 4.5 - 4.3
+    assert any(FAN_FLAG in f for f in r["flags"])
+    no = mission.compose(p, {}, {}, Idle(4.3, 4.3, 4.3), offsets=OFF, peripheral=_periph())       # not given at a fan mode: no delta
+    assert not any("add about" in f for f in no["flags"]) and any("Wi-Fi association delta not computed" in f for f in no["flags"])
+    nan = mission.compose(p, {}, {}, Idle(4.3, 4.3, 4.3), offsets=OFF, peripheral=_periph(), wifi_idle_W=float("nan"))
+    assert not any("add about" in f for f in nan["flags"]) and any("Wi-Fi association delta not computed" in f for f in nan["flags"])
+    full = mission.compose(_prof({"kind": "idle", "duration_s": 10}, {"kind": "radio", "duration_s": 4, "mode": "idle"}), {}, {},
+                           FLAT_IDLE, peripheral=_periph())
+    assert any("add about 0.50 W x 10 s" in f for f in full["flags"])       # fan full, not given: idle.P_W, as before
+
+
+# ------------------------------------------------------------------ Phase 7 Task 8 (S4): the Wi-Fi-associated term
+
+def _wifi_prof():
+    return _prof({"kind": "idle", "duration_s": 10}, {"kind": "radio", "duration_s": 4, "mode": "idle"})
+
+
+def test_wifi_associated_adds_delta_x_non_radio_time_with_the_radio_idle_band_and_replaces_the_flag(monkeypatch):
+    """S4: radio profile + wifi_associated=True: +delta x non-radio s in the idle group (band = radio idle lo/hi - idle power), the
+    ingest 'priced with Wi-Fi off' flag replaced by the associated-for-the-whole-mission line; delta from peripheral, never re-derived."""
+    import peripheral
+    calls = []
+    real = peripheral.wifi_assoc_delta_W
+    monkeypatch.setattr(peripheral, "wifi_assoc_delta_W", lambda *a, **k: calls.append(a) or real(*a, **k))
+    off = mission.compose(_wifi_prof(), {}, {}, FLAT_IDLE, peripheral=_periph())
+    on = mission.compose(_wifi_prof(), {}, {}, FLAT_IDLE, peripheral=_periph(), wifi_associated=True)
+    assert on["E_J"] == pytest.approx(off["E_J"] + 0.5 * 10)                   # 4.5 - 4.0 W over the 10 s of non-radio time
+    assert on["E_J"] == pytest.approx(63.0) and on["duration_s"] == off["duration_s"]
+    assert on["lo_J"] == pytest.approx(63.0 - np.hypot(1.0, 0.4)) and on["hi_J"] == pytest.approx(63.0 + np.hypot(1.0, 0.4))
+    assert on["Wh"] == pytest.approx(63.0 / 3600)
+    assert on["wifi_assoc_J"] == pytest.approx(5.0) and "wifi_assoc_J" not in off       # Task 8b: the term is in the total but in no phase record
+    assert not any("priced with Wi-Fi off" in f for f in on["flags"])
+    assert [f for f in on["flags"] if "Wi-Fi" in f] == ["Wi-Fi associated for the whole mission: +0.50 W x 10 s added (P7-5)"]
+    assert len(calls) == 2 and calls[1][1:] == (2400, 4.0)
+
+
+def test_wifi_associated_false_keeps_the_ingest_flag_and_prices_unchanged():
+    base = mission.compose(_wifi_prof(), {}, {}, FLAT_IDLE, peripheral=_periph())
+    r = mission.compose(_wifi_prof(), {}, {}, FLAT_IDLE, peripheral=_periph(), wifi_associated=False)
+    assert r == base and r["E_J"] == pytest.approx(58.0)
+    assert any("non-radio phases priced with Wi-Fi off" in f for f in r["flags"]) and not any("associated for the whole" in f for f in r["flags"])
+
+
+def test_wifi_associated_without_a_radio_idle_row_keeps_the_ingest_flag_or_none(monkeypatch):
+    import peripheral
+    t = _periph()
+    no_idle = t[~((t["kind"] == "radio") & (t["mode"] == "idle"))]
+    tx = _prof({"kind": "idle", "duration_s": 10}, {"kind": "radio", "duration_s": 4, "mode": "tx", "mbps": 2, "target": "h:9"})
+    r = mission.compose(tx, {}, {}, FLAT_IDLE, peripheral=no_idle, wifi_associated=True)       # delta None: nothing added
+    assert r["E_J"] == pytest.approx(40.0 + 4 * 6.0) and not any("Wi-Fi" in f for f in r["flags"])
+    monkeypatch.setattr(peripheral, "wifi_assoc_delta_W", lambda *a, **k: None)
+    r = mission.compose(_wifi_prof(), {}, {}, FLAT_IDLE, peripheral=_periph(), wifi_associated=True)
+    assert r["E_J"] == pytest.approx(58.0) and not any("associated for the whole" in f for f in r["flags"])
+
+
+def test_wifi_associated_without_a_radio_phase_adds_nothing_and_never_flags(monkeypatch):
+    import peripheral
+    monkeypatch.setattr(peripheral, "wifi_assoc_delta_W", lambda *a, **k: pytest.fail("called without a radio phase"))
+    for p in (_prof({"kind": "idle", "duration_s": 10}), _prof({"kind": "camera", "duration_s": 10, "fps": 5})):
+        r = mission.compose(p, {}, {}, FLAT_IDLE, peripheral=_periph(), wifi_associated=True)
+        assert not any("Wi-Fi" in f for f in r["flags"]) and r == mission.compose(p, {}, {}, FLAT_IDLE, peripheral=_periph())
+
+
+def test_wifi_associated_with_no_non_radio_time_adds_nothing():
+    r = mission.compose(_prof({"kind": "radio", "duration_s": 4, "mode": "idle"}), {}, {}, FLAT_IDLE, peripheral=_periph(),
+                        wifi_associated=True)
+    assert r["E_J"] == pytest.approx(18.0) and not any("Wi-Fi" in f for f in r["flags"])
+
+
+def test_expand_profile_gives_generate_phases_the_cell_quant_and_keeps_the_hf_config_model():
+    """Task 8: a run-time generate phase carries no quant (it is the cell's --quant); expand_profile(quant=...) sets it, model unchanged."""
+    src = {"phases": [{"kind": "idle", "duration_s": 5},
+                      {"kind": "generate", "model": "hf-config:qwen3-0.6b", "prompt_tokens": 32, "new_tokens": 16, "gap_s": 1.0}]}
+    base = mission.expand_profile(src, 2400, "full", "nov2026")
+    assert "quant" not in base["phases"][1]
+    q = mission.expand_profile(src, 2400, "full", "nov2026", quant="int8-dynamic")
+    g = q["phases"][1]
+    assert g["quant"] == "int8-dynamic" and g["model"] == "hf-config:qwen3-0.6b" and "quant" not in q["phases"][0]
+    assert [x for x in q["phases"] if x["kind"] != "generate"] == [x for x in base["phases"] if x["kind"] != "generate"]
+    assert "quant" not in src["phases"][1]                                   # the source profile is not mutated
+    assert mission.expand_profile(src, 2400, "full", "nov2026", quant="fp32")["phases"][1]["quant"] == "fp32"
+
+
+# ------------------------------------------------------------------ R7 Phase 7 Task 7: peaks of generate / camera / radio phases
+
+def _pm7():
+    rows = [{"family": "*", "kind": k, "r_p99_10ms": 1.1, "r_max_1ms": 1.5, "n_cells": 100} for k in ("infer", "idle")]
+    rows += [{"family": "llm", "kind": "prefill", "r_p99_10ms": 1.2, "r_max_1ms": 1.4, "n_cells": 80},
+             {"family": "llm", "kind": "decode", "r_p99_10ms": 1.3, "r_max_1ms": 1.9, "n_cells": 80},
+             {"family": "peripheral", "kind": "camera", "r_p99_10ms": 1.1, "r_max_1ms": 1.6, "n_cells": 12},
+             {"family": "peripheral", "kind": "radio", "r_p99_10ms": 1.2, "r_max_1ms": 2.0, "n_cells": 8}]
+    return pd.DataFrame(rows)
+
+
+def _res7(gen=None, cam=None, radio=None):
+    g = {"i": 0, "kind": "generate", "model": "gemma-3-270m", "E_J": 50.0, "duration_s": 10.0, "prefill_P_W": 10.0, "decode_P_W": 8.0}
+    c = {"i": 1, "kind": "camera", "model": None, "E_J": 8.0, "duration_s": 2.0, "P_W": 4.0}
+    r = {"i": 2, "kind": "radio", "model": None, "E_J": 12.0, "duration_s": 2.0, "P_W": 6.0}
+    ph = [{**g, **(gen or {})}, {**c, **(cam or {})}, {**r, **(radio or {})}]
+    return {"profile": {"phases": [{"kind": p["kind"]} for p in ph]}, "per_image": {}, "phases": ph}
+
+
+def test_mission_peaks_generate_camera_radio_phases():
+    pk = mission.mission_peaks(_res7(), _pm7())
+    ph = {p["i"]: p for p in pk["phases"]}
+    assert pk["excluded"] == []
+    # generate: max(prefill 10 W x 1.4 = 14, decode 8 W x 1.9 = 15.2) = decode
+    assert ph[0]["peak_W"] == pytest.approx(15.2) and ph[0]["via"] == "decode" and ph[0]["family"] == "llm"
+    assert ph[0]["mean_W"] == pytest.approx(8.0) and ph[0]["p99_W"] == pytest.approx(max(10 * 1.2, 8 * 1.3))
+    assert ph[0]["peak_A_5V1"] == pytest.approx(15.2 / 5.1)
+    assert ph[1]["peak_W"] == pytest.approx(6.4) and ph[1]["family"] == "peripheral" and ph[1]["via"] == "camera"
+    assert ph[2]["peak_W"] == pytest.approx(12.0) and ph[2]["mean_W"] == pytest.approx(6.0)
+    assert pk["peak_W"] == pytest.approx(15.2) and pk["peak_phase"] == 0
+    hi = mission.mission_peaks(_res7(gen={"prefill_P_W": 12.0}), _pm7())
+    assert hi["phases"][0]["via"] == "prefill" and hi["phases"][0]["peak_W"] == pytest.approx(16.8)
+
+
+def test_mission_peaks_r7_phases_stay_excluded_without_rows_or_power():
+    assert mission.mission_peaks(_res7(), _pm()) is None            # the R6-style model has no llm / peripheral rows: nothing to size
+    pk = mission.mission_peaks(_res7(gen={"prefill_P_W": None, "decode_P_W": None}, cam={"P_W": None}, radio={"E_J": None}),
+                               _pm7() )
+    assert pk is None
+    pk = mission.mission_peaks(_res7(gen={"prefill_P_W": None}, cam={"P_W": None}), _pm7())      # decode alone still prices the generate
+    assert [p["i"] for p in pk["phases"]] == [0, 2] and pk["phases"][0]["via"] == "decode"
+    assert pk["excluded"] == [{"i": 1, "kind": "camera", "reason": "no peripheral power"}]
+    pk = mission.mission_peaks(_res7(gen={"prefill_P_W": None, "decode_P_W": None}), _pm7())
+    assert pk["excluded"] == [{"i": 0, "kind": "generate", "reason": "no LM power"}]
+
+
+def test_compose_end_to_end_peaks_of_camera_and_radio_phases():
+    p = _prof({"kind": "camera", "duration_s": 10, "fps": 5}, {"kind": "radio", "duration_s": 4, "mode": "idle"})
+    r = mission.compose(p, {}, {}, FLAT_IDLE, peripheral=_periph())
+    assert [x["P_W"] for x in r["phases"]] == pytest.approx([5.0, 4.5])
+    pk = mission.mission_peaks({**r, "profile": p, "per_image": {}}, _pm7())
+    assert [x["peak_W"] for x in pk["phases"]] == pytest.approx([5.0 * 1.6, 4.5 * 2.0]) and pk["excluded"] == []
+
+
+def test_mission_peaks_r7_kind_reasons_keep_the_r6_wording():
+    pk = mission.mission_peaks(_res7(radio={"E_J": None}), _pm7())
+    assert {"i": 2, "kind": "radio", "reason": "no peak model for kind radio"} in pk["excluded"]
+    pm = _pm7()
+    pk = mission.mission_peaks(_res7(), pm[pm["family"] != "peripheral"])
+    assert [(e["i"], e["reason"]) for e in pk["excluded"]] == [(1, "no peak model for kind camera"), (2, "no peak model for kind radio")]

@@ -1,0 +1,9 @@
+evaluation,seed,method,configurations,fallback_configurations,maximum_predicted_fallback_share
+architecture,20261208,op_physics,148,20,0.5739337644516289
+architecture,20261208,op_trees,148,20,0.5547310441580852
+architecture,20261209,op_physics,148,20,0.5612587634136535
+architecture,20261209,op_trees,148,20,0.549694303477356
+architecture,20261210,op_physics,148,20,0.5726167904140664
+architecture,20261210,op_trees,148,20,0.5510671483523598
+family,0,op_physics,148,64,0.5816081522998533
+family,0,op_trees,148,64,0.558867336457204

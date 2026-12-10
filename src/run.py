@@ -16,6 +16,9 @@ during the measured forward loop: one sync envelope, step events tagged m0 / m1 
 (src/coload.py), per-layer events off, run_meta["concurrent"] with the thread split and per-tag
 iteration counts and latencies.
 
+--frames-by-mode MODE=N[,MODE=N...] gives a mode its own iteration count (modes it does not name keep --frames):
+fp32 LM prefill heats the SoC far faster than decode, so the two windows are sized separately (Ruling 43).
+
 Usage:
   uv run src/run.py --task image --model yolo11n.pt --check-image bus.jpg
   uv run src/run.py --task lm --model minigpt --seq 64
@@ -64,7 +67,9 @@ def _write_csv(path, header, rows):
 
 def _op_rows(prof, mode: str) -> list[dict]:
     rows = []
-    for e in prof.key_averages():
+    # Preserve tensor geometry; ungrouped averages discard input_shapes even
+    # when the profiler was created with record_shapes=True.
+    for e in prof.key_averages(group_by_input_shape=True):
         c = e.count
         if c <= 0:
             continue
@@ -297,7 +302,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="sets torch, OpenCV and OMP_NUM_THREADS (default 4)")
     ap.add_argument("--conf", type=float, default=0.25)
     ap.add_argument("--imgsz", type=int, default=640)
-    ap.add_argument("--seq", type=int, default=64, help="LM context length (prefill)")
+    ap.add_argument("--seq", type=int, default=64, help="LM context length (prefill; the KV-cache length of every decode step)")
+    ap.add_argument("--gen", type=int, default=32,
+                    help="LM: new tokens of the oracle's real KV-cache generation (a measured decode "
+                         "iteration is one token step at context --seq); needs seq+gen <= max positions")
     ap.add_argument("--batch", type=int, default=None,
                     help="batch size: train default 8; image default 1 (B stacked frames per "
                          "forward); ignored by lm")
@@ -316,10 +324,17 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--soak-minutes", type=float, default=None,
                     help="image task: loop the measured forward mode for M minutes instead of "
                          "--frames (forces --no-bench)")
+    ap.add_argument("--frames-by-mode", default=None, metavar="MODE=N[,MODE=N...]",
+                    help="per-mode iteration counts, e.g. prefill=5,decode=39 (unnamed modes keep --frames); fp32 LM prefill "
+                         "heats the SoC far faster than decode, so the two windows are sized separately (Ruling 43)")
     ap.add_argument("--mission", default=None, metavar="PATH",
                     help="image task, --sampler monsoon, --layer-hooks off: after the usual lifecycle and baseline_A, "
                          "run the scripted mission profile (src/mission_profile.py) instead of the measured loop and the "
                          "serve block (--frames, --serve and the benches are ignored)")
+    ap.add_argument("--allow-wifi", action="store_true",
+                    help="--mission: allow a profile with a radio phase. README 4.8 wants the Pi's Wi-Fi off while "
+                         "measuring; a radio cell is a separate cell kind (the operator turns Wi-Fi on, this code never "
+                         "changes it) and run_meta records allow_wifi / radio so the QC treats it separately")
     ap.add_argument("--check-image", default=None,
                     help="detection oracle: require object conf>=--conf on this image file")
     ap.add_argument("--input-image", default=None,
@@ -334,8 +349,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="feed real camera frames (cam.py) instead of synthetic fixtures")
     ap.add_argument("--quant", default="fp32", choices=list(yolo_variants.QUANT_CHOICES),
                     help="precision variant of a YOLO model: fp32 (default) | int8-dynamic "
-                         "(Linear layers only, qnnpack) | int8-static (needs --quant-weights) | "
-                         "fp16 (module and input .half(); executed dtype verified)")
+                         "(Linear layers only, qnnpack) | int8-static (needs --quant-weights for YOLO; torchvision self-calibrates) | "
+                         "fp16 (module and input .half(); executed dtype verified) | bf16 (--task lm only: model.to(bfloat16))")
     ap.add_argument("--quant-weights", default=None,
                     help="int8-static artifact (pi-power-int8s/1 dict from tools/quantize_yolo.py)")
     ap.add_argument("--prune", default=None,
@@ -379,6 +394,19 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def parse_frames_by_mode(text: str, error) -> dict[str, int]:
+    """'prefill=5,decode=39' -> {'prefill': 5, 'decode': 39}; `error` (ap.error) is called on a malformed string."""
+    out: dict[str, int] = {}
+    for tok in text.split(","):
+        name, eq, n = tok.partition("=")
+        if not eq or not name or not n.isdigit() or int(n) < 1:
+            error(f"--frames-by-mode {text!r}: {tok!r} is not MODE=N with an integer N >= 1")
+        if name in out:
+            error(f"--frames-by-mode {text!r}: mode {name!r} named twice")
+        out[name] = int(n)
+    return out
+
+
 def parse_args(argv=None):
     """build_parser().parse_args(argv) plus the cross-flag checks (argparse errors, exit 2)."""
     ap = build_parser()
@@ -403,16 +431,31 @@ def parse_args(argv=None):
             ap.error("--soak-minutes must be > 0")
         if args.task != "image":
             ap.error("--soak-minutes is only supported with --task image")
+    if args.frames_by_mode is not None:
+        args.frames_by_mode = parse_frames_by_mode(args.frames_by_mode, ap.error)
+        if args.soak_minutes is not None:
+            ap.error("--frames-by-mode cannot be combined with --soak-minutes")
+        if args.mission is not None:
+            ap.error("--frames-by-mode cannot be combined with --mission")
     if args.batch is not None and args.batch < 1:
         ap.error("--batch must be >= 1")
-    if args.quant == "int8-static" and not args.quant_weights:
+    is_tv = args.model.startswith(("torchvision:", "tv:"))   # torchvision int8-static calibrates itself
+    if args.quant == "int8-static" and not args.quant_weights and not is_tv:
         ap.error("--quant int8-static needs --quant-weights PATH")
     if args.quant_weights and args.quant != "int8-static":
         ap.error("--quant-weights is only used with --quant int8-static")
+    if args.quant_weights and is_tv:
+        ap.error("--quant-weights is only used for YOLO models (torchvision int8-static needs none)")
     if args.prune and args.quant != "fp32":
         ap.error("--prune cannot be combined with --quant other than fp32")
-    if (args.prune or args.quant != "fp32") and args.task != "image":
-        ap.error("--quant / --prune are only supported with --task image")
+    lm_quant = args.task == "lm" and args.quant in ("int8-dynamic", "bf16")   # R7: quantized LMs
+    if (args.prune or args.quant != "fp32") and args.task != "image" and not (lm_quant and not args.prune):
+        ap.error("--quant / --prune are only supported with --task image "
+                 "(--task lm also takes --quant int8-dynamic | bf16)")
+    if args.quant == "bf16" and args.task != "lm":
+        ap.error("--quant bf16 is only supported with --task lm")
+    if args.gen < 1:
+        ap.error("--gen must be >= 1")
     if args.frames_source == "stream" and (args.live_camera or args.input_image):
         ap.error("--frames-source stream conflicts with --live-camera / --input-image")
     if args.concurrent is not None:
@@ -431,14 +474,22 @@ def parse_args(argv=None):
             ap.error("--mission needs --sampler monsoon")
         if args.layer_hooks != "off":
             ap.error("--mission needs --layer-hooks off")
-        if args.task != "image":
-            ap.error("--mission is only supported with --task image")
+        if args.task not in ("image", "lm"):
+            ap.error("--mission is only supported with --task image or --task lm")
         if args.concurrent is not None or args.soak_minutes is not None:
             ap.error("--mission cannot be combined with --concurrent / --soak-minutes")
         try:
             args.mission_profile = mission_profile.load_profile(args.mission)
         except (OSError, ValueError) as e:
             ap.error(f"--mission {args.mission}: {e}")
+        kinds = mission_profile.kinds_in(args.mission_profile["phases"])
+        if args.task == "lm" and (bad := sorted(kinds & {"load", "infer"})):
+            ap.error(f"--mission with --task lm refuses {' and '.join(repr(k) for k in bad)} phases (image phases: use --task image)")
+        if args.task == "image" and "generate" in kinds:
+            ap.error("--mission with --task image refuses 'generate' phases (LM phases: use --task lm)")
+        if "radio" in mission_profile.kinds_in(args.mission_profile["phases"]) and not args.allow_wifi:
+            ap.error(f"--mission {args.mission} has a radio phase: pass --allow-wifi (and turn the Pi's Wi-Fi on; "
+                     "README 4.8 keeps it off for every other cell)")
     return args
 
 
@@ -549,6 +600,11 @@ def main():
         hooks_on = args.layer_hooks == "on"
         prof = LayerProfiler(task.module) if hooks_on else NullProfiler(task.module)
         modes = task.modes()
+        unknown = sorted(set(args.frames_by_mode or {}) - set(modes))
+        if unknown:   # before the first calls and the warm-up: a typo must not cost a cell
+            logger.error(f"--frames-by-mode names unknown mode(s) {unknown}; valid modes: {modes}")
+            sys.exit(2)
+        frames_by_mode = {m: (args.frames_by_mode or {}).get(m, args.frames) for m in modes}
         n_params = sum(p.numel() for p in task.module.parameters())
         logger.info(f"task='{args.task}' model='{args.model}' modes={modes} | "
                     f"torch={torch.__version__} | hooked={len(prof._modules)} modules | "
@@ -632,6 +688,7 @@ def main():
         op_rows = []
         frames_done: dict[str, int] = {}
         lat_ms: list[float] = []
+        lat_by_mode: dict[str, list[float]] = {}   # R7: per-mode latency (an LM cell has prefill and decode)
         mission_records = None
         held = {}
         if mission_on:
@@ -640,7 +697,7 @@ def main():
             task = prof.model = None
             mission_records = mission_profile.run_mission(
                 mission_profile.expand(args.mission_profile), args, sampler,
-                lambda m, a: make_task("image", m, a), held, _check_thermal, phase, logger, prof=prof)
+                lambda m, a: make_task(args.task, m, a), held, _check_thermal, phase, logger, prof=prof)
             task = list(held.values())[-1]
         for mode in ([] if mission_on else modes):
             logger.info(f"== mode: {mode} ==")
@@ -648,10 +705,11 @@ def main():
             phase["name"] = "soak" if soak else mode
             sampler.marker(mode)  # tag phase so samples.csv carries measured mean-P
             n_done, mode_lat, mode_ops = measured_loop(
-                task, prof, mode, args.frames, args.soak_minutes, _check_loop,
+                task, prof, mode, frames_by_mode[mode], args.soak_minutes, _check_loop,
                 on_first_frame=worker.release if worker is not None else None)
             op_rows += mode_ops
             lat_ms += mode_lat
+            lat_by_mode[mode] = mode_lat
             frames_done[mode] = n_done
             logger.info(f"  mode {mode}: {n_done} iterations done")
         if worker is not None:
@@ -839,6 +897,7 @@ def main():
         meta = {
             "task": args.task, "model": args.model, "modes": modes,
             "imgsz": args.imgsz, "conf": args.conf, "seq_len": args.seq,
+            "gen_tokens": args.gen if args.task == "lm" else None,
             "batch": args.batch if args.task in ("train", "image") else 1,
             "optimizer": args.optimizer if args.task == "train" else None,
             "train_loss": [round(v, 5) for v in getattr(task, "losses", [])] or None,
@@ -850,6 +909,7 @@ def main():
             "prune": variant.get("prune"),
             "quant_weights_sha256": variant.get("quant_weights_sha256"),
             "quantized_modules": variant.get("quantized_modules"),
+            "dynamic_skipped": variant.get("dynamic_skipped", []),   # Linears int8-dynamic left float (Swin qkv/proj)
             # same number: real quantized Conv/Linear modules only (no Quantize/DeQuantize stubs)
             "quantized_compute_modules": variant.get("quantized_modules"),
             "executed_dtype": executed_dtype,
@@ -866,6 +926,7 @@ def main():
             "frames_done": frames_done,
             "latency_ms_per_frame": lat_stats,
             "latency_ms_per_image": lat_img,
+            "latency_ms_per_mode": {m: latency_stats(v) for m, v in lat_by_mode.items()},
             "inputs": inputs,
             "holdout": None if args.holdout in (None, "none") else args.holdout,
             "dataset_version": dataset_version(args),
@@ -874,6 +935,7 @@ def main():
             "load_weights_s": round(load_s, 4), "first_call_ms": first_ms,
             "threads": args.threads, "threads_detail": threads_detail,
             "frames_per_mode": args.frames,
+            "frames_by_mode": {} if mission_on else frames_by_mode,   # iterations each measured mode was asked to run
             "warmup_passes": args.warmup, "params_M": round(n_params / 1e6, 3),
             "mean_fps": None,
             "baseline_W": round(baseline_W, 6) if baseline_W is not None else None,
@@ -915,6 +977,9 @@ def main():
         if mission_on:
             meta.update({"mission": {"name": args.mission_profile.get("name"), "profile": args.mission_profile,
                                      "phases": mission_records},
+                         "allow_wifi": bool(args.allow_wifi),
+                         "radio": "radio" in mission_profile.kinds_in(args.mission_profile["phases"]),
+                         **mission_profile.shortfalls(mission_records),
                          "modes": [], "lifecycle_modes": modes, "serve_requests": 0, "frames_done": {}})
         with open(os.path.join(outdir, "run_meta.json"), "w") as f:
             json.dump(meta, f, indent=2)

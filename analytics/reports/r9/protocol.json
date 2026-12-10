@@ -1,0 +1,84 @@
+{
+  "schema": "r9-development-comparison-1",
+  "written_utc": "2026-12-08T03:49:21.395105+00:00",
+  "status": "Prospectively specified analysis of previously observed development data; not a new confirmatory evaluation.",
+  "baseline_commit": "3eecf5e",
+  "inputs_sha256": {
+    "analytics/reports/r8/mode_a_configs_r8.csv": "1b5cedc61decb34717e47bfb47e8011c692dd810203ad18db08ec9bff13d4286",
+    "analytics/reports/r8/frozen/rules.json": "ca4bd84c3d60a9bc8277a01dfc733f536a1f5476303f88dcaf7dfd89208775b6",
+    "analytics/reports/r8/frozen/lockbox7_frozen.json": "6d2dce09cf9b7447bb99bcf9cc8baaa8ceb80bc508de2f083907f40523d374bc"
+  },
+  "scope": "Vision FP32, batch 1, threads 4, pinned 1500/2000/2400 MHz, post-fix R8 training table only. LLM acceptance and frozen R8 outputs unchanged.",
+  "excluded_sources": [
+    "v1",
+    "v2",
+    "lockbox",
+    "lockbox7",
+    "mission4",
+    "lmhold2"
+  ],
+  "fit_unit": "configuration mean, computed solely from the fit partition; no use of per-cell runtime/power/counters as input features",
+  "evaluation_unit": "individual measured cell; repeats stay together by architecture or configuration; also report group-balanced metrics",
+  "targets": [
+    "energy_mJ",
+    "mean_P_W",
+    "peak_W_max_1ms"
+  ],
+  "baseline": "R8 model forms refitted inside each split on identical eligible data: log-energy M1Ridge alpha 1 unseen / 0.1 seen; PowerR8 RQ20 weighted linear alpha 0.1; M4 NNLS latency; family peak ratios q .975 and pooled floor for <15 fit cells. Not the already-fitted frozen predictor.",
+  "approaches": {
+    "gp_residual": {
+      "anchor": "fold-fitted R8 energy/power model",
+      "kernel": "fixed Matern nu=1.5 plus white noise; training-only standardization",
+      "length_scales": [
+        1.5,
+        3.0
+      ],
+      "noise_variances": [
+        0.0025,
+        0.01
+      ]
+    },
+    "conformal_quantile": {
+      "anchor": "fold-fitted R8 energy/power model",
+      "model": "GradientBoostingRegressor on log residual, quantiles .05,.5,.95",
+      "max_depth": [
+        1,
+        2
+      ],
+      "n_estimators": 100,
+      "learning_rate": 0.05,
+      "min_samples_leaf": 5
+    },
+    "peak_quantile": {
+      "model": "GradientBoostingRegressor upper quantile .95 of log 1ms maximum power using static features only",
+      "max_depth": [
+        1,
+        2
+      ],
+      "n_estimators": 100,
+      "learning_rate": 0.05,
+      "min_samples_leaf": 5
+    }
+  },
+  "seed": 20261208,
+  "outer_splits": {
+    "unseen_architecture": "5 GroupKFold folds grouped by base_model; all configurations/repeats of held-out architectures excluded from fit and calibration",
+    "seen_configuration": "5 deterministic configuration folds on multi-config architectures; at least one other configuration of each test architecture remains in fitting; no repeat split",
+    "forward_day": "chronological UTC measurement dates: test on each day with >=2 prior days, calibration on immediately preceding day, fit on strictly earlier days; separately label new vs seen architectures"
+  },
+  "calibration": "Separate entire architecture/configuration groups from the outer training pool; unseen: 10 calibration architectures; seen: ceil(25% configurations) while retaining each test architecture in fit. At nominal 90%, group scores are maxima across cells of each held-out group. Use finite-sample order statistic ceil((n_groups+1)*.9); if unavailable, report unbounded interval, never silently cap the quantile. For forward-day data, coverage is descriptive under temporal shift.",
+  "inner_selection": "3 architecture-group folds using only proper-fit partition; minimize mean log-scale interval score plus absolute log error for GP/CQR; .95 pinball loss for peak quantile. No calibration or outer-test targets used for selection.",
+  "coverage_target": 0.9,
+  "intervals": "baseline: symmetric log residual conformal band; GP/CQR: scale-adaptive split-conformal correction of model bounds; peaks: one-sided split-conformal upper bound. Calibration only widens raw candidate intervals.",
+  "metrics": [
+    "configuration-balanced median/P90/max APE",
+    "cell and group-balanced interval coverage",
+    "median relative half-width",
+    "log-scale interval score",
+    "peak upper-bound coverage",
+    "peak median upper-bound slack",
+    "architecture-cluster bootstrap 95% intervals for coverage and model-wise log-error difference versus baseline"
+  ],
+  "selection": "Report all candidates. No automatic deployment or revised BATTERY_READY flag. Favor lower grouped point error and narrower intervals only when held-out coverage is maintained. All spent R8 holdouts remain development evidence, not fresh confirmation.",
+  "fresh_evaluation": "Choose candidates and freeze protocol before collecting new configuration-disjoint and cross-day measurements. No new lab work in this comparison."
+}

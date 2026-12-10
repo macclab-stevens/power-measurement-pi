@@ -1,0 +1,3 @@
+criterion_id,phase,criterion,statistic,value_pct,bound_pct,status,n,protocol_ref,evidence,note
+P5-a,5,camera and radio steady power reproducible across repeats,worst-unit (max - min) / mean of the two repeats' steady power,2.2056717731122424,3.0,met,10,P5-a (protocol P5 Metric),"peripheral_cells.csv, peripheral_power.csv",worst unit radio idle 0 Mbit/s @ 2400 MHz; 10 of 10 units reproducible
+P5-b,5,one mission-3 profile uses both camera and radio,deferred,,,deferred,0,P5-b (protocol P5),,mission 3 (Phase 7)

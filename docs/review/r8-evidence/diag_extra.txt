@@ -1,0 +1,63 @@
+=== 1. LM DECODE LATENCY LOMO REFINEMENT & BLIND POST-HOC (H01..H12) ===
+  [wb*u, kvb*u, L*u]              : All Md=4.90% Max=28.63% | fp32 Md=3.54% Max= 9.44% | i8d Md=7.82% Max=28.63%
+  [wb*u, res*u, kvb*u, L*u]       : All Md=4.34% Max=27.18% | fp32 Md=3.54% Max= 9.44% | i8d Md=8.31% Max=27.18%
+  [wb*u, kvb*u, u, 1]             : All Md=4.74% Max=16.84% | fp32 Md=3.54% Max= 9.44% | i8d Md=6.34% Max=16.84%
+  [wb*u, (res-wb), kvb*u, u]      : All Md=5.99% Max=31.56% | fp32 Md=3.54% Max= 9.44% | i8d Md=14.01% Max=31.56%
+  [wb*u, log_wb*u, kvb*u, u] Ridge: All Md=51.97% Max=99.22% | fp32 Md=3.54% Max= 9.44% | i8d Md=97.29% Max=99.22%
+  Per-model LOMO decode_ms errors for [fp32: wb,kvb,wb*u | i8d: wb*u,kvb*u,L*u]:
+    gemma-3-270m   fp32        : Md= 1.29% Max= 1.85%
+    gemma-3-270m   int8-dynamic: Md= 5.92% Max= 7.82%
+    qwen2.5-0.5b   fp32        : Md= 6.03% Max= 6.63%
+    qwen2.5-0.5b   int8-dynamic: Md= 0.92% Max= 3.31%
+    smollm2-135m   fp32        : Md= 4.68% Max= 9.44%
+    smollm2-135m   int8-dynamic: Md=19.68% Max=28.63%
+    smollm2-360m   fp32        : Md= 0.59% Max= 3.54%
+    smollm2-360m   int8-dynamic: Md= 7.09% Max=10.49%
+    tinyllama-1.1b fp32        : Md= 4.00% Max= 5.11%
+    tinyllama-1.1b int8-dynamic: Md= 9.92% Max=13.38%
+
+  POST-HOC [exploratory (spent)] Blind LM Decode energy error L1 vs SepQuant ([wb,kvb,wb*u]/[wb*u,kvb*u,L*u]):
+    H01 danube3-500m fp32         s256 2400: t L1=  867.1ms->new= 1040.6ms | E APE L1=17.71%->new= 1.25% (blind-supported)
+    H02 danube3-500m int8-dynamic s256 2400: t L1=  196.1ms->new=  174.7ms | E APE L1= 7.89%->new= 3.88% (blind-supported)
+    H03 danube3-500m fp32         s128 2000: t L1= 1007.5ms->new= 1040.0ms | E APE L1= 5.56%->new= 2.51% (blind-supported)
+    H04 llama-160m   fp32         s256 2400: t L1=  318.9ms->new=  324.0ms | E APE L1= 4.80%->new= 6.49% (blind-supported)
+    H05 llama-160m   int8-dynamic s256 2400: t L1=  103.8ms->new=   72.9ms | E APE L1=44.62%->new= 1.52% (blind-supported)
+    H06 llama-160m   int8-dynamic s128 2000: t L1=  104.2ms->new=   78.4ms | E APE L1=35.83%->new= 2.13% (blind-supported)
+    H07 qwen3-0.6b   fp32         s256 2400: t L1= 1128.6ms->new= 1370.6ms | E APE L1=19.08%->new= 1.73% (wide)
+    H08 qwen3-0.6b   int8-dynamic s256 2400: t L1=  261.5ms->new=  257.6ms | E APE L1= 1.58%->new= 3.07% (wide)
+    H09 qwen3-0.6b   int8-dynamic s128 2000: t L1=  271.7ms->new=  280.8ms | E APE L1= 6.02%->new= 2.84% (wide)
+    H10 gemma-3-1b   fp32         s256 2400: t L1= 1737.4ms->new= 2186.4ms | E APE L1=17.63%->new= 3.66% (blind-supported)
+    H11 gemma-3-1b   int8-dynamic s256 2400: t L1=  327.4ms->new=  329.7ms | E APE L1= 5.12%->new= 4.44% (blind-supported)
+    H12 gemma-3-1b   fp32         s128 2000: t L1= 2060.9ms->new= 2212.1ms | E APE L1= 3.13%->new= 3.97% (blind-supported)
+
+=== 2. G1 CALIBRATED MISS & L10/L12 INT8 CALIBRATED CHECKS [POST-HOC EXPLORATORY] ===
+  H02 timed calibrated:
+    H02 prefill: pred=146.97mJ truth=152.49mJ ape=3.62%
+    H02 decode : pred=1690.07mJ truth=1715.71mJ ape=1.49%
+  lmhold_missions (G1..G3):
+    G1 spec : pred=2094.96J truth=2020.09J ape=3.71% covered=True hw=12.14%
+    G1 timed: pred=2011.07J truth=2020.09J ape=0.45% covered=True hw=11.54%
+    G2 spec : pred=2683.15J truth=2716.47J ape=1.23% covered=True hw=16.19%
+    G2 timed: pred=2711.00J truth=2716.47J ape=0.20% covered=True hw=16.29%
+    G3 spec : pred=1676.42J truth=1588.53J ape=5.53% covered=True hw=18.61%
+    G3 timed: pred=1617.70J truth=1588.53J ape=1.84% covered=True hw=18.32%
+  G1 6x(256 prefill + 64 decode) scaled from H02 truth = 893.1 J (vs G1 predicted generate sum ~ 6*145.81 = 874.9 J; total G1 truth - pred = 275.0 J!)
+  L10/L12/L07/L08/L14/L19/L20 int8 timed exploratory rows in lockbox6_energy:
+    L08 shufv2x20    int8-static  1500: pred_unr= 311.03 truth= 310.25 err= +0.25%
+    L20 swint        int8-dynamic 1500: pred_unr=2871.63 truth=3038.09 err= -5.48%
+    L10 alexnet      int8-dynamic 2000: pred_unr= 312.98 truth= 360.60 err=-13.21%
+    L07 resnext101   int8-static  2400: pred_unr=4816.49 truth=4802.80 err= +0.28%
+    L12 vgg11        int8-dynamic 2400: pred_unr=2375.31 truth=2893.51 err=-17.91%
+    L14 inceptionv3  int8-static  2400: pred_unr=1788.43 truth=1698.08 err= +5.32%
+    L19 vitb32       int8-dynamic 2400: pred_unr=2879.80 truth=2948.81 err= -2.34%
+
+=== 3. MINIMAL 11-FEATURE ROOFLINE POWER S-LOMO ON mode_a_configs_r7.csv (n=153) ===
+  Roofline11 (a=0.3) S-LOMO: all Md=2.22% Max= 9.90% (googlenet@224,int8-static,t4) | t4 Max= 9.90% | i8 Md=3.34% Max= 9.90% | ViT Md=2.11% Max= 7.06% | qcf_P=0.0633
+  Roofline11 (a=0.5) S-LOMO: all Md=2.20% Max= 9.93% (googlenet@224,int8-static,t4) | t4 Max= 9.93% | i8 Md=3.35% Max= 9.93% | ViT Md=2.21% Max= 6.89% | qcf_P=0.0642
+  Roofline11 (a=1.0) S-LOMO: all Md=2.24% Max= 9.99% (googlenet@224,int8-static,t4) | t4 Max= 9.99% | i8 Md=3.37% Max= 9.99% | ViT Md=2.33% Max= 6.61% | qcf_P=0.0640
+  Roofline11 (a=2.0) S-LOMO: all Md=2.22% Max=10.13% (googlenet@224,int8-static,t4) | t4 Max=10.13% | i8 Md=3.45% Max=10.13% | ViT Md=2.10% Max= 6.36% | qcf_P=0.0644
+
+=== 4. UNSEEN OFFLINE MODEL INVENTORY CHECK ===
+  mode_a_configs_r7 base_models (35) + lockbox5 (6) = 41 seen at R7 freeze.
+  lockbox6 base_models (spent): ['alexnet', 'effb3', 'inceptionv3', 'maxvitt', 'regnety16', 'resnet101', 'resnet50', 'resnext101', 'shufv2x20', 'swinb', 'swint', 'swinv2s', 'vgg11', 'vgg16', 'vitb16', 'vitb32', 'wresnet50', 'yolo12s']
+  static_flops.csv base_models: 41; in repo hf_configs: ['danube3-500m', 'gemma-3-1b', 'gemma-3-270m', 'llama-160m', 'qwen2.5-0.5b', 'qwen3-0.6b', 'smollm2-135m', 'smollm2-360m', 'tinyllama-1.1b']

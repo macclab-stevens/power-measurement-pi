@@ -2,6 +2,7 @@
 (fake Mode A fits, real swap / idle fits on synthetic mission cells), the frozen bundle, mission-predict, the size guard in the
 per-image bands, gates with AUTO_R6 and battery-ready --round r6."""
 import json
+import re
 import sys
 
 import numpy as np
@@ -239,6 +240,30 @@ def test_load_bundle_reproduces_the_frozen_mission_predictions(frozen):
     assert b["ctx"].seen["energy_mJ"]["qcf_physics"] == 0.30 and isinstance(b["ctx"].seen["energy_mJ"]["model"], mm.ExtrapolationGuard)
 
 
+def test_predict_mission_generate_phases_on_the_r6_path(frozen, tmp_path, monkeypatch):
+    """Fix 1: lockbox5.predict_mission(lm=, tier_ctx=) (a copy of lockbox4's hunk): a calibrated generate phase is priced, a blind
+    one is refused."""
+    import lm
+    import tiers
+    from test_lockbox4 import GEN, _gen_profile, _lm_json, _lm_timing_dir
+    m = _lm_json(tmp_path, monkeypatch)
+    b = lockbox5.load_bundle()
+    prof = _gen_profile()
+
+    def run(tim):
+        tc = tiers.quote_context(b, lm_model=m, lm_timings=lm.load_lm_timing(tim) if tim else {}, cpu_mhz=2400)
+        return lockbox5.predict_mission(prof, b["ctx"], b["load_model"], b["swap_model"], b["idle_model"], b["idle"], b["offsets"],
+                                        b["share"], lm=m, tier_ctx=tc)
+    blind = run(None)
+    assert not blind["complete"] and any("refused phase 1" in f and tiers.LLM_BLIND_REFUSE in f for f in blind["flags"])
+    cal = run(_lm_timing_dir(tmp_path))
+    ph = cal["phases"][1]
+    assert cal["complete"] and ph["tier"] == "calibrated" and ph["E_J"] > 0
+    assert any(f.startswith("LM timing scale uncalibrated") for f in cal["flags"])
+    pre, dec = m.predict(GEN["model"], "fp32", 128, 2400), m.predict(GEN["model"], "fp32", 128 + 16, 2400)
+    assert ph["E_J"] == pytest.approx((128 * 2.0 * pre["prefill_P_W"] + 32 * 40.0 * dec["decode_P_W"]) / 1000.0)
+
+
 def test_load_bundle_refuses_a_changed_pickle_and_a_missing_manifest(frozen, tmp_path):
     man = json.loads(lockbox5.MANIFEST.read_text())
     open(man["swap_model"]["path"], "ab").write(b"x")
@@ -269,6 +294,25 @@ def test_cli_mission_predict_takes_the_r6_bundle_when_frozen(frozen, tmp_path, c
     alias["phases"][3]["kind"] = "load"
     a = lockbox5.predict_mission(alias, b["ctx"], b["load_model"], b["swap_model"], b["idle_model"], b["idle"], b["offsets"], b["share"])
     assert a["E_J"] == pytest.approx(res["E_J"])
+
+
+def test_cli_mission_predict_takes_a_run_time_profile_with_a_clock(frozen, tmp_path, capsys):
+    """R7 Phase 0: a host/missions-format profile (no rig / clock, run.py model strings, infer without imgsz) is expanded
+    with --cpu-mhz (in-process loads are swaps, as lockbox5.load_profile_file reads the holdout missions)."""
+    src = {"name": "U1", "phases": [
+        {"kind": "idle", "duration_s": 30}, {"kind": "load", "model": "torchvision:mobilenet_v3_small", "imgsz": 224},
+        {"kind": "repeat", "times": 2, "phases": [{"kind": "infer", "model": "torchvision:mobilenet_v3_small", "n_images": 5},
+                                                  {"kind": "idle", "duration_s": 10}]}]}
+    p = tmp_path / "U1.json"
+    p.write_text(json.dumps(src))
+    assert cli.main(["mission-predict", str(p)]) == 1
+    assert "--cpu-mhz" in capsys.readouterr().err
+    assert cli.main(["mission-predict", str(p), "--cpu-mhz", "2400"]) == 0
+    out = capsys.readouterr().out
+    b = lockbox5.load_bundle()
+    res = lockbox5.predict_mission(mission.expand_profile(src, 2400, "full", "nov2026", "swap"), b["ctx"], b["load_model"],
+                                   b["swap_model"], b["idle_model"], b["idle"], b["offsets"], b["share"])
+    assert "swap" in out and f"total {res['E_J']:.2f} J" in out
 
 
 def test_cli_mission_predict_falls_back_to_r5_without_an_r6_bundle(tmp_path, monkeypatch, capsys):
@@ -500,3 +544,148 @@ def test_real_swap_idle_fit_on_the_spent_missions(real_data):
     p = m.predict("resnet50", 224, "fp32", 2400, params=25557032.0)
     assert 1.0 < p.E_J < 30.0 and p.t_s < 3.0              # a swap of a running process, not a 20 s cold start
     assert np.isfinite(m.q["E"])
+
+
+def _cli_prof(tmp_path):
+    p = tmp_path / "prof.json"
+    p.write_text(json.dumps({"rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full",
+                             "phases": [{"kind": "idle", "duration_s": 60}, {"kind": "infer", "model": "resnet18", "imgsz": 224, "n_images": 5}]}))
+    return p
+
+
+def test_cli_margin_and_peaks_options(frozen, tmp_path, capsys):
+    p = _cli_prof(tmp_path)
+
+    def req(out):
+        return float(re.search(r"required capacity ([0-9.]+) Wh", out).group(1))
+    assert cli.main(["mission-predict", str(p), "--battery-wh", "10", "--peaks", str(tmp_path / "none_needed.csv")]) == 1
+    capsys.readouterr()
+    pm = tmp_path / "pm.csv"
+    pd.DataFrame([{"family": "*", "kind": k, "r_p99_10ms": 1.1, "r_max_1ms": 1.5, "n_cells": 9} for k in ("infer", "load", "idle")]).to_csv(pm, index=False)
+    assert cli.main(["mission-predict", str(p), "--battery-wh", "10", "--peaks", str(pm)]) == 0
+    base = capsys.readouterr().out
+    assert "margin 25 %" in base and "peaks (p99" in base and "peaks: no peak model" not in base
+    assert cli.main(["mission-predict", str(p), "--battery-wh", "10", "--margin", "0.5", "--peaks", str(pm)]) == 0
+    more = capsys.readouterr().out
+    assert "margin 50 %" in more and req(more) == pytest.approx(req(base) * 1.5 / 1.25, rel=2e-3)
+
+
+# ------------------------------------------------------------------ final-fix round: C1 (Ruling 34) and I2 (Ruling 36)
+
+PRECISION_REASON = "precision {} is not a training precision of the frozen bundle (refuse; tiers.tier_of)"
+
+
+def _prec_prof(tmp_path):
+    p = tmp_path / "prec.json"
+    p.write_text(json.dumps({"rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [
+        {"kind": "idle", "duration_s": 30},
+        {"kind": "load", "model": "resnet18", "imgsz": 224, "quant": "int8"},
+        {"kind": "infer", "model": "resnet18", "imgsz": 224, "n_images": 5, "quant": "int8"},
+        {"kind": "load", "model": "mbv3", "imgsz": 224, "quant": "fp16"},
+        {"kind": "infer", "model": "mbv3", "imgsz": 224, "n_images": 5, "quant": "fp16"},
+        {"kind": "infer", "model": "resnet18", "imgsz": 224, "n_images": 5}]}))
+    return p
+
+
+def test_cli_refuses_untrained_precisions_and_sizes_no_battery(frozen, tmp_path, capsys):
+    p = _prec_prof(tmp_path)
+    assert cli.main(["mission-predict", str(p), "--battery-wh", "5"]) == 0
+    out = capsys.readouterr().out
+    assert PRECISION_REASON.format("int8") in out and PRECISION_REASON.format("fp16") in out
+    assert "LOWER BOUND (incomplete)" in out
+    assert "NOT SIZED" in out and "4 phase(s) not priced" in out
+    assert "required capacity:" in out and "required capacity 0" not in out and "missions per charge" not in out
+    assert "sensitivity" not in out
+    per_image = out.split("per image:")[1].split("tiers (support")[0]                         # no per-image quote for the refused keys
+    assert "resnet18" in per_image and "int8" not in per_image and "fp16" not in per_image
+
+
+def test_cli_timed_non_fp32_does_not_unlock_a_quote(frozen, tmp_path, capsys, monkeypatch):
+    import calibrated
+    monkeypatch.setattr(calibrated, "TIMING_CALIBRATION", tmp_path / "none.json")
+    p = _prec_prof(tmp_path)
+    t = tmp_path / "t.json"
+    from test_calibrated import timing_doc
+    t.write_text(json.dumps(timing_doc(mean=100.0, quant="fp16")))
+    assert cli.main(["mission-predict", str(p), "--timing", str(t)]) == 0
+    out = capsys.readouterr().out
+    assert PRECISION_REASON.format("fp16") in out and "calibrated: measured latency" not in out
+
+
+def test_fp32_missions_are_unchanged_by_the_precision_rule(frozen, tmp_path, capsys):
+    p = _cli_prof(tmp_path)
+    assert cli.main(["mission-predict", str(p), "--battery-wh", "5"]) == 0
+    out = capsys.readouterr().out
+    assert "NOT SIZED" not in out and "LOWER BOUND" not in out and "required capacity 0." in out and "missions per charge" in out
+
+
+def test_incomplete_mission_is_not_sized_and_peaks_name_the_exclusions(frozen, tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(mission, "PERIPHERAL_CSV", tmp_path / "absent.csv")
+    prof = {"rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [
+        {"kind": "idle", "duration_s": 60}, {"kind": "infer", "model": "resnet18", "imgsz": 224, "n_images": 5},
+        {"kind": "camera", "fps": 5, "duration_s": 60}]}
+    p = tmp_path / "cam.json"
+    p.write_text(json.dumps(prof))
+    pm = tmp_path / "pm.csv"
+    pd.DataFrame([{"family": "*", "kind": k, "r_p99_10ms": 1.1, "r_max_1ms": 1.5, "n_cells": 9} for k in ("infer", "load", "idle")]).to_csv(pm, index=False)
+    assert cli.main(["mission-predict", str(p), "--battery-wh", "10", "--peaks", str(pm)]) == 0
+    out = capsys.readouterr().out
+    assert "LOWER BOUND (incomplete)" in out
+    assert re.search(r"required capacity: NOT SIZED .* 1 phase\(s\) not priced \(.*2 camera.*no peripheral data", out)
+    assert "missions per charge" not in out and "sensitivity" not in out
+    assert "peak excludes phases 2: no peak model for kind camera" in out
+
+
+# ------------------------------------------------------------------ Task 7: the real R6 bundle quotes Q1 with tiers
+
+def test_real_q1_quote_carries_tiers_and_keeps_the_pinned_total(monkeypatch, capsys):
+    monkeypatch.setattr(lockbox5, "MANIFEST", settings.HERE / "reports" / "r6" / "lockbox5_frozen.json")   # the autouse fixture hides it
+    assert cli.main(["mission-predict", str(settings.HERE.parent / "host" / "missions" / "Q1.json"), "--cpu-mhz", "2400"]) == 0
+    out = capsys.readouterr().out
+    assert "total 2398.99 J (0.6664 Wh), 90 % band 2208.20 - 2696.69 J, duration 422.1 s" in out.splitlines()   # byte-identical R6 line
+    per_image = out.split("per image:")[1].split("tiers (support")[0].strip().splitlines()
+    cols = per_image[0].split()
+    rows = [dict(zip(cols, ln.split())) for ln in per_image[1:] if ln.strip()]
+    assert {r["model"] for r in rows} == {"yolov8n", "yolo11s"}
+    assert {r["quote_tier"] for r in rows} <= {"blind-supported", "wide"}
+    assert "refuse" not in out.split("per image:")[0].replace("refused", "") and "flag: refused phase" not in out
+    assert "tiers (support tier" in out
+
+
+# ------------------------------------------------------------------ final fix round M10: the R5 and R6 quote paths are copies
+
+def test_mixed_mission_gives_identical_tiers_refusals_and_flags_on_the_r5_and_r6_bundle_paths(frozen, tmp_path, monkeypatch):
+    """lockbox4.predict_mission and lockbox5.predict_mission carry copies of the tier / refusal / LM-rate block. One mission with
+    idle, infer (fp32, batch 2, fp16), camera, radio and generate phases (blind, timed, both profile rates, threads 2) goes through both;
+    the tiers, the refusals (which phases are unpriced, and why) and the flags agree. The Wi-Fi flag is the one intended difference:
+    the R5 bundle has no R6 idle to take the delta against (compose says so), so it is compared on its own."""
+    import lm
+    import tiers
+    from test_lockbox4 import GEN, _lm_json, _lm_timing_dir
+    m = _lm_json(tmp_path, monkeypatch)
+    b = lockbox5.load_bundle()
+    both = {"tokens_per_s": 25.0, "prefill_tokens_per_s": 500.0}
+    inf = lambda **kw: {"kind": "infer", "model": "mbv3", "imgsz": 224, "n_images": 3, **kw}      # noqa: E731
+    prof = {"rig": "nov2026", "cpu_mhz": 2400, "fan_mode": "full", "phases": [
+        {"kind": "idle", "duration_s": 20}, inf(), inf(batch=2), inf(quant="fp16"),
+        {"kind": "camera", "duration_s": 10, "fps": 15}, {"kind": "radio", "duration_s": 10, "mode": "idle"},
+        {"kind": "radio", "duration_s": 10, "mode": "tx", "mbps": 5, "target": "h:9"},
+        {**GEN},                                                                    # timed below (record at the clock)
+        {**GEN, "model": "smollm2-360m"},                                           # no record, no rates: blind, refused
+        {**GEN, **both}, {**GEN, **both, "threads": 2}]}
+    tc = tiers.quote_context(b, lm_model=m, lm_timings=lm.load_lm_timing(_lm_timing_dir(tmp_path)), cpu_mhz=2400)
+    r6 = lockbox5.predict_mission(prof, b["ctx"], b["load_model"], b["swap_model"], b["idle_model"], b["idle"], b["offsets"], b["share"],
+                                  lm=m, tier_ctx=tc)
+    r5 = lockbox4.predict_mission(prof, b["ctx"], b["load_model"], b["idle"], b["offsets"], b["share"], lm=m, tier_ctx=tc)
+    assert r5["tiers"] == r6["tiers"] and {v["tier"] for v in r6["tiers"].values()} >= {"calibrated", "refuse", "blind-supported"}
+    unpriced = lambda r: [(p["i"], p.get("reason")) for p in r["phases"] if p["E_J"] is None]       # noqa: E731
+    assert unpriced(r5) == unpriced(r6) and {i for i, _ in unpriced(r6)} == {2, 3, 8, 10}
+    assert r5["complete"] == r6["complete"] is False
+    keep = lambda r: [f for f in r["flags"] if "Wi-Fi" not in f]                                   # noqa: E731
+    assert keep(r5) == keep(r6)
+    gen = lambda r: [p["E_J"] for p in r["phases"] if p["kind"] == "generate"]                     # noqa: E731
+    assert gen(r5) == pytest.approx(gen(r6))
+    wifi6 = [f for f in r6["flags"] if "Wi-Fi" in f]
+    assert len(wifi6) == 1 and "add about" in wifi6[0]
+    assert [f for f in r5["flags"] if "Wi-Fi" in f] == ["Wi-Fi association delta not computed at fan full: it is defined against "
+                                                         "the R6 fan-full idle"]

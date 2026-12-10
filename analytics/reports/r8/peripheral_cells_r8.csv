@@ -1,0 +1,11 @@
+cell_id,kind,fps,mode,mbps,cpu_mhz,repeat,achieved_fps,achieved_mbps,fps_ok,rate_ok,egress_dev,bound_dev,wlan0_state,radio_link_fault,alignment_pass,qc_primary,passes,why,P_steady_W,P_phase_W,startup_s,startup_J,phase_s,baseline_W
+r8p_camera_fps5_2000_r00,camera,5.0,,,2000,0,5.001,,True,,,,,False,True,True,True,,4.4796742449834435,4.486728134262486,3.2638,15.038345215340101,60.26059468836398,4.356637
+r8p_camera_fps5_2000_r01,camera,5.0,,,2000,1,5.0,,True,,,,,False,True,True,True,,4.475303121716167,4.47712602982373,2.7704999999999997,12.502475362931229,60.40433254436485,4.355479
+r8p_radio_idle_1500_r00,radio,,idle,0.0,1500,0,,0.0,,True,,,up,False,True,True,True,,4.086339032021638,4.086339032021638,0.0,0.0,59.9661122563622,4.219975
+r8p_radio_idle_1500_r01,radio,,idle,0.0,1500,1,,0.0,,True,,,up,False,True,True,True,,3.9525497339206908,3.9525497339206908,0.0,0.0,59.9661122563622,3.98881
+r8p_radio_idle_2000_r00,radio,,idle,0.0,2000,0,,0.0,,True,,,up,False,True,True,True,,4.508971053113439,4.508971053113439,0.0,0.0,59.9659120643622,4.53006
+r8p_radio_idle_2000_r01,radio,,idle,0.0,2000,1,,0.0,,True,,,up,False,True,True,True,,4.490984376864227,4.490984376864227,0.0,0.0,59.9657118723622,4.420277
+r8p_radio_tx5_1500_r00,radio,,tx,5.0,1500,0,,5.0,,True,wlan0,wlan0,up,False,True,True,True,,4.304098112762996,4.304098112762996,0.0,0.0,59.9659120643622,4.039364
+r8p_radio_tx5_1500_r01,radio,,tx,5.0,1500,1,,5.0,,True,wlan0,wlan0,up,False,True,True,True,,4.297997810433371,4.297997810433371,0.0,0.0,59.951898624362116,4.053346
+r8p_radio_tx5_2000_r00,radio,,tx,5.0,2000,0,,5.0,,True,wlan0,wlan0,up,False,True,True,True,,4.843806832398207,4.843806832398207,0.0,0.0,59.9659120643622,4.596292
+r8p_radio_tx5_2000_r01,radio,,tx,5.0,2000,1,,5.0,,True,wlan0,wlan0,up,False,True,True,True,,4.788456095462446,4.788456095462446,0.0,0.0,59.9657118723622,4.512485

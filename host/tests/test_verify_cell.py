@@ -479,3 +479,57 @@ def test_live_undervoltage_alarm_in_trace_is_an_error(tmp_path):
     assert verify(_run(tmp_path / "b", df_over=_cols(sys_uv_alarm=0.0)))["ok"]
     assert verify(_run(tmp_path / "c"))["ok"]            # column absent: no check
     assert verify(_run(tmp_path / "d", df_over=_cols(sys_uv_alarm=np.nan)))["ok"]
+
+
+# Task 14d (Ruling 45): a missing step shorter than the 5 kHz sample grid is a warning, not an error
+EV_HEAD = "t_real_ns,t_mono_ns,kind,name,depth,mode,iter,layer_path,config_id,window_id,tag\n"
+
+
+def _events(steps):
+    """steps: (name, mode, depth, begin_ns, end_ns) -> events.csv text."""
+    ev = []
+    for name, mode, depth, b, e in steps:
+        ev += [(b, "step_begin", name, depth, mode), (e, "step_end", name, depth, mode)]
+    ev.sort(key=lambda x: x[0])
+    return EV_HEAD + "".join(f"{t},{t},{k},{n},{dp},{m},0,,,,\n" for t, k, n, dp, m in ev)
+
+
+def _short(tmp_path, steps, **kw):
+    return verify(_run(tmp_path, drop_step="backward", files={"events.csv": _events(steps)}, **kw), 2400)
+
+
+def test_step_shorter_than_sample_grid_is_a_warning(tmp_path):
+    # 36 calls x 5 us = 0.18 ms = 0.9 samples at dt 200 us; nested inside a profiler step
+    steps = [("backward", "train", 1, 1000 + i * 10_000, 1000 + i * 10_000 + 5_000) for i in range(36)]
+    steps.append(("profiler", "train", 0, 500, 900_000))
+    r = _short(tmp_path, steps)
+    assert r["ok"], r["errors"]
+    assert any("step 'backward' is shorter than the sample grid: 36 calls" in w
+               and "0.9 samples expected (dt 200 us)" in w for w in r["warnings"]), r["warnings"]
+    s = r["subsample_steps"]["backward"]
+    assert s["calls"] == 36 and abs(s["total_ms"] - 0.18) < 1e-6 and abs(s["expected_samples"] - 0.9) < 1e-6
+
+
+def test_long_missing_step_stays_an_error(tmp_path):
+    r = _short(tmp_path, [("backward", "train", 0, 0, 50_000_000)])      # 50 ms = 250 samples
+    assert not r["ok"] and any("steps without samples in mode phases: ['backward']" in e for e in r["errors"])
+    assert "subsample_steps" not in r
+
+
+def test_missing_step_without_events_file_stays_an_error(tmp_path):
+    r = verify(_run(tmp_path, drop_step="backward"), 2400)
+    assert not r["ok"] and any("steps without samples" in e for e in r["errors"])
+
+
+def test_missing_step_without_pairs_in_measured_modes_stays_an_error(tmp_path):
+    r = _short(tmp_path, [("backward", "first:train", 0, 0, 1000), ("backward", "warmup", 0, 0, 1000)])
+    assert not r["ok"] and any("steps without samples" in e for e in r["errors"])
+
+
+def test_other_modes_do_not_count_toward_the_duration(tmp_path):
+    steps = [("backward", "train", 0, 0, 5_000), ("backward", "warmup", 0, 10_000, 90_000_000),
+             ("backward", "first:train", 0, 100_000_000, 190_000_000)]
+    r = _short(tmp_path, steps)
+    assert r["ok"], r["errors"]
+    assert r["subsample_steps"]["backward"]["calls"] == 1
+    assert abs(r["subsample_steps"]["backward"]["total_ms"] - 0.005) < 1e-9

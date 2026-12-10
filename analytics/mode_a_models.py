@@ -9,6 +9,7 @@ model whose family has training siblings inherits their shrunken mean log residu
 training model is predicted by plain M4Physics.
 """
 import itertools
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -336,14 +337,20 @@ class M4Physics:
         return np.column_stack(cols)
 
     @staticmethod
-    def power_design(df: pd.DataFrame, hooks: bool = False) -> np.ndarray:
-        """`hooks` (R3) adds hooks_on: while the single-threaded hooks run, the other cores wait, which lowers power."""
+    def power_design(df: pd.DataFrame, hooks: bool = False, mem_terms: bool = False) -> np.ndarray:
+        """`hooks` (R3) adds hooks_on: while the single-threaded hooks run, the other cores wait, which lowers power.
+        `mem_terms` (R7, opt-in at fit time) appends v2f*(log_weight_bytes - log_macs), the memory-bound share of the work,
+        and v2f*is_int8; both come last so the columns of an old fit keep their places."""
         v2f = df["v2f"].to_numpy(float)
         cols = [v2f, v2f * df["threads"].to_numpy(float), v2f * df["frac_macs_conv"].to_numpy(float),
                 v2f * (df["log_act_bytes"].to_numpy(float) - df["log_macs"].to_numpy(float)),
                 feature_matrix(df, [RIG_FEATURE])[:, 0], df["is_int8"].to_numpy(float), df["is_fp16"].to_numpy(float)]
         if hooks:
             cols.append(df["hooks_on"].to_numpy(float))
+        if mem_terms:
+            v2f_ = df["v2f"].to_numpy(float)
+            cols += [v2f_ * (df["log_weight_bytes"].to_numpy(float) - df["log_macs"].to_numpy(float)),
+                     v2f_ * df["is_int8"].to_numpy(float)]
         return np.column_stack(cols)
 
     def fit(self, train, target, params=None):
@@ -357,9 +364,23 @@ class M4Physics:
             self._fit_latency(train, float(lat.get("beta", 1.0)))
         if target in ("mean_P_W", "energy_mJ"):
             pw = params.get("power", {}) if target == "energy_mJ" else params
+            self.mem_terms_ = bool(pw.get("mem_terms", params.get("mem_terms", False)))   # R7: opt-in power terms
+            if self.mem_terms_:
+                self._check_converted(train)
             self._fit_power(train, float(pw.get("alpha", 1.0)))
         self._fitted = True
         return self
+
+    @staticmethod
+    def _check_converted(train):
+        """mem_terms read log_weight_bytes, which static.py sets to 4 x params for every row: refuse a table where a
+        non-fp32 row still has that value (it would train on fp32 bytes and predict on converted ones)."""
+        if "params" not in train.columns or "precision" not in train.columns:
+            return
+        bad = (train["precision"] != "fp32") & np.isclose(train["weight_bytes"].to_numpy(float), 4 * train["params"].to_numpy(float))
+        if bad.any():
+            raise ValueError(f"M4Physics mem_terms: {int(bad.sum())} non-fp32 training row(s) have weight_bytes == 4 x params "
+                             "(table not converted); build the table with tables.mode_a_table(..., precision_bytes=True)")
 
     def _fit_latency(self, train, beta):
         y = train["latency_ms"].to_numpy(float)
@@ -381,7 +402,7 @@ class M4Physics:
         sw = _row_weights(train, y) ** 2
         sw = sw / sw.mean()
         self.pwr_model_ = Pipeline([("scale", StandardScaler()), ("ridge", Ridge(alpha=alpha))])
-        self.pwr_model_.fit(self.power_design(train, self.hooks_), y, ridge__sample_weight=sw)
+        self.pwr_model_.fit(self.power_design(train, self.hooks_, self.mem_terms_), y, ridge__sample_weight=sw)
         self.alpha_ = alpha
 
     def predict_latency(self, test):
@@ -389,7 +410,8 @@ class M4Physics:
                           @ self.lat_coef_, self.FLOOR)
 
     def predict_power(self, test):
-        return np.maximum(self.pwr_model_.predict(self.power_design(test, getattr(self, "hooks_", False))), self.FLOOR)
+        return np.maximum(self.pwr_model_.predict(self.power_design(
+            test, getattr(self, "hooks_", False), getattr(self, "mem_terms_", False))), self.FLOOR)
 
     def predict(self, test):
         _need_fit(self)
@@ -413,6 +435,21 @@ FAMILY: dict[str, str] = {
     **{m: "swin" for m in ("swint", "swins", "swinv2t")},
     **{m: "squeezenet" for m in ("squeezenet11", "squeezenet10")},
     "maxvitt": "maxvit",
+    # R7 Phase 7 lockbox 6 (P7-1): the seen-family labels and the three unseen families (vgg, inception, alexnet)
+    **{m: "resnet" for m in ("resnet101", "wresnet50", "resnext101", "resnext101x64")},
+    "regnety16": "regnet",
+    **{m: "mobile" for m in ("effb3", "shufv2x20")},
+    **{m: "swin" for m in ("swinv2s", "swinb")},
+    **{m: "vgg" for m in ("vgg16", "vgg11")},
+    "inceptionv3": "inception",
+    "alexnet": "alexnet",
+    # R8 holdout 2
+    **{m: "resnet" for m in ("resnet152", "wresnet101")},
+    "mnasnet13": "mobile",
+    "vgg19": "vgg",
+    "swinv2b": "swin",
+    "vitl16": "vit",
+    "yolo11n-seg": "yolo",
 }
 
 
@@ -495,10 +532,194 @@ class ExtrapolationGuard:
         return out
 
 
+class M6OpSum:
+    """R7 per-operator latency: the latency of a model is the sum of per-op costs learned from the Pi op profiles (latency only).
+
+    `fit(train, "latency_ms", params)` takes the normalized training frame of `opdata.load_profiles` (one row per op plus one
+    `dispatch` row per profile; columns profile_id, base_model, clock_mhz, threads, op_class, name, input_shapes, flops, bytes,
+    calls, total_calls, latency_ms, time_ms), NOT a Mode A configuration table. Per op class c, non-negative least squares on
+    the normalized per-op times:
+      time = a_c*flops/(GHz*threads**beta) + b_c*bytes/GHz + c_c*calls/GHz,
+    plus one per-call dispatch cost: dispatch_ms = d*total_calls/GHz (the `dispatch` rows). Columns are scaled before the NNLS
+    (flops and bytes differ by many orders of magnitude); a class absent from the training profiles costs 0 (reported by
+    `unseen_classes`).
+    Options (R7 Task 8c, all off by default = the Task 8b model; reports/r7/opsum_diagnosis.md says why each exists):
+      weight "model"   rows weighted by 1 / (latency of their profile x sqrt(profiles of their model)): relative error, every
+                       model the same total weight, instead of letting the largest ops set every coefficient (`row_weights`);
+      clock_free       every column (and the dispatch column) also enters without the 1/GHz, as a non-negative clock-free twin:
+                       the measured 1500 -> 2400 MHz speed-up is 1.19-1.34x, not 1.6x;
+      refine           the classes of `opdata.refine_ops` (memory view / copy / cat with imputed bytes, pool window / global,
+                       attention pooled into matmul, featureless flop ops -> <class>_opaque), on Pi and graph rows alike;
+      ai_split THETA   each flop class split into <class>_lo (flops/bytes < THETA) and <class>_hi;
+      roofline         one more column per flop class, the Pi 5 hardware roofline time max(flops / (PEAK x GHz x threads**beta),
+                       bytes / DRAM), evaluated per op and summed;
+      out_term         one more feature per flop class, output elements flops / (2K) (`opdata.gemm_k`), /GHz (and clock-free).
+    The options are set as attributes at fit time and read with getattr(..., off), so a Task 8b pickle predicts as before.
+    `predict(test)` reads base_model, imgsz, threads, cpu_ghz and, if present, quant (default fp32) of each configuration row,
+    gets its op graph from the injected `store` (opdata.OpGraphStore: has/get(base_model, imgsz, quant)) and returns the sum over
+    that graph, so a row with no graph is NaN (never a guess) and the caller counts those. Deterministic, takes no seed.
+    Registered in CANDIDATES/GRIDS but in no AUTO candidate list: it needs a store and profile frames."""
+    FLOOR = 1e-9
+    OPTIONS = ("beta", "weight", "clock_free", "refine", "ai_split", "roofline", "out_term")
+    # Pi 5 hardware roofline (`roofline`): Cortex-A76 issues two 128-bit FMAs a cycle = 16 FP32 FLOP per cycle per core;
+    # LPDDR4X-4267 on a 32-bit bus = 17.07 GB/s
+    PEAK_FLOP_PER_CYCLE = 16.0
+    DRAM_BYTES_PER_S = 17.07e9
+
+    def __init__(self, store=None):
+        self.store = store
+
+    @staticmethod
+    def _design(flops, nbytes, calls, ghz, threads, beta) -> np.ndarray:
+        return np.column_stack([flops / (ghz * threads ** beta), nbytes / ghz, calls / ghz])
+
+    @staticmethod
+    def _has_flops(cls: str) -> bool:
+        import opdata                     # lazy: opdata -> calibrated -> lockbox5 imports this module
+        return (cls[:-3] if cls.endswith(("_lo", "_hi")) else cls) in opdata.FLOP_CLASSES
+
+    @staticmethod
+    def row_weights(train: pd.DataFrame) -> pd.Series:
+        """weight "model": 1 / (latency_ms of the row's profile x sqrt(number of profiles of its model in `train`)), per row."""
+        lat = train["latency_ms"].astype(float)
+        if not (np.isfinite(lat) & (lat > 0)).all():
+            raise ValueError("M6OpSum weight 'model' needs a finite, positive latency_ms on every training row")
+        return 1.0 / (lat * np.sqrt(train.groupby("base_model")["profile_id"].transform("nunique").astype(float)))
+
+    def _prepare(self, ops: pd.DataFrame) -> pd.DataFrame:
+        """ONE frame's op rows (a profile or an op graph) with the classes and features of the fitted options: refined classes,
+        the AI bin suffix, the `out` column. Identical for training and prediction rows by construction."""
+        import opdata
+        refine, thr, out = getattr(self, "refine_", False), getattr(self, "ai_split_", None), getattr(self, "out_term_", False)
+        if not (refine or thr is not None or out):
+            return ops
+        o = opdata.refine_ops(ops) if refine else ops.copy()
+        if thr is not None:
+            split = o["op_class"].map(self._has_flops).to_numpy(bool)
+            f, b = o["flops"].to_numpy(float), o["bytes"].to_numpy(float)
+            lo = (b > 0) & (f < thr * b)                                   # flops / bytes < THETA; no bytes known: _hi
+            o.loc[split, "op_class"] = o.loc[split, "op_class"] + np.where(lo[split], "_lo", "_hi")
+        if out:
+            k = np.array([opdata.gemm_k(n, s) for n, s in zip(o["name"], o["input_shapes"])], float)
+            o["out"] = np.where(k > 0, o["flops"].to_numpy(float) / (2.0 * np.where(k > 0, k, 1.0)), 0.0)
+        return o
+
+    def _columns(self, o: pd.DataFrame, ghz, threads, cls: str) -> np.ndarray:
+        """Per-row design of class `cls`: flops/threads**beta, bytes, calls (and with out_term, for a flop class, output elements)
+        divided by GHz; with clock_free the same columns again undivided; with roofline (flop class) the roofline time last."""
+        n = len(o)
+        ghz = np.broadcast_to(np.asarray(ghz, float), (n,))
+        tb = np.broadcast_to(np.asarray(threads, float), (n,)) ** self.beta_
+        f = o["flops"].to_numpy(float)
+        flop_cls = self._has_flops(cls)
+        base = [f / tb, o["bytes"].to_numpy(float), o["calls"].to_numpy(float)]
+        if getattr(self, "out_term_", False) and flop_cls:
+            base.append(o["out"].to_numpy(float))
+        cols = [c / ghz for c in base]
+        if getattr(self, "clock_free_", False):
+            cols += base
+        if getattr(self, "roofline_", False) and flop_cls:
+            cols.append(np.maximum(f / (self.PEAK_FLOP_PER_CYCLE * 1e6 * ghz * tb), base[1] / (self.DRAM_BYTES_PER_S / 1e3)))
+        return np.column_stack(cols)
+
+    def fit(self, train, target, params=None):
+        if target != "latency_ms":
+            raise ValueError(f"M6OpSum predicts latency_ms only, not {target!r}")
+        params = dict(params or {})
+        unknown = sorted(set(params) - set(self.OPTIONS))
+        if unknown:
+            raise ValueError(f"M6OpSum: unknown params {unknown} (known: {', '.join(self.OPTIONS)})")
+        weight, thr = params.get("weight"), params.get("ai_split")
+        if weight not in (None, "model"):
+            raise ValueError(f"M6OpSum weight must be None or 'model', not {weight!r}")
+        if thr is not None and not (np.isfinite(float(thr)) and float(thr) > 0):
+            raise ValueError(f"M6OpSum ai_split must be a positive flops/byte threshold, not {thr!r}")
+        self._fitted = False              # a refit that fails below must not leave new options beside old coefficients
+        self.beta_, self.weight_ = float(params.get("beta", 1.0)), weight
+        self.clock_free_, self.refine_ = bool(params.get("clock_free", False)), bool(params.get("refine", False))
+        self.ai_split_ = None if thr is None else float(thr)
+        self.roofline_, self.out_term_ = bool(params.get("roofline", False)), bool(params.get("out_term", False))
+        finite = np.isfinite(train["clock_mhz"].to_numpy(float))
+        self.n_dropped_ = int((~finite).sum())
+        if self.n_dropped_:
+            warnings.warn(f"M6OpSum.fit: dropped {self.n_dropped_} training rows with a non-finite clock_mhz (of {len(train)})")
+        d = train[finite]
+        ops, disp = d[d["op_class"] != "dispatch"], d[d["op_class"] == "dispatch"]
+        if ops.empty:
+            raise ValueError("M6OpSum needs at least one profiled op with a finite clock")
+        w = self.row_weights(d) if weight == "model" else pd.Series(1.0, index=d.index)
+        if self.refine_ or self.ai_split_ is not None or self.out_term_:
+            ops = pd.concat([self._prepare(g) for _, g in ops.groupby("profile_id", sort=False)])   # per frame (cat imputation)
+        coef = {}
+        for cls, g in ops.groupby("op_class", sort=True):
+            A = self._columns(g, g["clock_mhz"].to_numpy(float) / 1000.0, g["threads"].to_numpy(float), cls)
+            y = g["time_ms"].to_numpy(float)
+            if not (np.isfinite(A).all() and np.isfinite(y).all()):
+                raise ValueError(f"M6OpSum: non-finite features or times in op class {cls!r}")
+            ww = w.loc[g.index].to_numpy(float)[:, None]
+            A, y = A * ww, y * ww[:, 0]
+            scale = np.maximum(np.linalg.norm(A, axis=0), self.FLOOR)
+            coef[cls] = nnls(A / scale, y)[0] / scale
+        calls = disp["total_calls"].to_numpy(float)
+        X = calls[:, None] / (disp["clock_mhz"].to_numpy(float)[:, None] / 1000.0)
+        if self.clock_free_:
+            X = np.column_stack([X, calls])
+        X, y = X * w.loc[disp.index].to_numpy(float)[:, None], disp["time_ms"].to_numpy(float) * w.loc[disp.index].to_numpy(float)
+        dc = np.zeros(X.shape[1])
+        if len(X) and (X ** 2).sum() > 0:
+            if X.shape[1] == 1:
+                dc[0] = max(0.0, float(X[:, 0] @ y / (X[:, 0] @ X[:, 0])))
+            else:
+                scale = np.maximum(np.linalg.norm(X, axis=0), self.FLOOR)
+                dc = nnls(X / scale, y)[0] / scale
+        self.dispatch_coef_ = float(dc[0])
+        self.dispatch_coef_free_ = float(dc[1]) if self.clock_free_ else 0.0
+        self.coef_, self.train_models_ = coef, sorted(d["base_model"].unique())
+        self._fitted = True
+        return self
+
+    def unseen_classes(self, graph) -> list[str]:
+        """Op classes of an op graph (after the fitted options' class refinement) with non-zero flops, bytes or calls that have no
+        fitted coefficient (they cost 0 in `predict`)."""
+        return self._unseen(self._prepare(graph))
+
+    def _unseen(self, prepared: pd.DataFrame) -> list[str]:
+        used = prepared[(prepared["flops"] != 0) | (prepared["bytes"] != 0) | (prepared["calls"] != 0)]
+        return sorted(set(used["op_class"]) - set(self.coef_))
+
+    def predict(self, test):
+        """Latency per row; NaN without an op graph. `unseen_classes_` (list per row, aligned with `test`) is set as a side effect."""
+        _need_fit(self)
+        if self.store is None:
+            raise ValueError("M6OpSum.predict needs an op-graph store (M6OpSum(store=opdata.OpGraphStore(...)))")
+        quant = test["quant"].to_numpy(object) if "quant" in test else np.full(len(test), "fp32", object)
+        free = getattr(self, "dispatch_coef_free_", 0.0)
+        cache: dict = {}
+        out = np.full(len(test), np.nan)
+        self.unseen_classes_ = [[] for _ in range(len(test))]
+        for i, (m, s, q, T, g) in enumerate(zip(test["base_model"], test["imgsz"], quant, test["threads"].to_numpy(float),
+                                                 test["cpu_ghz"].to_numpy(float))):
+            k = (m, int(s), q)
+            if k not in cache:
+                prepared = self._prepare(self.store.get(*k)) if self.store.has(*k) else None    # once per graph
+                cache[k] = None if prepared is None else (prepared, self._unseen(prepared))
+            if cache[k] is None:
+                continue
+            ops, self.unseen_classes_[i] = cache[k][0], list(cache[k][1])
+            calls = float(ops["calls"].sum())
+            t = self.dispatch_coef_ * calls / g + free * calls
+            for cls, o in ops.groupby("op_class", sort=False):
+                c = self.coef_.get(cls)
+                if c is not None:
+                    t += float(self._columns(o, g, T, cls).sum(axis=0) @ c)
+            out[i] = t
+        return out
+
+
 CANDIDATES: dict[str, type] = {"B0Median": B0Median, "B1MacsProportional": B1MacsProportional,
                                "B2NearestModel": B2NearestModel, "B3LogLinear": B3LogLinear,
                                "M1Ridge": M1Ridge, "M2Trees": M2Trees, "M3Factored": M3Factored,
-                               "M4Physics": M4Physics, "M5Pooled": M5Pooled}
+                               "M4Physics": M4Physics, "M5Pooled": M5Pooled, "M6OpSum": M6OpSum}
 
 GRIDS: dict[str, list[dict] | dict | None] = {
     "B0Median": [{}], "B1MacsProportional": [{}], "B2NearestModel": [{}], "B3LogLinear": [{}],
@@ -514,6 +735,8 @@ GRIDS: dict[str, list[dict] | dict | None] = {
     "M5Pooled": {"latency_ms": [{"beta": b, "lam": float(lam)} for b, lam in itertools.product((0.5, 0.75, 1.0), (0.5, 1, 2, 4))],
                  "mean_P_W": [{"alpha": float(a), "lam": float(lam)} for a, lam in itertools.product((0.01, 0.1, 1, 10, 100), (0.5, 1, 2, 4))],
                  "energy_mJ": None},
+    # M6OpSum: latency only, beta of the flops term (threads**beta)
+    "M6OpSum": {"latency_ms": [{"beta": b} for b in (0.5, 0.75, 1.0)], "mean_P_W": None, "energy_mJ": None},
 }
 
 

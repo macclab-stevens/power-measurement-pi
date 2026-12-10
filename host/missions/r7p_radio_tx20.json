@@ -1,0 +1,12 @@
+{
+ "name": "r7p_radio_tx20",
+ "phases": [
+  {
+   "kind": "radio",
+   "duration_s": 60,
+   "mode": "tx",
+   "target": "10.155.36.63:9999",
+   "mbps": 20
+  }
+ ]
+}

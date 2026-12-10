@@ -1,0 +1,15 @@
+mission,dur_s,idle_pct,inf_gen_pct,hw_quad_pct,hw_lin_pct,pass_M3_8p33,pass_M2_12p50,tier_model,description
+M4A,600,18.0,28.0,4.09,5.73,True,True,blind-supported (seen),"Continuous Security Cam+YOLO (seen yolo11n@640, 2400MHz)"
+M4B_seen,480,15.0,48.0,6.77,7.99,True,True,blind-supported (seen),"Edge Defect Classifier (seen convnextt@320, 2000MHz)"
+M4B_unseen_M1,480,15.0,48.0,13.65,14.89,False,False,blind (unseen core M1fp32),Same 480s duty with UNSEEN Core under M1Ridge fp32
+M4B_unseen_M4,480,15.0,48.0,26.39,27.65,False,False,blind (unseen core M4L*RQP),Same 480s duty with UNSEEN Core under M4L*RQP
+M4V_seen,480,18.0,48.0,6.77,7.93,True,True,blind-supported (seen ViT),"Blind ViT Scene Classifier (seen swint@288, 2000MHz)"
+M4V_unseen_M1,480,18.0,48.0,14.78,15.97,False,False,blind (unseen ViT M1fp32),UNSEEN blind ViT under M1Ridge fp32
+M4V_unseen_M4,480,18.0,48.0,42.24,43.45,False,False,blind (unseen ViT M4L*RQP),UNSEEN blind ViT under M4L*RQP
+M4V_cal,480,18.0,48.0,3.98,5.11,True,True,calibrated (timed ViT),ViT under CALIBRATED timed tier (nested RQ ViT band)
+M4C,900,65.0,15.0,2.25,3.4,True,True,blind-supported (seen),"Periodic Wildlife Monitor (seen mbv3l@224, 1500MHz)"
+M4L_soak,2160,25.0,30.0,4.37,5.86,True,True,blind-supported (>30m soak),"36-min Patrol Shift (>30m, Lever 9 duty soak unc)"
+G4,360,22.0,72.0,9.32,9.74,False,True,blind-supported (unseen LM),Interactive Edge Assistant (6x qwen3-430m int8d s256/g64)
+G5,420,11.0,86.0,11.13,11.34,False,True,blind-supported (unseen LM),Batch Document RAG Summarizer (3x gemma3-550m fp32 s256/g96)
+G6,300,15.0,62.0,6.89,8.98,True,True,blind-supported (mixed),Vision-Triggered LM Field Report (cam + yolo11n + qwen2-700m + radio)
+G5_cal_pwr,420,11.0,86.0,6.42,6.63,True,True,calibrated (if Ruling 97 updated),G5 under CALIBRATED power-only band

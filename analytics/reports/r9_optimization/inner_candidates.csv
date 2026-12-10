@@ -1,0 +1,2377 @@
+seed,evaluation,fold,target,family,parameter,inner_log_error
+20261208,forward_day,0,energy_mJ,baseline,null,0.14480493566774963
+20261208,forward_day,0,energy_mJ,boost,1,0.08525239344585414
+20261208,forward_day,0,energy_mJ,boost,2,0.08479170245342332
+20261208,forward_day,0,energy_mJ,factored,0.0,0.08887860587956786
+20261208,forward_day,0,energy_mJ,factored,1.0,0.08887860587956786
+20261208,forward_day,0,energy_mJ,factored,4.0,0.08887860587956786
+20261208,forward_day,0,energy_mJ,gp,"[1.5, 0.01]",0.08327687707520527
+20261208,forward_day,0,energy_mJ,gp,"[1.5, 0.1]",0.08353407763724686
+20261208,forward_day,0,energy_mJ,gp,"[3.0, 0.01]",0.08232684277253378
+20261208,forward_day,0,energy_mJ,gp,"[3.0, 0.1]",0.08256169810009038
+20261208,forward_day,0,energy_mJ,gp,"[6.0, 0.01]",0.08176029932298273
+20261208,forward_day,0,energy_mJ,gp,"[6.0, 0.1]",0.08282582350383355
+20261208,forward_day,0,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.1620570959579868
+20261208,forward_day,0,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.16400277784033024
+20261208,forward_day,0,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.13419949750606136
+20261208,forward_day,0,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.13977607904462833
+20261208,forward_day,0,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.137817529690424
+20261208,forward_day,0,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.13888668298056955
+20261208,forward_day,0,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.15399138610703028
+20261208,forward_day,0,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.15890858372060576
+20261208,forward_day,0,energy_mJ,local,"""all""",0.08887860587956789
+20261208,forward_day,0,energy_mJ,local,1,0.08887860587956789
+20261208,forward_day,0,energy_mJ,local,3,0.08887860587956789
+20261208,forward_day,0,energy_mJ,trees,1,0.08573486140428711
+20261208,forward_day,0,energy_mJ,trees,3,0.08513398480592398
+20261208,forward_day,0,energy_mJ,trees,5,0.0852557219777345
+20261208,forward_day,0,mean_P_W,baseline,null,0.022997716949136757
+20261208,forward_day,0,mean_P_W,boost,1,0.01963242192847081
+20261208,forward_day,0,mean_P_W,boost,2,0.019061608880229276
+20261208,forward_day,0,mean_P_W,gp,"[1.5, 0.01]",0.018837239755110837
+20261208,forward_day,0,mean_P_W,gp,"[1.5, 0.1]",0.0189079126376922
+20261208,forward_day,0,mean_P_W,gp,"[3.0, 0.01]",0.01770305564376817
+20261208,forward_day,0,mean_P_W,gp,"[3.0, 0.1]",0.017953525248322902
+20261208,forward_day,0,mean_P_W,gp,"[6.0, 0.01]",0.016855128417993023
+20261208,forward_day,0,mean_P_W,gp,"[6.0, 0.1]",0.01744429527119267
+20261208,forward_day,0,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.019669182800885594
+20261208,forward_day,0,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.021277453629930512
+20261208,forward_day,0,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.020949436813738193
+20261208,forward_day,0,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.023407766173439336
+20261208,forward_day,0,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.020038290458451603
+20261208,forward_day,0,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.019644740767217228
+20261208,forward_day,0,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.027626760231176686
+20261208,forward_day,0,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.029906569687646004
+20261208,forward_day,0,mean_P_W,local,"""all""",0.020038290458451638
+20261208,forward_day,0,mean_P_W,local,1,0.020038290458451638
+20261208,forward_day,0,mean_P_W,local,3,0.020038290458451638
+20261208,forward_day,0,mean_P_W,trees,1,0.017788267131238246
+20261208,forward_day,0,mean_P_W,trees,3,0.01826909927868447
+20261208,forward_day,0,mean_P_W,trees,5,0.019233560134742114
+20261208,forward_day,0,peak_W_max_1ms,baseline,null,0.07996670063284378
+20261208,forward_day,0,peak_W_max_1ms,boost,1,0.06534541863372147
+20261208,forward_day,0,peak_W_max_1ms,boost,2,0.057812266913723556
+20261208,forward_day,0,peak_W_max_1ms,gp,"[1.5, 0.01]",0.06180517972797873
+20261208,forward_day,0,peak_W_max_1ms,gp,"[1.5, 0.1]",0.06313563119496128
+20261208,forward_day,0,peak_W_max_1ms,gp,"[3.0, 0.01]",0.05657607951304121
+20261208,forward_day,0,peak_W_max_1ms,gp,"[3.0, 0.1]",0.057985444048204604
+20261208,forward_day,0,peak_W_max_1ms,gp,"[6.0, 0.01]",0.05699634256128339
+20261208,forward_day,0,peak_W_max_1ms,gp,"[6.0, 0.1]",0.05923739564218067
+20261208,forward_day,0,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.049539268345966475
+20261208,forward_day,0,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.04823844003938594
+20261208,forward_day,0,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.044519604269219866
+20261208,forward_day,0,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.045558455711527085
+20261208,forward_day,0,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.04443923473532157
+20261208,forward_day,0,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.04349960444607108
+20261208,forward_day,0,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.04832941075963212
+20261208,forward_day,0,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.04970088114464198
+20261208,forward_day,0,peak_W_max_1ms,local,"""all""",0.07996670063284378
+20261208,forward_day,0,peak_W_max_1ms,local,1,0.07996670063284378
+20261208,forward_day,0,peak_W_max_1ms,local,3,0.07996670063284378
+20261208,forward_day,0,peak_W_max_1ms,trees,1,0.05604211684295278
+20261208,forward_day,0,peak_W_max_1ms,trees,3,0.06145677682531273
+20261208,forward_day,0,peak_W_max_1ms,trees,5,0.06619058472371862
+20261208,forward_day,1,energy_mJ,baseline,null,0.13277492078067266
+20261208,forward_day,1,energy_mJ,boost,1,0.08420233390287293
+20261208,forward_day,1,energy_mJ,boost,2,0.0817517598016353
+20261208,forward_day,1,energy_mJ,factored,0.0,0.08734519002066209
+20261208,forward_day,1,energy_mJ,factored,1.0,0.0802543355615759
+20261208,forward_day,1,energy_mJ,factored,4.0,0.0845088482370276
+20261208,forward_day,1,energy_mJ,gp,"[1.5, 0.01]",0.07726352627548014
+20261208,forward_day,1,energy_mJ,gp,"[1.5, 0.1]",0.07762892571150276
+20261208,forward_day,1,energy_mJ,gp,"[3.0, 0.01]",0.0715246849445626
+20261208,forward_day,1,energy_mJ,gp,"[3.0, 0.1]",0.07381870313249549
+20261208,forward_day,1,energy_mJ,gp,"[6.0, 0.01]",0.06750317963081245
+20261208,forward_day,1,energy_mJ,gp,"[6.0, 0.1]",0.07375285138994073
+20261208,forward_day,1,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.17998312857595428
+20261208,forward_day,1,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.18855291024104007
+20261208,forward_day,1,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.16745707793553113
+20261208,forward_day,1,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.17204666337067223
+20261208,forward_day,1,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.1976072484612113
+20261208,forward_day,1,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.1978201425216038
+20261208,forward_day,1,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.22806993366723843
+20261208,forward_day,1,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.22967347181825506
+20261208,forward_day,1,energy_mJ,local,"""all""",0.076254531682765
+20261208,forward_day,1,energy_mJ,local,1,0.076254531682765
+20261208,forward_day,1,energy_mJ,local,3,0.076254531682765
+20261208,forward_day,1,energy_mJ,trees,1,0.07488557348622824
+20261208,forward_day,1,energy_mJ,trees,3,0.07912750632558478
+20261208,forward_day,1,energy_mJ,trees,5,0.08126895484292734
+20261208,forward_day,1,mean_P_W,baseline,null,0.02399228383564397
+20261208,forward_day,1,mean_P_W,boost,1,0.044320503709117026
+20261208,forward_day,1,mean_P_W,boost,2,0.04341408150086434
+20261208,forward_day,1,mean_P_W,gp,"[1.5, 0.01]",0.043416550801365736
+20261208,forward_day,1,mean_P_W,gp,"[1.5, 0.1]",0.043537232885434894
+20261208,forward_day,1,mean_P_W,gp,"[3.0, 0.01]",0.04232352136975805
+20261208,forward_day,1,mean_P_W,gp,"[3.0, 0.1]",0.042766855832799634
+20261208,forward_day,1,mean_P_W,gp,"[6.0, 0.01]",0.04183346489297574
+20261208,forward_day,1,mean_P_W,gp,"[6.0, 0.1]",0.04249354737509042
+20261208,forward_day,1,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.03922819993232272
+20261208,forward_day,1,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.046997534457869194
+20261208,forward_day,1,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.040591597733057434
+20261208,forward_day,1,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.04193651054376217
+20261208,forward_day,1,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.045208631064250326
+20261208,forward_day,1,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.04395043874731558
+20261208,forward_day,1,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.039821414785580364
+20261208,forward_day,1,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.04138724105211733
+20261208,forward_day,1,mean_P_W,local,"""all""",0.04512229412243988
+20261208,forward_day,1,mean_P_W,local,1,0.04512229412243988
+20261208,forward_day,1,mean_P_W,local,3,0.04512229412243988
+20261208,forward_day,1,mean_P_W,trees,1,0.04178049230748253
+20261208,forward_day,1,mean_P_W,trees,3,0.04217632085931655
+20261208,forward_day,1,mean_P_W,trees,5,0.04373842771843378
+20261208,forward_day,1,peak_W_max_1ms,baseline,null,0.12517584082926542
+20261208,forward_day,1,peak_W_max_1ms,boost,1,0.0831152587245372
+20261208,forward_day,1,peak_W_max_1ms,boost,2,0.07925015132334759
+20261208,forward_day,1,peak_W_max_1ms,gp,"[1.5, 0.01]",0.09830297988584369
+20261208,forward_day,1,peak_W_max_1ms,gp,"[1.5, 0.1]",0.0984897066713715
+20261208,forward_day,1,peak_W_max_1ms,gp,"[3.0, 0.01]",0.09191691175894759
+20261208,forward_day,1,peak_W_max_1ms,gp,"[3.0, 0.1]",0.0927226875102122
+20261208,forward_day,1,peak_W_max_1ms,gp,"[6.0, 0.01]",0.08384065376815057
+20261208,forward_day,1,peak_W_max_1ms,gp,"[6.0, 0.1]",0.08598834975261334
+20261208,forward_day,1,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.05770237895129105
+20261208,forward_day,1,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.058414505929603615
+20261208,forward_day,1,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.05118316220659491
+20261208,forward_day,1,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.05288999052400484
+20261208,forward_day,1,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.0566707183056885
+20261208,forward_day,1,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.05565633259601435
+20261208,forward_day,1,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.05159293057672397
+20261208,forward_day,1,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.05516999808159493
+20261208,forward_day,1,peak_W_max_1ms,local,"""all""",0.12122753268418164
+20261208,forward_day,1,peak_W_max_1ms,local,1,0.12122753268418164
+20261208,forward_day,1,peak_W_max_1ms,local,3,0.12122753268418164
+20261208,forward_day,1,peak_W_max_1ms,trees,1,0.09020368536161495
+20261208,forward_day,1,peak_W_max_1ms,trees,3,0.08693575689092878
+20261208,forward_day,1,peak_W_max_1ms,trees,5,0.08740839430487603
+20261208,forward_day,2,energy_mJ,baseline,null,0.0758959314589026
+20261208,forward_day,2,energy_mJ,boost,1,0.044916064839144516
+20261208,forward_day,2,energy_mJ,boost,2,0.034924581469503314
+20261208,forward_day,2,energy_mJ,factored,0.0,0.08652621857662707
+20261208,forward_day,2,energy_mJ,factored,1.0,0.05462442102383389
+20261208,forward_day,2,energy_mJ,factored,4.0,0.07040265662448465
+20261208,forward_day,2,energy_mJ,gp,"[1.5, 0.01]",0.046151298321608754
+20261208,forward_day,2,energy_mJ,gp,"[1.5, 0.1]",0.04643702929555999
+20261208,forward_day,2,energy_mJ,gp,"[3.0, 0.01]",0.04466439852595159
+20261208,forward_day,2,energy_mJ,gp,"[3.0, 0.1]",0.04485951103016488
+20261208,forward_day,2,energy_mJ,gp,"[6.0, 0.01]",0.04264657117953197
+20261208,forward_day,2,energy_mJ,gp,"[6.0, 0.1]",0.04572050711076329
+20261208,forward_day,2,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.0240127057743616
+20261208,forward_day,2,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.03699768410720385
+20261208,forward_day,2,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.026874567187032433
+20261208,forward_day,2,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.04361417898869585
+20261208,forward_day,2,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.06664004493870639
+20261208,forward_day,2,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.08307297962276507
+20261208,forward_day,2,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.059385835276398645
+20261208,forward_day,2,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.06711405385467398
+20261208,forward_day,2,energy_mJ,local,"""all""",0.041860789256689214
+20261208,forward_day,2,energy_mJ,local,1,0.038739800093386706
+20261208,forward_day,2,energy_mJ,local,3,0.041860789256689214
+20261208,forward_day,2,energy_mJ,trees,1,0.04410094443381272
+20261208,forward_day,2,energy_mJ,trees,3,0.045389728170975
+20261208,forward_day,2,energy_mJ,trees,5,0.04733855412427662
+20261208,forward_day,2,mean_P_W,baseline,null,0.025492839778894202
+20261208,forward_day,2,mean_P_W,boost,1,0.019209417587214218
+20261208,forward_day,2,mean_P_W,boost,2,0.018381627950035177
+20261208,forward_day,2,mean_P_W,gp,"[1.5, 0.01]",0.019335769266658556
+20261208,forward_day,2,mean_P_W,gp,"[1.5, 0.1]",0.0192798009725328
+20261208,forward_day,2,mean_P_W,gp,"[3.0, 0.01]",0.02017931248094282
+20261208,forward_day,2,mean_P_W,gp,"[3.0, 0.1]",0.01999286764734724
+20261208,forward_day,2,mean_P_W,gp,"[6.0, 0.01]",0.02087657820413398
+20261208,forward_day,2,mean_P_W,gp,"[6.0, 0.1]",0.02084946429172183
+20261208,forward_day,2,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.027836370098755243
+20261208,forward_day,2,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.02176662667238442
+20261208,forward_day,2,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.020961242306468175
+20261208,forward_day,2,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.019590230189821166
+20261208,forward_day,2,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.0205064139841259
+20261208,forward_day,2,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.021361525396186715
+20261208,forward_day,2,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.02052138337854111
+20261208,forward_day,2,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.019969687177445215
+20261208,forward_day,2,mean_P_W,local,"""all""",0.02095008736550706
+20261208,forward_day,2,mean_P_W,local,1,0.021182026907009054
+20261208,forward_day,2,mean_P_W,local,3,0.02095008736550706
+20261208,forward_day,2,mean_P_W,trees,1,0.020545124798870794
+20261208,forward_day,2,mean_P_W,trees,3,0.020595169248047964
+20261208,forward_day,2,mean_P_W,trees,5,0.0203469470172401
+20261208,forward_day,2,peak_W_max_1ms,baseline,null,0.0675448311097591
+20261208,forward_day,2,peak_W_max_1ms,boost,1,0.05546744650728424
+20261208,forward_day,2,peak_W_max_1ms,boost,2,0.0536539552646483
+20261208,forward_day,2,peak_W_max_1ms,gp,"[1.5, 0.01]",0.059350840785895254
+20261208,forward_day,2,peak_W_max_1ms,gp,"[1.5, 0.1]",0.05900090525541562
+20261208,forward_day,2,peak_W_max_1ms,gp,"[3.0, 0.01]",0.055308941801888244
+20261208,forward_day,2,peak_W_max_1ms,gp,"[3.0, 0.1]",0.05447754722223443
+20261208,forward_day,2,peak_W_max_1ms,gp,"[6.0, 0.01]",0.05041043644890708
+20261208,forward_day,2,peak_W_max_1ms,gp,"[6.0, 0.1]",0.05016029766278011
+20261208,forward_day,2,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.05807519556009371
+20261208,forward_day,2,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.047015685555675625
+20261208,forward_day,2,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.05157099168684085
+20261208,forward_day,2,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.04316384214989049
+20261208,forward_day,2,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.048433452599349426
+20261208,forward_day,2,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.0470308002691904
+20261208,forward_day,2,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.05364496689457863
+20261208,forward_day,2,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.049219811785457514
+20261208,forward_day,2,peak_W_max_1ms,local,"""all""",0.07027643634827131
+20261208,forward_day,2,peak_W_max_1ms,local,1,0.06538138467980302
+20261208,forward_day,2,peak_W_max_1ms,local,3,0.07027643634827131
+20261208,forward_day,2,peak_W_max_1ms,trees,1,0.05122606634725077
+20261208,forward_day,2,peak_W_max_1ms,trees,3,0.05337764482510728
+20261208,forward_day,2,peak_W_max_1ms,trees,5,0.05702531155095669
+20261208,seen_configuration,0,energy_mJ,baseline,null,0.07740699539836811
+20261208,seen_configuration,0,energy_mJ,boost,1,0.034891337916656086
+20261208,seen_configuration,0,energy_mJ,boost,2,0.030946928542791477
+20261208,seen_configuration,0,energy_mJ,factored,0.0,0.06679965321508753
+20261208,seen_configuration,0,energy_mJ,factored,1.0,0.04100005918470003
+20261208,seen_configuration,0,energy_mJ,factored,4.0,0.052631297421642784
+20261208,seen_configuration,0,energy_mJ,gp,"[1.5, 0.01]",0.03118206109925689
+20261208,seen_configuration,0,energy_mJ,gp,"[1.5, 0.1]",0.031143081079430823
+20261208,seen_configuration,0,energy_mJ,gp,"[3.0, 0.01]",0.029769864206847033
+20261208,seen_configuration,0,energy_mJ,gp,"[3.0, 0.1]",0.029305820892435046
+20261208,seen_configuration,0,energy_mJ,gp,"[6.0, 0.01]",0.02794792251791436
+20261208,seen_configuration,0,energy_mJ,gp,"[6.0, 0.1]",0.02854208500859583
+20261208,seen_configuration,0,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.04298213741777144
+20261208,seen_configuration,0,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.10265823377617764
+20261208,seen_configuration,0,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.07111571487648195
+20261208,seen_configuration,0,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.12364129012171447
+20261208,seen_configuration,0,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.0978128577291165
+20261208,seen_configuration,0,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.1069965932126475
+20261208,seen_configuration,0,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.14725361466656575
+20261208,seen_configuration,0,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.16948819602204815
+20261208,seen_configuration,0,energy_mJ,local,"""all""",0.03458644631229296
+20261208,seen_configuration,0,energy_mJ,local,1,0.033398714123877536
+20261208,seen_configuration,0,energy_mJ,local,3,0.03458644631229296
+20261208,seen_configuration,0,energy_mJ,trees,1,0.027445450962479224
+20261208,seen_configuration,0,energy_mJ,trees,3,0.029272968096161704
+20261208,seen_configuration,0,energy_mJ,trees,5,0.03136853029764787
+20261208,seen_configuration,0,mean_P_W,baseline,null,0.018374578377462397
+20261208,seen_configuration,0,mean_P_W,boost,1,0.014171627213339874
+20261208,seen_configuration,0,mean_P_W,boost,2,0.013576629872215862
+20261208,seen_configuration,0,mean_P_W,gp,"[1.5, 0.01]",0.015264607321689813
+20261208,seen_configuration,0,mean_P_W,gp,"[1.5, 0.1]",0.01526862273101233
+20261208,seen_configuration,0,mean_P_W,gp,"[3.0, 0.01]",0.01492397768109262
+20261208,seen_configuration,0,mean_P_W,gp,"[3.0, 0.1]",0.014883417798528238
+20261208,seen_configuration,0,mean_P_W,gp,"[6.0, 0.01]",0.014525529027709943
+20261208,seen_configuration,0,mean_P_W,gp,"[6.0, 0.1]",0.014787577821282483
+20261208,seen_configuration,0,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.01811573436197951
+20261208,seen_configuration,0,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.01570566170766961
+20261208,seen_configuration,0,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.01667569203651298
+20261208,seen_configuration,0,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.016285733277945174
+20261208,seen_configuration,0,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.01690916685484137
+20261208,seen_configuration,0,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.01641104487898833
+20261208,seen_configuration,0,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.02004880026985353
+20261208,seen_configuration,0,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.021328836312571785
+20261208,seen_configuration,0,mean_P_W,local,"""all""",0.016846948687995893
+20261208,seen_configuration,0,mean_P_W,local,1,0.016746825577507767
+20261208,seen_configuration,0,mean_P_W,local,3,0.016846948687995893
+20261208,seen_configuration,0,mean_P_W,trees,1,0.01363229236240276
+20261208,seen_configuration,0,mean_P_W,trees,3,0.014584226277610817
+20261208,seen_configuration,0,mean_P_W,trees,5,0.014957257697779613
+20261208,seen_configuration,0,peak_W_max_1ms,baseline,null,0.08687352197056532
+20261208,seen_configuration,0,peak_W_max_1ms,boost,1,0.06772546795081308
+20261208,seen_configuration,0,peak_W_max_1ms,boost,2,0.06996378302243246
+20261208,seen_configuration,0,peak_W_max_1ms,gp,"[1.5, 0.01]",0.06841145836979748
+20261208,seen_configuration,0,peak_W_max_1ms,gp,"[1.5, 0.1]",0.06855535277307265
+20261208,seen_configuration,0,peak_W_max_1ms,gp,"[3.0, 0.01]",0.06595181083297463
+20261208,seen_configuration,0,peak_W_max_1ms,gp,"[3.0, 0.1]",0.06572378725801001
+20261208,seen_configuration,0,peak_W_max_1ms,gp,"[6.0, 0.01]",0.06568149160950668
+20261208,seen_configuration,0,peak_W_max_1ms,gp,"[6.0, 0.1]",0.06623695011333025
+20261208,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.07234097126821132
+20261208,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.07005706577928873
+20261208,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.06939855679943692
+20261208,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.06956665905045778
+20261208,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.06652348187716291
+20261208,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.06692183402555757
+20261208,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.06970121286838185
+20261208,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.06977397571755635
+20261208,seen_configuration,0,peak_W_max_1ms,local,"""all""",0.08293719849967333
+20261208,seen_configuration,0,peak_W_max_1ms,local,1,0.08579375130945775
+20261208,seen_configuration,0,peak_W_max_1ms,local,3,0.08293719849967333
+20261208,seen_configuration,0,peak_W_max_1ms,trees,1,0.06827969695948571
+20261208,seen_configuration,0,peak_W_max_1ms,trees,3,0.06983134713381388
+20261208,seen_configuration,0,peak_W_max_1ms,trees,5,0.0704542907570248
+20261208,seen_configuration,1,energy_mJ,baseline,null,0.08573727532427107
+20261208,seen_configuration,1,energy_mJ,boost,1,0.03504710074782173
+20261208,seen_configuration,1,energy_mJ,boost,2,0.03347824034952628
+20261208,seen_configuration,1,energy_mJ,factored,0.0,0.06615987843719316
+20261208,seen_configuration,1,energy_mJ,factored,1.0,0.042252654005721826
+20261208,seen_configuration,1,energy_mJ,factored,4.0,0.05122964759018402
+20261208,seen_configuration,1,energy_mJ,gp,"[1.5, 0.01]",0.03830806704102972
+20261208,seen_configuration,1,energy_mJ,gp,"[1.5, 0.1]",0.03832105844430583
+20261208,seen_configuration,1,energy_mJ,gp,"[3.0, 0.01]",0.03700811830255719
+20261208,seen_configuration,1,energy_mJ,gp,"[3.0, 0.1]",0.03648276140968135
+20261208,seen_configuration,1,energy_mJ,gp,"[6.0, 0.01]",0.03575903395804974
+20261208,seen_configuration,1,energy_mJ,gp,"[6.0, 0.1]",0.03508382755277706
+20261208,seen_configuration,1,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.07183038850137731
+20261208,seen_configuration,1,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.07436202970306542
+20261208,seen_configuration,1,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.08299151814158007
+20261208,seen_configuration,1,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.09737791001202108
+20261208,seen_configuration,1,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.09582838876954372
+20261208,seen_configuration,1,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.09806549646678143
+20261208,seen_configuration,1,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.16066723961118617
+20261208,seen_configuration,1,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.16899623884528542
+20261208,seen_configuration,1,energy_mJ,local,"""all""",0.03745319075465203
+20261208,seen_configuration,1,energy_mJ,local,1,0.03662735065704354
+20261208,seen_configuration,1,energy_mJ,local,3,0.03759649881468574
+20261208,seen_configuration,1,energy_mJ,trees,1,0.03383587729302122
+20261208,seen_configuration,1,energy_mJ,trees,3,0.03539750075400124
+20261208,seen_configuration,1,energy_mJ,trees,5,0.036608306981268976
+20261208,seen_configuration,1,mean_P_W,baseline,null,0.014131772771255748
+20261208,seen_configuration,1,mean_P_W,boost,1,0.012373044939343552
+20261208,seen_configuration,1,mean_P_W,boost,2,0.011907565976188781
+20261208,seen_configuration,1,mean_P_W,gp,"[1.5, 0.01]",0.010668939702599712
+20261208,seen_configuration,1,mean_P_W,gp,"[1.5, 0.1]",0.010681527947145279
+20261208,seen_configuration,1,mean_P_W,gp,"[3.0, 0.01]",0.010639657932065937
+20261208,seen_configuration,1,mean_P_W,gp,"[3.0, 0.1]",0.010698995499073008
+20261208,seen_configuration,1,mean_P_W,gp,"[6.0, 0.01]",0.010692855013800642
+20261208,seen_configuration,1,mean_P_W,gp,"[6.0, 0.1]",0.01090423461043434
+20261208,seen_configuration,1,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.01385937720605072
+20261208,seen_configuration,1,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.013282023173909781
+20261208,seen_configuration,1,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.013053458545561676
+20261208,seen_configuration,1,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.012635040817473209
+20261208,seen_configuration,1,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.013182905726048045
+20261208,seen_configuration,1,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.012008869643308483
+20261208,seen_configuration,1,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.014887134590986178
+20261208,seen_configuration,1,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.015038684395032446
+20261208,seen_configuration,1,mean_P_W,local,"""all""",0.01392294898987538
+20261208,seen_configuration,1,mean_P_W,local,1,0.014009647686921482
+20261208,seen_configuration,1,mean_P_W,local,3,0.01399270475532948
+20261208,seen_configuration,1,mean_P_W,trees,1,0.010900481284426073
+20261208,seen_configuration,1,mean_P_W,trees,3,0.011388393678476006
+20261208,seen_configuration,1,mean_P_W,trees,5,0.01161616359509597
+20261208,seen_configuration,1,peak_W_max_1ms,baseline,null,0.07846786319089975
+20261208,seen_configuration,1,peak_W_max_1ms,boost,1,0.05475993298893152
+20261208,seen_configuration,1,peak_W_max_1ms,boost,2,0.05239608120645078
+20261208,seen_configuration,1,peak_W_max_1ms,gp,"[1.5, 0.01]",0.05384535410673971
+20261208,seen_configuration,1,peak_W_max_1ms,gp,"[1.5, 0.1]",0.05409965081708398
+20261208,seen_configuration,1,peak_W_max_1ms,gp,"[3.0, 0.01]",0.05103889641755512
+20261208,seen_configuration,1,peak_W_max_1ms,gp,"[3.0, 0.1]",0.051360479515707935
+20261208,seen_configuration,1,peak_W_max_1ms,gp,"[6.0, 0.01]",0.04942048969346379
+20261208,seen_configuration,1,peak_W_max_1ms,gp,"[6.0, 0.1]",0.050835277487946605
+20261208,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.059718556093344255
+20261208,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.05210043151354084
+20261208,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.05249605465786988
+20261208,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.05015598206538444
+20261208,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.04997496221633024
+20261208,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.05046448156973532
+20261208,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.05213332346595436
+20261208,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.05152507659785802
+20261208,seen_configuration,1,peak_W_max_1ms,local,"""all""",0.07103192102268259
+20261208,seen_configuration,1,peak_W_max_1ms,local,1,0.06875228873002208
+20261208,seen_configuration,1,peak_W_max_1ms,local,3,0.07075881060441158
+20261208,seen_configuration,1,peak_W_max_1ms,trees,1,0.049592061464005084
+20261208,seen_configuration,1,peak_W_max_1ms,trees,3,0.05148253793656066
+20261208,seen_configuration,1,peak_W_max_1ms,trees,5,0.052722433974545034
+20261208,seen_configuration,2,energy_mJ,baseline,null,0.09283603405782886
+20261208,seen_configuration,2,energy_mJ,boost,1,0.03342820589217468
+20261208,seen_configuration,2,energy_mJ,boost,2,0.029867959816197106
+20261208,seen_configuration,2,energy_mJ,factored,0.0,0.06354200002202018
+20261208,seen_configuration,2,energy_mJ,factored,1.0,0.04101528592683911
+20261208,seen_configuration,2,energy_mJ,factored,4.0,0.05058126597306192
+20261208,seen_configuration,2,energy_mJ,gp,"[1.5, 0.01]",0.033813037606067374
+20261208,seen_configuration,2,energy_mJ,gp,"[1.5, 0.1]",0.03414465595413085
+20261208,seen_configuration,2,energy_mJ,gp,"[3.0, 0.01]",0.030437972378720035
+20261208,seen_configuration,2,energy_mJ,gp,"[3.0, 0.1]",0.03118840171446062
+20261208,seen_configuration,2,energy_mJ,gp,"[6.0, 0.01]",0.02839491788120942
+20261208,seen_configuration,2,energy_mJ,gp,"[6.0, 0.1]",0.029918440439998174
+20261208,seen_configuration,2,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.06676566426855365
+20261208,seen_configuration,2,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.08074946537304284
+20261208,seen_configuration,2,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.09575282317747534
+20261208,seen_configuration,2,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.11486756713923447
+20261208,seen_configuration,2,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.11271239321929816
+20261208,seen_configuration,2,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.11382137730258668
+20261208,seen_configuration,2,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.17766276866254607
+20261208,seen_configuration,2,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.18225302534541957
+20261208,seen_configuration,2,energy_mJ,local,"""all""",0.03662272262159272
+20261208,seen_configuration,2,energy_mJ,local,1,0.035361829409556386
+20261208,seen_configuration,2,energy_mJ,local,3,0.036387323610198745
+20261208,seen_configuration,2,energy_mJ,trees,1,0.02915447185617149
+20261208,seen_configuration,2,energy_mJ,trees,3,0.03179680262564331
+20261208,seen_configuration,2,energy_mJ,trees,5,0.03442750843314633
+20261208,seen_configuration,2,mean_P_W,baseline,null,0.020039584936612537
+20261208,seen_configuration,2,mean_P_W,boost,1,0.01628603756703189
+20261208,seen_configuration,2,mean_P_W,boost,2,0.014635350855286526
+20261208,seen_configuration,2,mean_P_W,gp,"[1.5, 0.01]",0.014362283703631634
+20261208,seen_configuration,2,mean_P_W,gp,"[1.5, 0.1]",0.014445569163743347
+20261208,seen_configuration,2,mean_P_W,gp,"[3.0, 0.01]",0.012787559401291376
+20261208,seen_configuration,2,mean_P_W,gp,"[3.0, 0.1]",0.012864402655590908
+20261208,seen_configuration,2,mean_P_W,gp,"[6.0, 0.01]",0.012026086598702657
+20261208,seen_configuration,2,mean_P_W,gp,"[6.0, 0.1]",0.012655243898363037
+20261208,seen_configuration,2,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.01881865662031119
+20261208,seen_configuration,2,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.017491530074174727
+20261208,seen_configuration,2,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.018881234101236606
+20261208,seen_configuration,2,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.015242889885643759
+20261208,seen_configuration,2,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.01734790783340448
+20261208,seen_configuration,2,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.01579704931654365
+20261208,seen_configuration,2,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.022458386974886124
+20261208,seen_configuration,2,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.02332512501488516
+20261208,seen_configuration,2,mean_P_W,local,"""all""",0.017880443109866313
+20261208,seen_configuration,2,mean_P_W,local,1,0.018916768409032423
+20261208,seen_configuration,2,mean_P_W,local,3,0.01792567866273332
+20261208,seen_configuration,2,mean_P_W,trees,1,0.013403982324341453
+20261208,seen_configuration,2,mean_P_W,trees,3,0.014187114092273556
+20261208,seen_configuration,2,mean_P_W,trees,5,0.014928274065957347
+20261208,seen_configuration,2,peak_W_max_1ms,baseline,null,0.08106638510686058
+20261208,seen_configuration,2,peak_W_max_1ms,boost,1,0.06216005624021931
+20261208,seen_configuration,2,peak_W_max_1ms,boost,2,0.058916568449115234
+20261208,seen_configuration,2,peak_W_max_1ms,gp,"[1.5, 0.01]",0.05803612230913695
+20261208,seen_configuration,2,peak_W_max_1ms,gp,"[1.5, 0.1]",0.05900474815976729
+20261208,seen_configuration,2,peak_W_max_1ms,gp,"[3.0, 0.01]",0.051111489504994
+20261208,seen_configuration,2,peak_W_max_1ms,gp,"[3.0, 0.1]",0.053182248281294614
+20261208,seen_configuration,2,peak_W_max_1ms,gp,"[6.0, 0.01]",0.04880325822889684
+20261208,seen_configuration,2,peak_W_max_1ms,gp,"[6.0, 0.1]",0.05318962323455144
+20261208,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.051183421341122325
+20261208,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.054608169103225856
+20261208,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.05208103006311546
+20261208,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.05148160809864982
+20261208,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.051925996527827575
+20261208,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.051178870240008174
+20261208,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.05938458897289714
+20261208,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.05952019116818393
+20261208,seen_configuration,2,peak_W_max_1ms,local,"""all""",0.08403803542284893
+20261208,seen_configuration,2,peak_W_max_1ms,local,1,0.08864748696337166
+20261208,seen_configuration,2,peak_W_max_1ms,local,3,0.08402142041026646
+20261208,seen_configuration,2,peak_W_max_1ms,trees,1,0.06094307021562021
+20261208,seen_configuration,2,peak_W_max_1ms,trees,3,0.06207800244757921
+20261208,seen_configuration,2,peak_W_max_1ms,trees,5,0.06461451052888326
+20261208,seen_configuration,3,energy_mJ,baseline,null,0.08536801642472314
+20261208,seen_configuration,3,energy_mJ,boost,1,0.033824451525551594
+20261208,seen_configuration,3,energy_mJ,boost,2,0.029460255877422414
+20261208,seen_configuration,3,energy_mJ,factored,0.0,0.06919457687355318
+20261208,seen_configuration,3,energy_mJ,factored,1.0,0.04217173679659749
+20261208,seen_configuration,3,energy_mJ,factored,4.0,0.05449786822696064
+20261208,seen_configuration,3,energy_mJ,gp,"[1.5, 0.01]",0.032265517535294615
+20261208,seen_configuration,3,energy_mJ,gp,"[1.5, 0.1]",0.03227328440649692
+20261208,seen_configuration,3,energy_mJ,gp,"[3.0, 0.01]",0.030664110367507075
+20261208,seen_configuration,3,energy_mJ,gp,"[3.0, 0.1]",0.030548896737309834
+20261208,seen_configuration,3,energy_mJ,gp,"[6.0, 0.01]",0.029062452973730897
+20261208,seen_configuration,3,energy_mJ,gp,"[6.0, 0.1]",0.02962820709746248
+20261208,seen_configuration,3,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.038424307477983595
+20261208,seen_configuration,3,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.07272340225562661
+20261208,seen_configuration,3,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.07142810371660653
+20261208,seen_configuration,3,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.09890492972663367
+20261208,seen_configuration,3,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.1002555034296257
+20261208,seen_configuration,3,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.1020385763721709
+20261208,seen_configuration,3,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.1487449473228175
+20261208,seen_configuration,3,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.15738440639464898
+20261208,seen_configuration,3,energy_mJ,local,"""all""",0.03495792389876079
+20261208,seen_configuration,3,energy_mJ,local,1,0.032134380347324305
+20261208,seen_configuration,3,energy_mJ,local,3,0.03458574214846206
+20261208,seen_configuration,3,energy_mJ,trees,1,0.027112483274883126
+20261208,seen_configuration,3,energy_mJ,trees,3,0.03003542229334809
+20261208,seen_configuration,3,energy_mJ,trees,5,0.03252976145281371
+20261208,seen_configuration,3,mean_P_W,baseline,null,0.017746289961500378
+20261208,seen_configuration,3,mean_P_W,boost,1,0.013189390822543622
+20261208,seen_configuration,3,mean_P_W,boost,2,0.012684654771538337
+20261208,seen_configuration,3,mean_P_W,gp,"[1.5, 0.01]",0.012011883013881555
+20261208,seen_configuration,3,mean_P_W,gp,"[1.5, 0.1]",0.012055462270356613
+20261208,seen_configuration,3,mean_P_W,gp,"[3.0, 0.01]",0.012138903363079202
+20261208,seen_configuration,3,mean_P_W,gp,"[3.0, 0.1]",0.011913746525558646
+20261208,seen_configuration,3,mean_P_W,gp,"[6.0, 0.01]",0.012258472712830223
+20261208,seen_configuration,3,mean_P_W,gp,"[6.0, 0.1]",0.011901747288624037
+20261208,seen_configuration,3,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.01617555669755429
+20261208,seen_configuration,3,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.013338076720954408
+20261208,seen_configuration,3,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.014429531922634183
+20261208,seen_configuration,3,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.010500506772460592
+20261208,seen_configuration,3,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.014215945040139169
+20261208,seen_configuration,3,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.013317408613192003
+20261208,seen_configuration,3,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.018090518044937397
+20261208,seen_configuration,3,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.01844576578876375
+20261208,seen_configuration,3,mean_P_W,local,"""all""",0.014123445355349193
+20261208,seen_configuration,3,mean_P_W,local,1,0.013666730841828234
+20261208,seen_configuration,3,mean_P_W,local,3,0.014094089110987796
+20261208,seen_configuration,3,mean_P_W,trees,1,0.011702850602682531
+20261208,seen_configuration,3,mean_P_W,trees,3,0.011725704292100564
+20261208,seen_configuration,3,mean_P_W,trees,5,0.012319294948887963
+20261208,seen_configuration,3,peak_W_max_1ms,baseline,null,0.08400801328974977
+20261208,seen_configuration,3,peak_W_max_1ms,boost,1,0.062374746112644666
+20261208,seen_configuration,3,peak_W_max_1ms,boost,2,0.05952283866991302
+20261208,seen_configuration,3,peak_W_max_1ms,gp,"[1.5, 0.01]",0.06052093450226762
+20261208,seen_configuration,3,peak_W_max_1ms,gp,"[1.5, 0.1]",0.060947365667351976
+20261208,seen_configuration,3,peak_W_max_1ms,gp,"[3.0, 0.01]",0.05503385976187788
+20261208,seen_configuration,3,peak_W_max_1ms,gp,"[3.0, 0.1]",0.054580144465559706
+20261208,seen_configuration,3,peak_W_max_1ms,gp,"[6.0, 0.01]",0.05386849917706306
+20261208,seen_configuration,3,peak_W_max_1ms,gp,"[6.0, 0.1]",0.052678881927814274
+20261208,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.06332246741855185
+20261208,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.05719865112399804
+20261208,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.056432750223166635
+20261208,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.053832525629375315
+20261208,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.054874344213843615
+20261208,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.05410792370403929
+20261208,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.06022151283920237
+20261208,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.059064080006237606
+20261208,seen_configuration,3,peak_W_max_1ms,local,"""all""",0.07958329020929861
+20261208,seen_configuration,3,peak_W_max_1ms,local,1,0.08197844306644343
+20261208,seen_configuration,3,peak_W_max_1ms,local,3,0.07960832121330703
+20261208,seen_configuration,3,peak_W_max_1ms,trees,1,0.05988096801869867
+20261208,seen_configuration,3,peak_W_max_1ms,trees,3,0.05902543896909738
+20261208,seen_configuration,3,peak_W_max_1ms,trees,5,0.06096422372599896
+20261208,seen_configuration,4,energy_mJ,baseline,null,0.0793608868013115
+20261208,seen_configuration,4,energy_mJ,boost,1,0.037708458196650585
+20261208,seen_configuration,4,energy_mJ,boost,2,0.031384181434608936
+20261208,seen_configuration,4,energy_mJ,factored,0.0,0.07197154181596803
+20261208,seen_configuration,4,energy_mJ,factored,1.0,0.04241025063524457
+20261208,seen_configuration,4,energy_mJ,factored,4.0,0.055083376080049255
+20261208,seen_configuration,4,energy_mJ,gp,"[1.5, 0.01]",0.035914108595618534
+20261208,seen_configuration,4,energy_mJ,gp,"[1.5, 0.1]",0.03602408649224081
+20261208,seen_configuration,4,energy_mJ,gp,"[3.0, 0.01]",0.03276411322096229
+20261208,seen_configuration,4,energy_mJ,gp,"[3.0, 0.1]",0.03311779150517242
+20261208,seen_configuration,4,energy_mJ,gp,"[6.0, 0.01]",0.03090423191752147
+20261208,seen_configuration,4,energy_mJ,gp,"[6.0, 0.1]",0.032234354173394264
+20261208,seen_configuration,4,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.0352846068621209
+20261208,seen_configuration,4,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.07735890473947354
+20261208,seen_configuration,4,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.06681301145012791
+20261208,seen_configuration,4,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.09527915876588433
+20261208,seen_configuration,4,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.08659524580780176
+20261208,seen_configuration,4,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.09175848449794903
+20261208,seen_configuration,4,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.14778037629303686
+20261208,seen_configuration,4,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.1637256045057553
+20261208,seen_configuration,4,energy_mJ,local,"""all""",0.03728522023776478
+20261208,seen_configuration,4,energy_mJ,local,1,0.038614224746164105
+20261208,seen_configuration,4,energy_mJ,local,3,0.03728522023776478
+20261208,seen_configuration,4,energy_mJ,trees,1,0.02998566902824816
+20261208,seen_configuration,4,energy_mJ,trees,3,0.0323026337477158
+20261208,seen_configuration,4,energy_mJ,trees,5,0.0340466281192918
+20261208,seen_configuration,4,mean_P_W,baseline,null,0.019138757672486514
+20261208,seen_configuration,4,mean_P_W,boost,1,0.014537286008997577
+20261208,seen_configuration,4,mean_P_W,boost,2,0.014560927289009304
+20261208,seen_configuration,4,mean_P_W,gp,"[1.5, 0.01]",0.013641064868193636
+20261208,seen_configuration,4,mean_P_W,gp,"[1.5, 0.1]",0.013829512864727016
+20261208,seen_configuration,4,mean_P_W,gp,"[3.0, 0.01]",0.012583142330615854
+20261208,seen_configuration,4,mean_P_W,gp,"[3.0, 0.1]",0.012926981578949384
+20261208,seen_configuration,4,mean_P_W,gp,"[6.0, 0.01]",0.012427942691661994
+20261208,seen_configuration,4,mean_P_W,gp,"[6.0, 0.1]",0.013148081854304166
+20261208,seen_configuration,4,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.02067556132292571
+20261208,seen_configuration,4,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.017828274430794173
+20261208,seen_configuration,4,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.017746173776967186
+20261208,seen_configuration,4,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.01394684629299824
+20261208,seen_configuration,4,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.016660279132678698
+20261208,seen_configuration,4,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.016167791606240885
+20261208,seen_configuration,4,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.019055849591839234
+20261208,seen_configuration,4,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.018333472233775253
+20261208,seen_configuration,4,mean_P_W,local,"""all""",0.01853072656828859
+20261208,seen_configuration,4,mean_P_W,local,1,0.01813463913744887
+20261208,seen_configuration,4,mean_P_W,local,3,0.01853072656828859
+20261208,seen_configuration,4,mean_P_W,trees,1,0.013627497258139665
+20261208,seen_configuration,4,mean_P_W,trees,3,0.014530022896335202
+20261208,seen_configuration,4,mean_P_W,trees,5,0.015071040397595178
+20261208,seen_configuration,4,peak_W_max_1ms,baseline,null,0.09079253206481915
+20261208,seen_configuration,4,peak_W_max_1ms,boost,1,0.06847137307317859
+20261208,seen_configuration,4,peak_W_max_1ms,boost,2,0.06577133097290004
+20261208,seen_configuration,4,peak_W_max_1ms,gp,"[1.5, 0.01]",0.0630079859666088
+20261208,seen_configuration,4,peak_W_max_1ms,gp,"[1.5, 0.1]",0.06398807781313343
+20261208,seen_configuration,4,peak_W_max_1ms,gp,"[3.0, 0.01]",0.056942898258352866
+20261208,seen_configuration,4,peak_W_max_1ms,gp,"[3.0, 0.1]",0.05797265693428705
+20261208,seen_configuration,4,peak_W_max_1ms,gp,"[6.0, 0.01]",0.05634171597011112
+20261208,seen_configuration,4,peak_W_max_1ms,gp,"[6.0, 0.1]",0.057451111443549606
+20261208,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.06979467578822045
+20261208,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.06173170214613577
+20261208,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.06085205747949721
+20261208,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.057063034082296106
+20261208,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.05554967405070862
+20261208,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.055562751328632226
+20261208,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.06271410183974062
+20261208,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.06177680645104188
+20261208,seen_configuration,4,peak_W_max_1ms,local,"""all""",0.07916947032459097
+20261208,seen_configuration,4,peak_W_max_1ms,local,1,0.08275405849898788
+20261208,seen_configuration,4,peak_W_max_1ms,local,3,0.07916947032459097
+20261208,seen_configuration,4,peak_W_max_1ms,trees,1,0.06113123161526087
+20261208,seen_configuration,4,peak_W_max_1ms,trees,3,0.06333874073730464
+20261208,seen_configuration,4,peak_W_max_1ms,trees,5,0.0690337049978444
+20261208,unseen_architecture,0,energy_mJ,baseline,null,0.15309285152634966
+20261208,unseen_architecture,0,energy_mJ,boost,1,0.07851886184465635
+20261208,unseen_architecture,0,energy_mJ,boost,2,0.07635636143310577
+20261208,unseen_architecture,0,energy_mJ,factored,0.0,0.08477459518207292
+20261208,unseen_architecture,0,energy_mJ,factored,1.0,0.08477459518207292
+20261208,unseen_architecture,0,energy_mJ,factored,4.0,0.08477459518207292
+20261208,unseen_architecture,0,energy_mJ,gp,"[1.5, 0.01]",0.0774194042169039
+20261208,unseen_architecture,0,energy_mJ,gp,"[1.5, 0.1]",0.0775469419214288
+20261208,unseen_architecture,0,energy_mJ,gp,"[3.0, 0.01]",0.07596037949759682
+20261208,unseen_architecture,0,energy_mJ,gp,"[3.0, 0.1]",0.07593019659957606
+20261208,unseen_architecture,0,energy_mJ,gp,"[6.0, 0.01]",0.07347575626978783
+20261208,unseen_architecture,0,energy_mJ,gp,"[6.0, 0.1]",0.07477097317566585
+20261208,unseen_architecture,0,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.19130560113060502
+20261208,unseen_architecture,0,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.2114769493085783
+20261208,unseen_architecture,0,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.18789703728054563
+20261208,unseen_architecture,0,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.20690425045632652
+20261208,unseen_architecture,0,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.15798510699677268
+20261208,unseen_architecture,0,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.1594326550720569
+20261208,unseen_architecture,0,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.2340058010341191
+20261208,unseen_architecture,0,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.24235048230725204
+20261208,unseen_architecture,0,energy_mJ,local,"""all""",0.08477459518207288
+20261208,unseen_architecture,0,energy_mJ,local,1,0.08477459518207288
+20261208,unseen_architecture,0,energy_mJ,local,3,0.08477459518207288
+20261208,unseen_architecture,0,energy_mJ,trees,1,0.07641271059312434
+20261208,unseen_architecture,0,energy_mJ,trees,3,0.0767297639172454
+20261208,unseen_architecture,0,energy_mJ,trees,5,0.07749727638197872
+20261208,unseen_architecture,0,mean_P_W,baseline,null,0.02435576370441954
+20261208,unseen_architecture,0,mean_P_W,boost,1,0.022648684195431062
+20261208,unseen_architecture,0,mean_P_W,boost,2,0.023337574780716932
+20261208,unseen_architecture,0,mean_P_W,gp,"[1.5, 0.01]",0.02158282006006528
+20261208,unseen_architecture,0,mean_P_W,gp,"[1.5, 0.1]",0.021578168868740404
+20261208,unseen_architecture,0,mean_P_W,gp,"[3.0, 0.01]",0.021521210448294647
+20261208,unseen_architecture,0,mean_P_W,gp,"[3.0, 0.1]",0.021463728011967637
+20261208,unseen_architecture,0,mean_P_W,gp,"[6.0, 0.01]",0.021023485769099137
+20261208,unseen_architecture,0,mean_P_W,gp,"[6.0, 0.1]",0.02087525329469169
+20261208,unseen_architecture,0,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.01971433533676686
+20261208,unseen_architecture,0,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.020970978616452765
+20261208,unseen_architecture,0,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.023026932514907165
+20261208,unseen_architecture,0,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.021906976132681368
+20261208,unseen_architecture,0,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.022582789789189407
+20261208,unseen_architecture,0,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.022228103141437576
+20261208,unseen_architecture,0,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.02745260648386385
+20261208,unseen_architecture,0,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.026564314520665322
+20261208,unseen_architecture,0,mean_P_W,local,"""all""",0.022582789789189407
+20261208,unseen_architecture,0,mean_P_W,local,1,0.022582789789189407
+20261208,unseen_architecture,0,mean_P_W,local,3,0.022582789789189407
+20261208,unseen_architecture,0,mean_P_W,trees,1,0.021922522865772422
+20261208,unseen_architecture,0,mean_P_W,trees,3,0.021966418747137822
+20261208,unseen_architecture,0,mean_P_W,trees,5,0.022043843442525003
+20261208,unseen_architecture,0,peak_W_max_1ms,baseline,null,0.07605211389947278
+20261208,unseen_architecture,0,peak_W_max_1ms,boost,1,0.0685089282722252
+20261208,unseen_architecture,0,peak_W_max_1ms,boost,2,0.06838478627624277
+20261208,unseen_architecture,0,peak_W_max_1ms,gp,"[1.5, 0.01]",0.06334205540275845
+20261208,unseen_architecture,0,peak_W_max_1ms,gp,"[1.5, 0.1]",0.06384913836069264
+20261208,unseen_architecture,0,peak_W_max_1ms,gp,"[3.0, 0.01]",0.05933713834036312
+20261208,unseen_architecture,0,peak_W_max_1ms,gp,"[3.0, 0.1]",0.060105442190324855
+20261208,unseen_architecture,0,peak_W_max_1ms,gp,"[6.0, 0.01]",0.05576367991654947
+20261208,unseen_architecture,0,peak_W_max_1ms,gp,"[6.0, 0.1]",0.057821440599808344
+20261208,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.051318813381721416
+20261208,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.05387735148213389
+20261208,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.054960703650697516
+20261208,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.057184388037073396
+20261208,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.057317018117790657
+20261208,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.05772720989687818
+20261208,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.06227653105721372
+20261208,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.06301216377766151
+20261208,unseen_architecture,0,peak_W_max_1ms,local,"""all""",0.07605211389947278
+20261208,unseen_architecture,0,peak_W_max_1ms,local,1,0.07605211389947278
+20261208,unseen_architecture,0,peak_W_max_1ms,local,3,0.07605211389947278
+20261208,unseen_architecture,0,peak_W_max_1ms,trees,1,0.056590867798825516
+20261208,unseen_architecture,0,peak_W_max_1ms,trees,3,0.05975580908803073
+20261208,unseen_architecture,0,peak_W_max_1ms,trees,5,0.061168346109643286
+20261208,unseen_architecture,1,energy_mJ,baseline,null,0.10931529328137109
+20261208,unseen_architecture,1,energy_mJ,boost,1,0.09213486554864146
+20261208,unseen_architecture,1,energy_mJ,boost,2,0.0879299999264612
+20261208,unseen_architecture,1,energy_mJ,factored,0.0,0.09161230876137445
+20261208,unseen_architecture,1,energy_mJ,factored,1.0,0.09161230876137445
+20261208,unseen_architecture,1,energy_mJ,factored,4.0,0.09161230876137445
+20261208,unseen_architecture,1,energy_mJ,gp,"[1.5, 0.01]",0.08725501695547658
+20261208,unseen_architecture,1,energy_mJ,gp,"[1.5, 0.1]",0.08752587404589923
+20261208,unseen_architecture,1,energy_mJ,gp,"[3.0, 0.01]",0.08524955590137394
+20261208,unseen_architecture,1,energy_mJ,gp,"[3.0, 0.1]",0.08606809142241675
+20261208,unseen_architecture,1,energy_mJ,gp,"[6.0, 0.01]",0.08355876370240668
+20261208,unseen_architecture,1,energy_mJ,gp,"[6.0, 0.1]",0.08584558035260412
+20261208,unseen_architecture,1,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.1513384360029668
+20261208,unseen_architecture,1,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.15789580727967298
+20261208,unseen_architecture,1,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.12903192414187484
+20261208,unseen_architecture,1,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.13774667308663588
+20261208,unseen_architecture,1,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.15316350847581003
+20261208,unseen_architecture,1,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.15754933583722824
+20261208,unseen_architecture,1,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.15639059025997643
+20261208,unseen_architecture,1,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.16017791601637146
+20261208,unseen_architecture,1,energy_mJ,local,"""all""",0.09161230876137431
+20261208,unseen_architecture,1,energy_mJ,local,1,0.09161230876137431
+20261208,unseen_architecture,1,energy_mJ,local,3,0.09161230876137431
+20261208,unseen_architecture,1,energy_mJ,trees,1,0.08742817016506428
+20261208,unseen_architecture,1,energy_mJ,trees,3,0.08701785002186475
+20261208,unseen_architecture,1,energy_mJ,trees,5,0.0875990122390437
+20261208,unseen_architecture,1,mean_P_W,baseline,null,0.022221283678903588
+20261208,unseen_architecture,1,mean_P_W,boost,1,0.025344875362685447
+20261208,unseen_architecture,1,mean_P_W,boost,2,0.025856487789653066
+20261208,unseen_architecture,1,mean_P_W,gp,"[1.5, 0.01]",0.024819466482015724
+20261208,unseen_architecture,1,mean_P_W,gp,"[1.5, 0.1]",0.024810050459556473
+20261208,unseen_architecture,1,mean_P_W,gp,"[3.0, 0.01]",0.02494091690856341
+20261208,unseen_architecture,1,mean_P_W,gp,"[3.0, 0.1]",0.02492691459315545
+20261208,unseen_architecture,1,mean_P_W,gp,"[6.0, 0.01]",0.02493548059725259
+20261208,unseen_architecture,1,mean_P_W,gp,"[6.0, 0.1]",0.02489677386138047
+20261208,unseen_architecture,1,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.028023474535660255
+20261208,unseen_architecture,1,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.025671213878401242
+20261208,unseen_architecture,1,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.025318043024564096
+20261208,unseen_architecture,1,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.02605387673436192
+20261208,unseen_architecture,1,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.025345952447477678
+20261208,unseen_architecture,1,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.025193449196363685
+20261208,unseen_architecture,1,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.029130422993761517
+20261208,unseen_architecture,1,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.029790650159733215
+20261208,unseen_architecture,1,mean_P_W,local,"""all""",0.025345952447477685
+20261208,unseen_architecture,1,mean_P_W,local,1,0.025345952447477685
+20261208,unseen_architecture,1,mean_P_W,local,3,0.025345952447477685
+20261208,unseen_architecture,1,mean_P_W,trees,1,0.025655299157683022
+20261208,unseen_architecture,1,mean_P_W,trees,3,0.02492638043825472
+20261208,unseen_architecture,1,mean_P_W,trees,5,0.02512115428938434
+20261208,unseen_architecture,1,peak_W_max_1ms,baseline,null,0.07498695108719326
+20261208,unseen_architecture,1,peak_W_max_1ms,boost,1,0.0690806579041252
+20261208,unseen_architecture,1,peak_W_max_1ms,boost,2,0.06681265280576093
+20261208,unseen_architecture,1,peak_W_max_1ms,gp,"[1.5, 0.01]",0.06249643711823205
+20261208,unseen_architecture,1,peak_W_max_1ms,gp,"[1.5, 0.1]",0.06315741618085673
+20261208,unseen_architecture,1,peak_W_max_1ms,gp,"[3.0, 0.01]",0.05573554923353743
+20261208,unseen_architecture,1,peak_W_max_1ms,gp,"[3.0, 0.1]",0.0581772015486119
+20261208,unseen_architecture,1,peak_W_max_1ms,gp,"[6.0, 0.01]",0.051989592495376984
+20261208,unseen_architecture,1,peak_W_max_1ms,gp,"[6.0, 0.1]",0.058175105985918706
+20261208,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.05274383227445582
+20261208,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.05152587223874693
+20261208,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.04809331608751785
+20261208,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.047600399850710094
+20261208,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.05148118058282699
+20261208,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.051081130876020925
+20261208,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.04954006701100042
+20261208,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.04954474987522547
+20261208,unseen_architecture,1,peak_W_max_1ms,local,"""all""",0.07498695108719325
+20261208,unseen_architecture,1,peak_W_max_1ms,local,1,0.07498695108719325
+20261208,unseen_architecture,1,peak_W_max_1ms,local,3,0.07498695108719325
+20261208,unseen_architecture,1,peak_W_max_1ms,trees,1,0.05679436582070821
+20261208,unseen_architecture,1,peak_W_max_1ms,trees,3,0.06140844890690693
+20261208,unseen_architecture,1,peak_W_max_1ms,trees,5,0.06308908099749164
+20261208,unseen_architecture,2,energy_mJ,baseline,null,0.12606042132116532
+20261208,unseen_architecture,2,energy_mJ,boost,1,0.06946488376137185
+20261208,unseen_architecture,2,energy_mJ,boost,2,0.06785637655158198
+20261208,unseen_architecture,2,energy_mJ,factored,0.0,0.07029228815755918
+20261208,unseen_architecture,2,energy_mJ,factored,1.0,0.07029228815755918
+20261208,unseen_architecture,2,energy_mJ,factored,4.0,0.07029228815755918
+20261208,unseen_architecture,2,energy_mJ,gp,"[1.5, 0.01]",0.06837374387379122
+20261208,unseen_architecture,2,energy_mJ,gp,"[1.5, 0.1]",0.06856295569374857
+20261208,unseen_architecture,2,energy_mJ,gp,"[3.0, 0.01]",0.06469538267841936
+20261208,unseen_architecture,2,energy_mJ,gp,"[3.0, 0.1]",0.06567581358127252
+20261208,unseen_architecture,2,energy_mJ,gp,"[6.0, 0.01]",0.06140005830412634
+20261208,unseen_architecture,2,energy_mJ,gp,"[6.0, 0.1]",0.06383220925664172
+20261208,unseen_architecture,2,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.18030531331538813
+20261208,unseen_architecture,2,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.18647305090318558
+20261208,unseen_architecture,2,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.17144832071544103
+20261208,unseen_architecture,2,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.17348006248679987
+20261208,unseen_architecture,2,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.14635391779811016
+20261208,unseen_architecture,2,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.14317181883845767
+20261208,unseen_architecture,2,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.23183898924723376
+20261208,unseen_architecture,2,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.22896716366237804
+20261208,unseen_architecture,2,energy_mJ,local,"""all""",0.0702922881575592
+20261208,unseen_architecture,2,energy_mJ,local,1,0.0702922881575592
+20261208,unseen_architecture,2,energy_mJ,local,3,0.0702922881575592
+20261208,unseen_architecture,2,energy_mJ,trees,1,0.06498664181706525
+20261208,unseen_architecture,2,energy_mJ,trees,3,0.06893020240549527
+20261208,unseen_architecture,2,energy_mJ,trees,5,0.06985027019493559
+20261208,unseen_architecture,2,mean_P_W,baseline,null,0.020669526544595727
+20261208,unseen_architecture,2,mean_P_W,boost,1,0.02267719782046586
+20261208,unseen_architecture,2,mean_P_W,boost,2,0.022462258695125435
+20261208,unseen_architecture,2,mean_P_W,gp,"[1.5, 0.01]",0.02316421141063661
+20261208,unseen_architecture,2,mean_P_W,gp,"[1.5, 0.1]",0.02315603700567083
+20261208,unseen_architecture,2,mean_P_W,gp,"[3.0, 0.01]",0.02277367206479403
+20261208,unseen_architecture,2,mean_P_W,gp,"[3.0, 0.1]",0.022715422667620375
+20261208,unseen_architecture,2,mean_P_W,gp,"[6.0, 0.01]",0.022831721493942848
+20261208,unseen_architecture,2,mean_P_W,gp,"[6.0, 0.1]",0.022281138223040578
+20261208,unseen_architecture,2,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.02036553565079869
+20261208,unseen_architecture,2,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.01952280780455947
+20261208,unseen_architecture,2,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.02288889238051432
+20261208,unseen_architecture,2,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.020034158378259167
+20261208,unseen_architecture,2,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.02310353754151624
+20261208,unseen_architecture,2,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.02250192186000214
+20261208,unseen_architecture,2,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.02381055248273494
+20261208,unseen_architecture,2,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.02578917439933415
+20261208,unseen_architecture,2,mean_P_W,local,"""all""",0.023103537541516218
+20261208,unseen_architecture,2,mean_P_W,local,1,0.023103537541516218
+20261208,unseen_architecture,2,mean_P_W,local,3,0.023103537541516218
+20261208,unseen_architecture,2,mean_P_W,trees,1,0.021048704591510235
+20261208,unseen_architecture,2,mean_P_W,trees,3,0.021972349655593252
+20261208,unseen_architecture,2,mean_P_W,trees,5,0.022369536733904148
+20261208,unseen_architecture,2,peak_W_max_1ms,baseline,null,0.07225419493235835
+20261208,unseen_architecture,2,peak_W_max_1ms,boost,1,0.05656399695884889
+20261208,unseen_architecture,2,peak_W_max_1ms,boost,2,0.05598646119938464
+20261208,unseen_architecture,2,peak_W_max_1ms,gp,"[1.5, 0.01]",0.053097177425104655
+20261208,unseen_architecture,2,peak_W_max_1ms,gp,"[1.5, 0.1]",0.05380980704813608
+20261208,unseen_architecture,2,peak_W_max_1ms,gp,"[3.0, 0.01]",0.04761303090340367
+20261208,unseen_architecture,2,peak_W_max_1ms,gp,"[3.0, 0.1]",0.04824751197375791
+20261208,unseen_architecture,2,peak_W_max_1ms,gp,"[6.0, 0.01]",0.04665705169273953
+20261208,unseen_architecture,2,peak_W_max_1ms,gp,"[6.0, 0.1]",0.04717743506499343
+20261208,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.05792605978368901
+20261208,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.05688615019765328
+20261208,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.05124392680888671
+20261208,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.05412882026561778
+20261208,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.05204482540144613
+20261208,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.051982179564841045
+20261208,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.05457444545247293
+20261208,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.05741555524064197
+20261208,unseen_architecture,2,peak_W_max_1ms,local,"""all""",0.07225419493235832
+20261208,unseen_architecture,2,peak_W_max_1ms,local,1,0.07225419493235832
+20261208,unseen_architecture,2,peak_W_max_1ms,local,3,0.07225419493235832
+20261208,unseen_architecture,2,peak_W_max_1ms,trees,1,0.04616921836605072
+20261208,unseen_architecture,2,peak_W_max_1ms,trees,3,0.04936810076629799
+20261208,unseen_architecture,2,peak_W_max_1ms,trees,5,0.05470373566314366
+20261208,unseen_architecture,3,energy_mJ,baseline,null,0.16440095788880346
+20261208,unseen_architecture,3,energy_mJ,boost,1,0.07720015540153559
+20261208,unseen_architecture,3,energy_mJ,boost,2,0.07731520349147121
+20261208,unseen_architecture,3,energy_mJ,factored,0.0,0.07781542790531765
+20261208,unseen_architecture,3,energy_mJ,factored,1.0,0.07781542790531765
+20261208,unseen_architecture,3,energy_mJ,factored,4.0,0.07781542790531765
+20261208,unseen_architecture,3,energy_mJ,gp,"[1.5, 0.01]",0.07691538364726011
+20261208,unseen_architecture,3,energy_mJ,gp,"[1.5, 0.1]",0.07694442843394653
+20261208,unseen_architecture,3,energy_mJ,gp,"[3.0, 0.01]",0.07400885403158947
+20261208,unseen_architecture,3,energy_mJ,gp,"[3.0, 0.1]",0.07429211555627781
+20261208,unseen_architecture,3,energy_mJ,gp,"[6.0, 0.01]",0.0734839144404528
+20261208,unseen_architecture,3,energy_mJ,gp,"[6.0, 0.1]",0.07359929952622034
+20261208,unseen_architecture,3,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.17638434569156666
+20261208,unseen_architecture,3,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.1756121435424627
+20261208,unseen_architecture,3,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.1911791078842057
+20261208,unseen_architecture,3,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.20142348090739245
+20261208,unseen_architecture,3,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.17924304740047933
+20261208,unseen_architecture,3,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.17900660801244703
+20261208,unseen_architecture,3,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.2689426082148134
+20261208,unseen_architecture,3,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.26989041711136313
+20261208,unseen_architecture,3,energy_mJ,local,"""all""",0.07781542790531755
+20261208,unseen_architecture,3,energy_mJ,local,1,0.07781542790531755
+20261208,unseen_architecture,3,energy_mJ,local,3,0.07781542790531755
+20261208,unseen_architecture,3,energy_mJ,trees,1,0.07833062850923507
+20261208,unseen_architecture,3,energy_mJ,trees,3,0.07811297827579625
+20261208,unseen_architecture,3,energy_mJ,trees,5,0.07691504966718002
+20261208,unseen_architecture,3,mean_P_W,baseline,null,0.023039824790556173
+20261208,unseen_architecture,3,mean_P_W,boost,1,0.01882779710125464
+20261208,unseen_architecture,3,mean_P_W,boost,2,0.018543753943777976
+20261208,unseen_architecture,3,mean_P_W,gp,"[1.5, 0.01]",0.017749736852131135
+20261208,unseen_architecture,3,mean_P_W,gp,"[1.5, 0.1]",0.01783528712551414
+20261208,unseen_architecture,3,mean_P_W,gp,"[3.0, 0.01]",0.016802495848531974
+20261208,unseen_architecture,3,mean_P_W,gp,"[3.0, 0.1]",0.01700978195380563
+20261208,unseen_architecture,3,mean_P_W,gp,"[6.0, 0.01]",0.016290433281915023
+20261208,unseen_architecture,3,mean_P_W,gp,"[6.0, 0.1]",0.016807416163230907
+20261208,unseen_architecture,3,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.01725920947413585
+20261208,unseen_architecture,3,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.022818030885055567
+20261208,unseen_architecture,3,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.020169724636366338
+20261208,unseen_architecture,3,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.02198278887727129
+20261208,unseen_architecture,3,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.01927980006918126
+20261208,unseen_architecture,3,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.018579399259330814
+20261208,unseen_architecture,3,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.025499698473696212
+20261208,unseen_architecture,3,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.02460149454825992
+20261208,unseen_architecture,3,mean_P_W,local,"""all""",0.0192798000691813
+20261208,unseen_architecture,3,mean_P_W,local,1,0.0192798000691813
+20261208,unseen_architecture,3,mean_P_W,local,3,0.0192798000691813
+20261208,unseen_architecture,3,mean_P_W,trees,1,0.016835485728116446
+20261208,unseen_architecture,3,mean_P_W,trees,3,0.017717317905174345
+20261208,unseen_architecture,3,mean_P_W,trees,5,0.018356207491374347
+20261208,unseen_architecture,3,peak_W_max_1ms,baseline,null,0.08388113860042574
+20261208,unseen_architecture,3,peak_W_max_1ms,boost,1,0.06478904746715008
+20261208,unseen_architecture,3,peak_W_max_1ms,boost,2,0.0622418122271374
+20261208,unseen_architecture,3,peak_W_max_1ms,gp,"[1.5, 0.01]",0.07201724396344297
+20261208,unseen_architecture,3,peak_W_max_1ms,gp,"[1.5, 0.1]",0.07247255689428651
+20261208,unseen_architecture,3,peak_W_max_1ms,gp,"[3.0, 0.01]",0.06431642785614172
+20261208,unseen_architecture,3,peak_W_max_1ms,gp,"[3.0, 0.1]",0.06565543857796148
+20261208,unseen_architecture,3,peak_W_max_1ms,gp,"[6.0, 0.01]",0.058315505968508555
+20261208,unseen_architecture,3,peak_W_max_1ms,gp,"[6.0, 0.1]",0.06051509169422065
+20261208,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.0544985553655039
+20261208,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.051811277878542415
+20261208,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.05168858302637631
+20261208,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.05312963561319801
+20261208,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.05255608379859381
+20261208,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.05275642242724873
+20261208,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.057661258229556665
+20261208,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.05931540665040437
+20261208,unseen_architecture,3,peak_W_max_1ms,local,"""all""",0.08388113860042574
+20261208,unseen_architecture,3,peak_W_max_1ms,local,1,0.08388113860042574
+20261208,unseen_architecture,3,peak_W_max_1ms,local,3,0.08388113860042574
+20261208,unseen_architecture,3,peak_W_max_1ms,trees,1,0.0628639750700099
+20261208,unseen_architecture,3,peak_W_max_1ms,trees,3,0.06588212703035669
+20261208,unseen_architecture,3,peak_W_max_1ms,trees,5,0.06866703831661515
+20261208,unseen_architecture,4,energy_mJ,baseline,null,0.13059809846718473
+20261208,unseen_architecture,4,energy_mJ,boost,1,0.10415011856456313
+20261208,unseen_architecture,4,energy_mJ,boost,2,0.10259665391477463
+20261208,unseen_architecture,4,energy_mJ,factored,0.0,0.11129121700675476
+20261208,unseen_architecture,4,energy_mJ,factored,1.0,0.11129121700675476
+20261208,unseen_architecture,4,energy_mJ,factored,4.0,0.11129121700675476
+20261208,unseen_architecture,4,energy_mJ,gp,"[1.5, 0.01]",0.10781051370046804
+20261208,unseen_architecture,4,energy_mJ,gp,"[1.5, 0.1]",0.10808934176261625
+20261208,unseen_architecture,4,energy_mJ,gp,"[3.0, 0.01]",0.10301743687710072
+20261208,unseen_architecture,4,energy_mJ,gp,"[3.0, 0.1]",0.10351950246626916
+20261208,unseen_architecture,4,energy_mJ,gp,"[6.0, 0.01]",0.10124502772641625
+20261208,unseen_architecture,4,energy_mJ,gp,"[6.0, 0.1]",0.10221364205364968
+20261208,unseen_architecture,4,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.1679170326895259
+20261208,unseen_architecture,4,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.17338676244885096
+20261208,unseen_architecture,4,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.16746433563807447
+20261208,unseen_architecture,4,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.16406399494513133
+20261208,unseen_architecture,4,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.17589467031675887
+20261208,unseen_architecture,4,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.17838984792133067
+20261208,unseen_architecture,4,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.21557912830946935
+20261208,unseen_architecture,4,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.2171880323616587
+20261208,unseen_architecture,4,energy_mJ,local,"""all""",0.11129121700675472
+20261208,unseen_architecture,4,energy_mJ,local,1,0.11129121700675472
+20261208,unseen_architecture,4,energy_mJ,local,3,0.11129121700675472
+20261208,unseen_architecture,4,energy_mJ,trees,1,0.10642426692449743
+20261208,unseen_architecture,4,energy_mJ,trees,3,0.10687045630622677
+20261208,unseen_architecture,4,energy_mJ,trees,5,0.10619041374119735
+20261208,unseen_architecture,4,mean_P_W,baseline,null,0.03085349764141899
+20261208,unseen_architecture,4,mean_P_W,boost,1,0.044456994926338755
+20261208,unseen_architecture,4,mean_P_W,boost,2,0.045960654385412254
+20261208,unseen_architecture,4,mean_P_W,gp,"[1.5, 0.01]",0.04339610959300872
+20261208,unseen_architecture,4,mean_P_W,gp,"[1.5, 0.1]",0.043452596401213975
+20261208,unseen_architecture,4,mean_P_W,gp,"[3.0, 0.01]",0.04300985315433282
+20261208,unseen_architecture,4,mean_P_W,gp,"[3.0, 0.1]",0.0430043434621957
+20261208,unseen_architecture,4,mean_P_W,gp,"[6.0, 0.01]",0.042209404912305314
+20261208,unseen_architecture,4,mean_P_W,gp,"[6.0, 0.1]",0.04259963547390079
+20261208,unseen_architecture,4,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.03880721233246003
+20261208,unseen_architecture,4,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.03948763594427047
+20261208,unseen_architecture,4,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.04471865631269075
+20261208,unseen_architecture,4,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.04232271925739979
+20261208,unseen_architecture,4,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.044681242451071634
+20261208,unseen_architecture,4,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.042881346508930156
+20261208,unseen_architecture,4,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.046449119065568784
+20261208,unseen_architecture,4,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.047699359057796965
+20261208,unseen_architecture,4,mean_P_W,local,"""all""",0.04468124245107161
+20261208,unseen_architecture,4,mean_P_W,local,1,0.04468124245107161
+20261208,unseen_architecture,4,mean_P_W,local,3,0.04468124245107161
+20261208,unseen_architecture,4,mean_P_W,trees,1,0.04280765767684479
+20261208,unseen_architecture,4,mean_P_W,trees,3,0.04338840688250194
+20261208,unseen_architecture,4,mean_P_W,trees,5,0.044103236898834615
+20261208,unseen_architecture,4,peak_W_max_1ms,baseline,null,0.08858781633357923
+20261208,unseen_architecture,4,peak_W_max_1ms,boost,1,0.059878564532746224
+20261208,unseen_architecture,4,peak_W_max_1ms,boost,2,0.06213111808156877
+20261208,unseen_architecture,4,peak_W_max_1ms,gp,"[1.5, 0.01]",0.0653564692323068
+20261208,unseen_architecture,4,peak_W_max_1ms,gp,"[1.5, 0.1]",0.06585037796897082
+20261208,unseen_architecture,4,peak_W_max_1ms,gp,"[3.0, 0.01]",0.06303896308110588
+20261208,unseen_architecture,4,peak_W_max_1ms,gp,"[3.0, 0.1]",0.06265293970338515
+20261208,unseen_architecture,4,peak_W_max_1ms,gp,"[6.0, 0.01]",0.06749504600648214
+20261208,unseen_architecture,4,peak_W_max_1ms,gp,"[6.0, 0.1]",0.06395819260210574
+20261208,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.04557260166957096
+20261208,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.04655413906914949
+20261208,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.04488999348859621
+20261208,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.04465361852636975
+20261208,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.045712948297864875
+20261208,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.04469532382692347
+20261208,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.05194588728581648
+20261208,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.05339077466980434
+20261208,unseen_architecture,4,peak_W_max_1ms,local,"""all""",0.08858781633357923
+20261208,unseen_architecture,4,peak_W_max_1ms,local,1,0.08858781633357923
+20261208,unseen_architecture,4,peak_W_max_1ms,local,3,0.08858781633357923
+20261208,unseen_architecture,4,peak_W_max_1ms,trees,1,0.06174364431440866
+20261208,unseen_architecture,4,peak_W_max_1ms,trees,3,0.06340390110531377
+20261208,unseen_architecture,4,peak_W_max_1ms,trees,5,0.062299121382503764
+20261209,seen_configuration,0,energy_mJ,baseline,null,0.09569627463651384
+20261209,seen_configuration,0,energy_mJ,boost,1,0.040087777936894275
+20261209,seen_configuration,0,energy_mJ,boost,2,0.03555956386689148
+20261209,seen_configuration,0,energy_mJ,factored,0.0,0.06811873644414741
+20261209,seen_configuration,0,energy_mJ,factored,1.0,0.04759172689197521
+20261209,seen_configuration,0,energy_mJ,factored,4.0,0.05428655425867291
+20261209,seen_configuration,0,energy_mJ,gp,"[1.5, 0.01]",0.039981293231515835
+20261209,seen_configuration,0,energy_mJ,gp,"[1.5, 0.1]",0.040237573099117664
+20261209,seen_configuration,0,energy_mJ,gp,"[3.0, 0.01]",0.035705032624399245
+20261209,seen_configuration,0,energy_mJ,gp,"[3.0, 0.1]",0.036868167326138804
+20261209,seen_configuration,0,energy_mJ,gp,"[6.0, 0.01]",0.03263385428072299
+20261209,seen_configuration,0,energy_mJ,gp,"[6.0, 0.1]",0.035996830940581176
+20261209,seen_configuration,0,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.04201019024964624
+20261209,seen_configuration,0,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.0812202925022001
+20261209,seen_configuration,0,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.07330272022429082
+20261209,seen_configuration,0,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.11367663617340232
+20261209,seen_configuration,0,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.09460186329567485
+20261209,seen_configuration,0,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.10308709543454703
+20261209,seen_configuration,0,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.1603253304847507
+20261209,seen_configuration,0,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.17684433222112655
+20261209,seen_configuration,0,energy_mJ,local,"""all""",0.04598493634996523
+20261209,seen_configuration,0,energy_mJ,local,1,0.04287884134514733
+20261209,seen_configuration,0,energy_mJ,local,3,0.04598493634996523
+20261209,seen_configuration,0,energy_mJ,trees,1,0.035879787142901604
+20261209,seen_configuration,0,energy_mJ,trees,3,0.03824105220191221
+20261209,seen_configuration,0,energy_mJ,trees,5,0.03883663878685821
+20261209,seen_configuration,0,mean_P_W,baseline,null,0.012548522870421505
+20261209,seen_configuration,0,mean_P_W,boost,1,0.013638122292366585
+20261209,seen_configuration,0,mean_P_W,boost,2,0.013874423883076366
+20261209,seen_configuration,0,mean_P_W,gp,"[1.5, 0.01]",0.012934918775084242
+20261209,seen_configuration,0,mean_P_W,gp,"[1.5, 0.1]",0.012957835688442925
+20261209,seen_configuration,0,mean_P_W,gp,"[3.0, 0.01]",0.012311004307951455
+20261209,seen_configuration,0,mean_P_W,gp,"[3.0, 0.1]",0.01204165826011752
+20261209,seen_configuration,0,mean_P_W,gp,"[6.0, 0.01]",0.012321164546184897
+20261209,seen_configuration,0,mean_P_W,gp,"[6.0, 0.1]",0.011346572471197906
+20261209,seen_configuration,0,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.017188035209934296
+20261209,seen_configuration,0,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.013992990022204777
+20261209,seen_configuration,0,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.015273330492042967
+20261209,seen_configuration,0,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.014089935972794608
+20261209,seen_configuration,0,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.014722726377214536
+20261209,seen_configuration,0,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.01367204298554097
+20261209,seen_configuration,0,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.019871239384266368
+20261209,seen_configuration,0,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.01986579103234495
+20261209,seen_configuration,0,mean_P_W,local,"""all""",0.015124250827432415
+20261209,seen_configuration,0,mean_P_W,local,1,0.014467491732249439
+20261209,seen_configuration,0,mean_P_W,local,3,0.015124250827432415
+20261209,seen_configuration,0,mean_P_W,trees,1,0.012975048612708751
+20261209,seen_configuration,0,mean_P_W,trees,3,0.012693786799567655
+20261209,seen_configuration,0,mean_P_W,trees,5,0.013197453036657644
+20261209,seen_configuration,0,peak_W_max_1ms,baseline,null,0.08138782999190075
+20261209,seen_configuration,0,peak_W_max_1ms,boost,1,0.06633113393474926
+20261209,seen_configuration,0,peak_W_max_1ms,boost,2,0.06808185921666383
+20261209,seen_configuration,0,peak_W_max_1ms,gp,"[1.5, 0.01]",0.06533547418793079
+20261209,seen_configuration,0,peak_W_max_1ms,gp,"[1.5, 0.1]",0.0650245049014036
+20261209,seen_configuration,0,peak_W_max_1ms,gp,"[3.0, 0.01]",0.06214333633348731
+20261209,seen_configuration,0,peak_W_max_1ms,gp,"[3.0, 0.1]",0.06062281651016234
+20261209,seen_configuration,0,peak_W_max_1ms,gp,"[6.0, 0.01]",0.06175791869533656
+20261209,seen_configuration,0,peak_W_max_1ms,gp,"[6.0, 0.1]",0.05931569063741718
+20261209,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.06691664032148621
+20261209,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.05433402076493378
+20261209,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.061959097547651734
+20261209,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.05493570390982242
+20261209,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.057931521494333255
+20261209,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.05769758692261536
+20261209,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.06368726577256295
+20261209,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.06262356801088528
+20261209,seen_configuration,0,peak_W_max_1ms,local,"""all""",0.09046479157428158
+20261209,seen_configuration,0,peak_W_max_1ms,local,1,0.09143816878955525
+20261209,seen_configuration,0,peak_W_max_1ms,local,3,0.09046479157428158
+20261209,seen_configuration,0,peak_W_max_1ms,trees,1,0.07007675370051111
+20261209,seen_configuration,0,peak_W_max_1ms,trees,3,0.06514111051524538
+20261209,seen_configuration,0,peak_W_max_1ms,trees,5,0.06316900280344712
+20261209,seen_configuration,1,energy_mJ,baseline,null,0.09953794917800754
+20261209,seen_configuration,1,energy_mJ,boost,1,0.04467640562590704
+20261209,seen_configuration,1,energy_mJ,boost,2,0.04160699478758131
+20261209,seen_configuration,1,energy_mJ,factored,0.0,0.0663202816846833
+20261209,seen_configuration,1,energy_mJ,factored,1.0,0.04985153382639549
+20261209,seen_configuration,1,energy_mJ,factored,4.0,0.057202732967597425
+20261209,seen_configuration,1,energy_mJ,gp,"[1.5, 0.01]",0.04205389877056726
+20261209,seen_configuration,1,energy_mJ,gp,"[1.5, 0.1]",0.04214567487766334
+20261209,seen_configuration,1,energy_mJ,gp,"[3.0, 0.01]",0.040492363841313724
+20261209,seen_configuration,1,energy_mJ,gp,"[3.0, 0.1]",0.04012151355713079
+20261209,seen_configuration,1,energy_mJ,gp,"[6.0, 0.01]",0.039320276461773856
+20261209,seen_configuration,1,energy_mJ,gp,"[6.0, 0.1]",0.03963447427625124
+20261209,seen_configuration,1,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.04329487867060288
+20261209,seen_configuration,1,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.07567236694880215
+20261209,seen_configuration,1,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.07344342832404006
+20261209,seen_configuration,1,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.09645663492707167
+20261209,seen_configuration,1,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.08881741826820044
+20261209,seen_configuration,1,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.0935241772938767
+20261209,seen_configuration,1,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.15907689363220096
+20261209,seen_configuration,1,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.17429514158794815
+20261209,seen_configuration,1,energy_mJ,local,"""all""",0.04915747857583003
+20261209,seen_configuration,1,energy_mJ,local,1,0.04813712481223833
+20261209,seen_configuration,1,energy_mJ,local,3,0.04915747857583003
+20261209,seen_configuration,1,energy_mJ,trees,1,0.04484842610576747
+20261209,seen_configuration,1,energy_mJ,trees,3,0.04366827958199542
+20261209,seen_configuration,1,energy_mJ,trees,5,0.045340340812465144
+20261209,seen_configuration,1,mean_P_W,baseline,null,0.018457033217644515
+20261209,seen_configuration,1,mean_P_W,boost,1,0.017123651712110707
+20261209,seen_configuration,1,mean_P_W,boost,2,0.01626622779607152
+20261209,seen_configuration,1,mean_P_W,gp,"[1.5, 0.01]",0.015096997001502247
+20261209,seen_configuration,1,mean_P_W,gp,"[1.5, 0.1]",0.01517402954522679
+20261209,seen_configuration,1,mean_P_W,gp,"[3.0, 0.01]",0.01418727475255148
+20261209,seen_configuration,1,mean_P_W,gp,"[3.0, 0.1]",0.014201097169681338
+20261209,seen_configuration,1,mean_P_W,gp,"[6.0, 0.01]",0.013706565445242963
+20261209,seen_configuration,1,mean_P_W,gp,"[6.0, 0.1]",0.01400778567985188
+20261209,seen_configuration,1,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.021165608221632118
+20261209,seen_configuration,1,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.01599426255437933
+20261209,seen_configuration,1,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.01834646552213869
+20261209,seen_configuration,1,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.015130461486636092
+20261209,seen_configuration,1,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.017984613188444243
+20261209,seen_configuration,1,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.016980524886421204
+20261209,seen_configuration,1,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.018910451943835047
+20261209,seen_configuration,1,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.020726825479917114
+20261209,seen_configuration,1,mean_P_W,local,"""all""",0.019798076745286837
+20261209,seen_configuration,1,mean_P_W,local,1,0.019905839604393346
+20261209,seen_configuration,1,mean_P_W,local,3,0.019798076745286837
+20261209,seen_configuration,1,mean_P_W,trees,1,0.013941343452284786
+20261209,seen_configuration,1,mean_P_W,trees,3,0.014984317202009255
+20261209,seen_configuration,1,mean_P_W,trees,5,0.016062314054067384
+20261209,seen_configuration,1,peak_W_max_1ms,baseline,null,0.08029511758035421
+20261209,seen_configuration,1,peak_W_max_1ms,boost,1,0.06135064265492674
+20261209,seen_configuration,1,peak_W_max_1ms,boost,2,0.05789345843838346
+20261209,seen_configuration,1,peak_W_max_1ms,gp,"[1.5, 0.01]",0.05846083481307452
+20261209,seen_configuration,1,peak_W_max_1ms,gp,"[1.5, 0.1]",0.05932124043858604
+20261209,seen_configuration,1,peak_W_max_1ms,gp,"[3.0, 0.01]",0.053074292780280016
+20261209,seen_configuration,1,peak_W_max_1ms,gp,"[3.0, 0.1]",0.053617066609735906
+20261209,seen_configuration,1,peak_W_max_1ms,gp,"[6.0, 0.01]",0.05356512008516344
+20261209,seen_configuration,1,peak_W_max_1ms,gp,"[6.0, 0.1]",0.05384611734414405
+20261209,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.06180108608831375
+20261209,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.06155193501119812
+20261209,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.05588272290688796
+20261209,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.05474846185593458
+20261209,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.05291380694390865
+20261209,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.05438479969179281
+20261209,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.05934509277859405
+20261209,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.060492888753164456
+20261209,seen_configuration,1,peak_W_max_1ms,local,"""all""",0.07412385976430357
+20261209,seen_configuration,1,peak_W_max_1ms,local,1,0.0809178408509287
+20261209,seen_configuration,1,peak_W_max_1ms,local,3,0.07412385976430357
+20261209,seen_configuration,1,peak_W_max_1ms,trees,1,0.05689376505967843
+20261209,seen_configuration,1,peak_W_max_1ms,trees,3,0.05919244325688579
+20261209,seen_configuration,1,peak_W_max_1ms,trees,5,0.06318639073309036
+20261209,seen_configuration,2,energy_mJ,baseline,null,0.09412303012398313
+20261209,seen_configuration,2,energy_mJ,boost,1,0.042245793957053114
+20261209,seen_configuration,2,energy_mJ,boost,2,0.03744275461381167
+20261209,seen_configuration,2,energy_mJ,factored,0.0,0.07125100865076098
+20261209,seen_configuration,2,energy_mJ,factored,1.0,0.04638954496008591
+20261209,seen_configuration,2,energy_mJ,factored,4.0,0.057852992906730114
+20261209,seen_configuration,2,energy_mJ,gp,"[1.5, 0.01]",0.037737816670057385
+20261209,seen_configuration,2,energy_mJ,gp,"[1.5, 0.1]",0.038501604782949866
+20261209,seen_configuration,2,energy_mJ,gp,"[3.0, 0.01]",0.03392708749468042
+20261209,seen_configuration,2,energy_mJ,gp,"[3.0, 0.1]",0.03575151011883883
+20261209,seen_configuration,2,energy_mJ,gp,"[6.0, 0.01]",0.03279467131804188
+20261209,seen_configuration,2,energy_mJ,gp,"[6.0, 0.1]",0.03623557102367898
+20261209,seen_configuration,2,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.05075648734811353
+20261209,seen_configuration,2,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.08237289585220924
+20261209,seen_configuration,2,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.08224634583648334
+20261209,seen_configuration,2,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.11257720284820673
+20261209,seen_configuration,2,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.11009312775727383
+20261209,seen_configuration,2,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.11442493807746676
+20261209,seen_configuration,2,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.17973169014472473
+20261209,seen_configuration,2,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.1882209459648324
+20261209,seen_configuration,2,energy_mJ,local,"""all""",0.04459229425116311
+20261209,seen_configuration,2,energy_mJ,local,1,0.046640742080352765
+20261209,seen_configuration,2,energy_mJ,local,3,0.04406649617896617
+20261209,seen_configuration,2,energy_mJ,trees,1,0.037192552058710374
+20261209,seen_configuration,2,energy_mJ,trees,3,0.03936453213646193
+20261209,seen_configuration,2,energy_mJ,trees,5,0.041340610581671405
+20261209,seen_configuration,2,mean_P_W,baseline,null,0.01862059030450534
+20261209,seen_configuration,2,mean_P_W,boost,1,0.014000855695745494
+20261209,seen_configuration,2,mean_P_W,boost,2,0.013201927308278905
+20261209,seen_configuration,2,mean_P_W,gp,"[1.5, 0.01]",0.011776324594203396
+20261209,seen_configuration,2,mean_P_W,gp,"[1.5, 0.1]",0.011810669712940975
+20261209,seen_configuration,2,mean_P_W,gp,"[3.0, 0.01]",0.012059260341483023
+20261209,seen_configuration,2,mean_P_W,gp,"[3.0, 0.1]",0.011842117700726146
+20261209,seen_configuration,2,mean_P_W,gp,"[6.0, 0.01]",0.012319393512712372
+20261209,seen_configuration,2,mean_P_W,gp,"[6.0, 0.1]",0.011953808305244656
+20261209,seen_configuration,2,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.018036744071792357
+20261209,seen_configuration,2,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.015015469645832773
+20261209,seen_configuration,2,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.01599494406304688
+20261209,seen_configuration,2,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.01332605706591889
+20261209,seen_configuration,2,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.015236415069185603
+20261209,seen_configuration,2,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.013888860872786664
+20261209,seen_configuration,2,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.019995564944222236
+20261209,seen_configuration,2,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.020833275107596305
+20261209,seen_configuration,2,mean_P_W,local,"""all""",0.01637535049914086
+20261209,seen_configuration,2,mean_P_W,local,1,0.01651432145366647
+20261209,seen_configuration,2,mean_P_W,local,3,0.016473311435309425
+20261209,seen_configuration,2,mean_P_W,trees,1,0.011848031782964952
+20261209,seen_configuration,2,mean_P_W,trees,3,0.012596556560520944
+20261209,seen_configuration,2,mean_P_W,trees,5,0.01344143290246953
+20261209,seen_configuration,2,peak_W_max_1ms,baseline,null,0.08345668754717941
+20261209,seen_configuration,2,peak_W_max_1ms,boost,1,0.05916038296446928
+20261209,seen_configuration,2,peak_W_max_1ms,boost,2,0.05564373494624097
+20261209,seen_configuration,2,peak_W_max_1ms,gp,"[1.5, 0.01]",0.05714792225162377
+20261209,seen_configuration,2,peak_W_max_1ms,gp,"[1.5, 0.1]",0.05795055374207093
+20261209,seen_configuration,2,peak_W_max_1ms,gp,"[3.0, 0.01]",0.053912363819542446
+20261209,seen_configuration,2,peak_W_max_1ms,gp,"[3.0, 0.1]",0.054700613548549534
+20261209,seen_configuration,2,peak_W_max_1ms,gp,"[6.0, 0.01]",0.05272199233106298
+20261209,seen_configuration,2,peak_W_max_1ms,gp,"[6.0, 0.1]",0.054282459787264405
+20261209,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.0627883363742987
+20261209,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.06022150141787583
+20261209,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.05997241053714239
+20261209,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.056252247824624964
+20261209,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.056090237894704555
+20261209,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.056452182810762745
+20261209,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.058323613660987254
+20261209,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.05919407666197951
+20261209,seen_configuration,2,peak_W_max_1ms,local,"""all""",0.06856495674089785
+20261209,seen_configuration,2,peak_W_max_1ms,local,1,0.06695389362137749
+20261209,seen_configuration,2,peak_W_max_1ms,local,3,0.06890177291786569
+20261209,seen_configuration,2,peak_W_max_1ms,trees,1,0.057017637699673565
+20261209,seen_configuration,2,peak_W_max_1ms,trees,3,0.05814286133934098
+20261209,seen_configuration,2,peak_W_max_1ms,trees,5,0.061318107831375285
+20261209,seen_configuration,3,energy_mJ,baseline,null,0.09159478887033361
+20261209,seen_configuration,3,energy_mJ,boost,1,0.040541359633034416
+20261209,seen_configuration,3,energy_mJ,boost,2,0.036933681012805836
+20261209,seen_configuration,3,energy_mJ,factored,0.0,0.07282442061621769
+20261209,seen_configuration,3,energy_mJ,factored,1.0,0.047537441611080145
+20261209,seen_configuration,3,energy_mJ,factored,4.0,0.058687502284568704
+20261209,seen_configuration,3,energy_mJ,gp,"[1.5, 0.01]",0.03987527070274803
+20261209,seen_configuration,3,energy_mJ,gp,"[1.5, 0.1]",0.040032243240411984
+20261209,seen_configuration,3,energy_mJ,gp,"[3.0, 0.01]",0.03712741957014004
+20261209,seen_configuration,3,energy_mJ,gp,"[3.0, 0.1]",0.03751338692738291
+20261209,seen_configuration,3,energy_mJ,gp,"[6.0, 0.01]",0.034977062675073736
+20261209,seen_configuration,3,energy_mJ,gp,"[6.0, 0.1]",0.03583540671147121
+20261209,seen_configuration,3,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.06124738368517674
+20261209,seen_configuration,3,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.11905155753300715
+20261209,seen_configuration,3,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.08833755696496083
+20261209,seen_configuration,3,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.14678362403237658
+20261209,seen_configuration,3,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.10338489789863832
+20261209,seen_configuration,3,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.11471573673231365
+20261209,seen_configuration,3,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.1597442608125575
+20261209,seen_configuration,3,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.18505826785975085
+20261209,seen_configuration,3,energy_mJ,local,"""all""",0.04384166177494531
+20261209,seen_configuration,3,energy_mJ,local,1,0.04331670276772042
+20261209,seen_configuration,3,energy_mJ,local,3,0.04384166177494531
+20261209,seen_configuration,3,energy_mJ,trees,1,0.03634402731615197
+20261209,seen_configuration,3,energy_mJ,trees,3,0.03965742448929979
+20261209,seen_configuration,3,energy_mJ,trees,5,0.040588956158220925
+20261209,seen_configuration,3,mean_P_W,baseline,null,0.0171616691261131
+20261209,seen_configuration,3,mean_P_W,boost,1,0.016750776780260112
+20261209,seen_configuration,3,mean_P_W,boost,2,0.01634156982458958
+20261209,seen_configuration,3,mean_P_W,gp,"[1.5, 0.01]",0.015293987361324963
+20261209,seen_configuration,3,mean_P_W,gp,"[1.5, 0.1]",0.015425931939850748
+20261209,seen_configuration,3,mean_P_W,gp,"[3.0, 0.01]",0.014291604130464685
+20261209,seen_configuration,3,mean_P_W,gp,"[3.0, 0.1]",0.014655596954957573
+20261209,seen_configuration,3,mean_P_W,gp,"[6.0, 0.01]",0.013889818193673206
+20261209,seen_configuration,3,mean_P_W,gp,"[6.0, 0.1]",0.014961340465714942
+20261209,seen_configuration,3,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.021964427555478328
+20261209,seen_configuration,3,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.01694768934237318
+20261209,seen_configuration,3,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.01861724864055674
+20261209,seen_configuration,3,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.015319920888238905
+20261209,seen_configuration,3,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.017753014682092
+20261209,seen_configuration,3,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.016828188105636303
+20261209,seen_configuration,3,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.020008687031988354
+20261209,seen_configuration,3,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.019570295602767032
+20261209,seen_configuration,3,mean_P_W,local,"""all""",0.018776699551860287
+20261209,seen_configuration,3,mean_P_W,local,1,0.018719677921458067
+20261209,seen_configuration,3,mean_P_W,local,3,0.018776699551860287
+20261209,seen_configuration,3,mean_P_W,trees,1,0.014937534776666088
+20261209,seen_configuration,3,mean_P_W,trees,3,0.015989487526640683
+20261209,seen_configuration,3,mean_P_W,trees,5,0.01637907238879567
+20261209,seen_configuration,3,peak_W_max_1ms,baseline,null,0.08181706726315231
+20261209,seen_configuration,3,peak_W_max_1ms,boost,1,0.05820446364230125
+20261209,seen_configuration,3,peak_W_max_1ms,boost,2,0.05646839670201705
+20261209,seen_configuration,3,peak_W_max_1ms,gp,"[1.5, 0.01]",0.05156293639200237
+20261209,seen_configuration,3,peak_W_max_1ms,gp,"[1.5, 0.1]",0.05262281518797076
+20261209,seen_configuration,3,peak_W_max_1ms,gp,"[3.0, 0.01]",0.04598702505905519
+20261209,seen_configuration,3,peak_W_max_1ms,gp,"[3.0, 0.1]",0.047119105471461586
+20261209,seen_configuration,3,peak_W_max_1ms,gp,"[6.0, 0.01]",0.045702008856003125
+20261209,seen_configuration,3,peak_W_max_1ms,gp,"[6.0, 0.1]",0.04750549186740777
+20261209,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.061021590155286465
+20261209,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.059904266386869486
+20261209,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.060231720234371046
+20261209,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.059372461916434055
+20261209,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.057585368989868026
+20261209,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.05838251105035669
+20261209,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.059859413734378426
+20261209,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.05843625215484143
+20261209,seen_configuration,3,peak_W_max_1ms,local,"""all""",0.06679520574779378
+20261209,seen_configuration,3,peak_W_max_1ms,local,1,0.06814615640016387
+20261209,seen_configuration,3,peak_W_max_1ms,local,3,0.06679520574779378
+20261209,seen_configuration,3,peak_W_max_1ms,trees,1,0.04944759920963165
+20261209,seen_configuration,3,peak_W_max_1ms,trees,3,0.05408059103931959
+20261209,seen_configuration,3,peak_W_max_1ms,trees,5,0.05701703237261294
+20261209,seen_configuration,4,energy_mJ,baseline,null,0.08814454777522503
+20261209,seen_configuration,4,energy_mJ,boost,1,0.03664964272014234
+20261209,seen_configuration,4,energy_mJ,boost,2,0.031122640108086144
+20261209,seen_configuration,4,energy_mJ,factored,0.0,0.07368005429014551
+20261209,seen_configuration,4,energy_mJ,factored,1.0,0.04295936712060875
+20261209,seen_configuration,4,energy_mJ,factored,4.0,0.05614067149525089
+20261209,seen_configuration,4,energy_mJ,gp,"[1.5, 0.01]",0.03683944716559044
+20261209,seen_configuration,4,energy_mJ,gp,"[1.5, 0.1]",0.03699975070520545
+20261209,seen_configuration,4,energy_mJ,gp,"[3.0, 0.01]",0.033457836874683344
+20261209,seen_configuration,4,energy_mJ,gp,"[3.0, 0.1]",0.03405928661573129
+20261209,seen_configuration,4,energy_mJ,gp,"[6.0, 0.01]",0.03119310809421766
+20261209,seen_configuration,4,energy_mJ,gp,"[6.0, 0.1]",0.03332023687889523
+20261209,seen_configuration,4,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.040038288690842076
+20261209,seen_configuration,4,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.07179106150839036
+20261209,seen_configuration,4,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.07045562109246711
+20261209,seen_configuration,4,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.09202660637064142
+20261209,seen_configuration,4,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.09858680635216421
+20261209,seen_configuration,4,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.10080775363440238
+20261209,seen_configuration,4,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.145930495134814
+20261209,seen_configuration,4,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.15240515117799627
+20261209,seen_configuration,4,energy_mJ,local,"""all""",0.03925858750755327
+20261209,seen_configuration,4,energy_mJ,local,1,0.03681025127295232
+20261209,seen_configuration,4,energy_mJ,local,3,0.03925858750755327
+20261209,seen_configuration,4,energy_mJ,trees,1,0.03251656965969138
+20261209,seen_configuration,4,energy_mJ,trees,3,0.03392646208592395
+20261209,seen_configuration,4,energy_mJ,trees,5,0.03553100569523148
+20261209,seen_configuration,4,mean_P_W,baseline,null,0.017355041650607663
+20261209,seen_configuration,4,mean_P_W,boost,1,0.014016332254721457
+20261209,seen_configuration,4,mean_P_W,boost,2,0.01307796263592962
+20261209,seen_configuration,4,mean_P_W,gp,"[1.5, 0.01]",0.012270482088857648
+20261209,seen_configuration,4,mean_P_W,gp,"[1.5, 0.1]",0.012518420387359884
+20261209,seen_configuration,4,mean_P_W,gp,"[3.0, 0.01]",0.010915944140656414
+20261209,seen_configuration,4,mean_P_W,gp,"[3.0, 0.1]",0.011549141742699021
+20261209,seen_configuration,4,mean_P_W,gp,"[6.0, 0.01]",0.010212838621383492
+20261209,seen_configuration,4,mean_P_W,gp,"[6.0, 0.1]",0.011903575413180401
+20261209,seen_configuration,4,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.016280339000045413
+20261209,seen_configuration,4,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.013469760666690986
+20261209,seen_configuration,4,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.014986407676309455
+20261209,seen_configuration,4,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.012653281129363375
+20261209,seen_configuration,4,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.015367216007428736
+20261209,seen_configuration,4,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.014060569420748514
+20261209,seen_configuration,4,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.017567436218761452
+20261209,seen_configuration,4,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.01780353920962656
+20261209,seen_configuration,4,mean_P_W,local,"""all""",0.015395794801827867
+20261209,seen_configuration,4,mean_P_W,local,1,0.014159072669541093
+20261209,seen_configuration,4,mean_P_W,local,3,0.015395794801827867
+20261209,seen_configuration,4,mean_P_W,trees,1,0.011366566648870922
+20261209,seen_configuration,4,mean_P_W,trees,3,0.012854487576458129
+20261209,seen_configuration,4,mean_P_W,trees,5,0.013722602245178654
+20261209,seen_configuration,4,peak_W_max_1ms,baseline,null,0.07592646597352015
+20261209,seen_configuration,4,peak_W_max_1ms,boost,1,0.05351252682636957
+20261209,seen_configuration,4,peak_W_max_1ms,boost,2,0.050126787573337724
+20261209,seen_configuration,4,peak_W_max_1ms,gp,"[1.5, 0.01]",0.04599487248720566
+20261209,seen_configuration,4,peak_W_max_1ms,gp,"[1.5, 0.1]",0.04691877390363528
+20261209,seen_configuration,4,peak_W_max_1ms,gp,"[3.0, 0.01]",0.041865336608530736
+20261209,seen_configuration,4,peak_W_max_1ms,gp,"[3.0, 0.1]",0.042979700900176776
+20261209,seen_configuration,4,peak_W_max_1ms,gp,"[6.0, 0.01]",0.04129538351665942
+20261209,seen_configuration,4,peak_W_max_1ms,gp,"[6.0, 0.1]",0.04365248897665905
+20261209,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.0525210296023457
+20261209,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.05978391393350487
+20261209,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.052463032127390195
+20261209,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.05065720297982614
+20261209,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.04936865855865092
+20261209,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.048287528985743455
+20261209,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.052773094069735245
+20261209,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.050374468858363476
+20261209,seen_configuration,4,peak_W_max_1ms,local,"""all""",0.06776286788475831
+20261209,seen_configuration,4,peak_W_max_1ms,local,1,0.07038096049289184
+20261209,seen_configuration,4,peak_W_max_1ms,local,3,0.06776286788475831
+20261209,seen_configuration,4,peak_W_max_1ms,trees,1,0.048035676455396435
+20261209,seen_configuration,4,peak_W_max_1ms,trees,3,0.050921590255516104
+20261209,seen_configuration,4,peak_W_max_1ms,trees,5,0.05235911788206767
+20261209,unseen_architecture,0,energy_mJ,baseline,null,0.08929268615929896
+20261209,unseen_architecture,0,energy_mJ,boost,1,0.06985262942523911
+20261209,unseen_architecture,0,energy_mJ,boost,2,0.0669627837708141
+20261209,unseen_architecture,0,energy_mJ,factored,0.0,0.07139988805559842
+20261209,unseen_architecture,0,energy_mJ,factored,1.0,0.07139988805559842
+20261209,unseen_architecture,0,energy_mJ,factored,4.0,0.07139988805559842
+20261209,unseen_architecture,0,energy_mJ,gp,"[1.5, 0.01]",0.06880951638049036
+20261209,unseen_architecture,0,energy_mJ,gp,"[1.5, 0.1]",0.06904227690829118
+20261209,unseen_architecture,0,energy_mJ,gp,"[3.0, 0.01]",0.06807826135931853
+20261209,unseen_architecture,0,energy_mJ,gp,"[3.0, 0.1]",0.06904030265614824
+20261209,unseen_architecture,0,energy_mJ,gp,"[6.0, 0.01]",0.06820825155256438
+20261209,unseen_architecture,0,energy_mJ,gp,"[6.0, 0.1]",0.06947391977257208
+20261209,unseen_architecture,0,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.15733706335433675
+20261209,unseen_architecture,0,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.1587635961033669
+20261209,unseen_architecture,0,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.1742310393775469
+20261209,unseen_architecture,0,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.17269421706214422
+20261209,unseen_architecture,0,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.15589102502042673
+20261209,unseen_architecture,0,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.15459804316488354
+20261209,unseen_architecture,0,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.2334404954089871
+20261209,unseen_architecture,0,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.23131344220705155
+20261209,unseen_architecture,0,energy_mJ,local,"""all""",0.07139988805559838
+20261209,unseen_architecture,0,energy_mJ,local,1,0.07139988805559838
+20261209,unseen_architecture,0,energy_mJ,local,3,0.07139988805559838
+20261209,unseen_architecture,0,energy_mJ,trees,1,0.06894862559783536
+20261209,unseen_architecture,0,energy_mJ,trees,3,0.06821937810564391
+20261209,unseen_architecture,0,energy_mJ,trees,5,0.06886197583333831
+20261209,unseen_architecture,0,mean_P_W,baseline,null,0.023745520773750965
+20261209,unseen_architecture,0,mean_P_W,boost,1,0.021253268546997942
+20261209,unseen_architecture,0,mean_P_W,boost,2,0.020511355939244365
+20261209,unseen_architecture,0,mean_P_W,gp,"[1.5, 0.01]",0.022152244584195315
+20261209,unseen_architecture,0,mean_P_W,gp,"[1.5, 0.1]",0.022114976385042572
+20261209,unseen_architecture,0,mean_P_W,gp,"[3.0, 0.01]",0.021469350739583167
+20261209,unseen_architecture,0,mean_P_W,gp,"[3.0, 0.1]",0.02136732035883008
+20261209,unseen_architecture,0,mean_P_W,gp,"[6.0, 0.01]",0.02069545899876442
+20261209,unseen_architecture,0,mean_P_W,gp,"[6.0, 0.1]",0.020597063932530364
+20261209,unseen_architecture,0,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.021204623424561513
+20261209,unseen_architecture,0,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.021767486760424063
+20261209,unseen_architecture,0,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.02185113175605428
+20261209,unseen_architecture,0,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.02334341384558624
+20261209,unseen_architecture,0,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.022648252774716663
+20261209,unseen_architecture,0,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.022347296930805054
+20261209,unseen_architecture,0,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.025727518611880315
+20261209,unseen_architecture,0,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.027277650478869157
+20261209,unseen_architecture,0,mean_P_W,local,"""all""",0.022648252774716677
+20261209,unseen_architecture,0,mean_P_W,local,1,0.022648252774716677
+20261209,unseen_architecture,0,mean_P_W,local,3,0.022648252774716677
+20261209,unseen_architecture,0,mean_P_W,trees,1,0.020664676212843965
+20261209,unseen_architecture,0,mean_P_W,trees,3,0.02093787686681062
+20261209,unseen_architecture,0,mean_P_W,trees,5,0.02140939924068188
+20261209,unseen_architecture,0,peak_W_max_1ms,baseline,null,0.07933084708509747
+20261209,unseen_architecture,0,peak_W_max_1ms,boost,1,0.06517956205899172
+20261209,unseen_architecture,0,peak_W_max_1ms,boost,2,0.062005174449147604
+20261209,unseen_architecture,0,peak_W_max_1ms,gp,"[1.5, 0.01]",0.06357184518522166
+20261209,unseen_architecture,0,peak_W_max_1ms,gp,"[1.5, 0.1]",0.06404109838172124
+20261209,unseen_architecture,0,peak_W_max_1ms,gp,"[3.0, 0.01]",0.05904700406287031
+20261209,unseen_architecture,0,peak_W_max_1ms,gp,"[3.0, 0.1]",0.05966480957863932
+20261209,unseen_architecture,0,peak_W_max_1ms,gp,"[6.0, 0.01]",0.05922117791055151
+20261209,unseen_architecture,0,peak_W_max_1ms,gp,"[6.0, 0.1]",0.05892243264732054
+20261209,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.055615424178236755
+20261209,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.05282162183386872
+20261209,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.0499284429869123
+20261209,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.05311501150868628
+20261209,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.051659437856766674
+20261209,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.0520091841384892
+20261209,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.05573513749219748
+20261209,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.057174156851707035
+20261209,unseen_architecture,0,peak_W_max_1ms,local,"""all""",0.07933084708509748
+20261209,unseen_architecture,0,peak_W_max_1ms,local,1,0.07933084708509748
+20261209,unseen_architecture,0,peak_W_max_1ms,local,3,0.07933084708509748
+20261209,unseen_architecture,0,peak_W_max_1ms,trees,1,0.054728075113619906
+20261209,unseen_architecture,0,peak_W_max_1ms,trees,3,0.05701283334997881
+20261209,unseen_architecture,0,peak_W_max_1ms,trees,5,0.05986229261202412
+20261209,unseen_architecture,1,energy_mJ,baseline,null,0.10771551409928835
+20261209,unseen_architecture,1,energy_mJ,boost,1,0.07763367380252414
+20261209,unseen_architecture,1,energy_mJ,boost,2,0.07267257293954162
+20261209,unseen_architecture,1,energy_mJ,factored,0.0,0.07907715217731709
+20261209,unseen_architecture,1,energy_mJ,factored,1.0,0.07907715217731709
+20261209,unseen_architecture,1,energy_mJ,factored,4.0,0.07907715217731709
+20261209,unseen_architecture,1,energy_mJ,gp,"[1.5, 0.01]",0.07654539171272935
+20261209,unseen_architecture,1,energy_mJ,gp,"[1.5, 0.1]",0.07666856484643068
+20261209,unseen_architecture,1,energy_mJ,gp,"[3.0, 0.01]",0.07288186031378645
+20261209,unseen_architecture,1,energy_mJ,gp,"[3.0, 0.1]",0.07422707340241547
+20261209,unseen_architecture,1,energy_mJ,gp,"[6.0, 0.01]",0.07151505847083062
+20261209,unseen_architecture,1,energy_mJ,gp,"[6.0, 0.1]",0.0735683848725277
+20261209,unseen_architecture,1,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.15470546300138704
+20261209,unseen_architecture,1,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.16461102022956828
+20261209,unseen_architecture,1,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.14323490637668873
+20261209,unseen_architecture,1,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.14167251767613862
+20261209,unseen_architecture,1,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.15779841355602026
+20261209,unseen_architecture,1,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.15598115149493869
+20261209,unseen_architecture,1,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.18472337977630013
+20261209,unseen_architecture,1,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.1847093502538127
+20261209,unseen_architecture,1,energy_mJ,local,"""all""",0.07907715217731712
+20261209,unseen_architecture,1,energy_mJ,local,1,0.07907715217731712
+20261209,unseen_architecture,1,energy_mJ,local,3,0.07907715217731712
+20261209,unseen_architecture,1,energy_mJ,trees,1,0.07367411413470928
+20261209,unseen_architecture,1,energy_mJ,trees,3,0.07429789324777632
+20261209,unseen_architecture,1,energy_mJ,trees,5,0.07585558082178537
+20261209,unseen_architecture,1,mean_P_W,baseline,null,0.02267096030037721
+20261209,unseen_architecture,1,mean_P_W,boost,1,0.026445327883048816
+20261209,unseen_architecture,1,mean_P_W,boost,2,0.026465207714897535
+20261209,unseen_architecture,1,mean_P_W,gp,"[1.5, 0.01]",0.026405434015653612
+20261209,unseen_architecture,1,mean_P_W,gp,"[1.5, 0.1]",0.026468360144958684
+20261209,unseen_architecture,1,mean_P_W,gp,"[3.0, 0.01]",0.026008244265036493
+20261209,unseen_architecture,1,mean_P_W,gp,"[3.0, 0.1]",0.026312739501188162
+20261209,unseen_architecture,1,mean_P_W,gp,"[6.0, 0.01]",0.02567510777355704
+20261209,unseen_architecture,1,mean_P_W,gp,"[6.0, 0.1]",0.026273035003626505
+20261209,unseen_architecture,1,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.02735211586074358
+20261209,unseen_architecture,1,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.026588044031665876
+20261209,unseen_architecture,1,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.026092208848534502
+20261209,unseen_architecture,1,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.02516178486688375
+20261209,unseen_architecture,1,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.027075432820120492
+20261209,unseen_architecture,1,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.02688210723861989
+20261209,unseen_architecture,1,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.02661341669042421
+20261209,unseen_architecture,1,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.027729695012068834
+20261209,unseen_architecture,1,mean_P_W,local,"""all""",0.027075432820120496
+20261209,unseen_architecture,1,mean_P_W,local,1,0.027075432820120496
+20261209,unseen_architecture,1,mean_P_W,local,3,0.027075432820120496
+20261209,unseen_architecture,1,mean_P_W,trees,1,0.02520130075047267
+20261209,unseen_architecture,1,mean_P_W,trees,3,0.025544423935259887
+20261209,unseen_architecture,1,mean_P_W,trees,5,0.02571910627322541
+20261209,unseen_architecture,1,peak_W_max_1ms,baseline,null,0.07765864260022473
+20261209,unseen_architecture,1,peak_W_max_1ms,boost,1,0.06675233612922633
+20261209,unseen_architecture,1,peak_W_max_1ms,boost,2,0.057380540122452174
+20261209,unseen_architecture,1,peak_W_max_1ms,gp,"[1.5, 0.01]",0.06391205529029245
+20261209,unseen_architecture,1,peak_W_max_1ms,gp,"[1.5, 0.1]",0.06461977240595601
+20261209,unseen_architecture,1,peak_W_max_1ms,gp,"[3.0, 0.01]",0.05746320835358735
+20261209,unseen_architecture,1,peak_W_max_1ms,gp,"[3.0, 0.1]",0.05983035456670075
+20261209,unseen_architecture,1,peak_W_max_1ms,gp,"[6.0, 0.01]",0.055380496313003805
+20261209,unseen_architecture,1,peak_W_max_1ms,gp,"[6.0, 0.1]",0.05866657441336788
+20261209,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.04781940233254425
+20261209,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.051524140352127365
+20261209,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.04459271323441019
+20261209,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.0500685365729177
+20261209,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.04487345797707177
+20261209,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.045429183447073716
+20261209,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.05069834666503201
+20261209,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.0543468605894949
+20261209,unseen_architecture,1,peak_W_max_1ms,local,"""all""",0.07765864260022469
+20261209,unseen_architecture,1,peak_W_max_1ms,local,1,0.07765864260022469
+20261209,unseen_architecture,1,peak_W_max_1ms,local,3,0.07765864260022469
+20261209,unseen_architecture,1,peak_W_max_1ms,trees,1,0.05973741709538427
+20261209,unseen_architecture,1,peak_W_max_1ms,trees,3,0.06648648287520827
+20261209,unseen_architecture,1,peak_W_max_1ms,trees,5,0.06709879466162126
+20261209,unseen_architecture,2,energy_mJ,baseline,null,0.14595910859801273
+20261209,unseen_architecture,2,energy_mJ,boost,1,0.0701207947988036
+20261209,unseen_architecture,2,energy_mJ,boost,2,0.0689441266614937
+20261209,unseen_architecture,2,energy_mJ,factored,0.0,0.071606353287626
+20261209,unseen_architecture,2,energy_mJ,factored,1.0,0.071606353287626
+20261209,unseen_architecture,2,energy_mJ,factored,4.0,0.071606353287626
+20261209,unseen_architecture,2,energy_mJ,gp,"[1.5, 0.01]",0.0674471375198161
+20261209,unseen_architecture,2,energy_mJ,gp,"[1.5, 0.1]",0.06780454687738548
+20261209,unseen_architecture,2,energy_mJ,gp,"[3.0, 0.01]",0.06404890252533807
+20261209,unseen_architecture,2,energy_mJ,gp,"[3.0, 0.1]",0.06430130738036585
+20261209,unseen_architecture,2,energy_mJ,gp,"[6.0, 0.01]",0.06306043403097854
+20261209,unseen_architecture,2,energy_mJ,gp,"[6.0, 0.1]",0.06278865467848545
+20261209,unseen_architecture,2,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.18911426846082455
+20261209,unseen_architecture,2,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.19021778119908603
+20261209,unseen_architecture,2,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.19476000991376372
+20261209,unseen_architecture,2,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.1910891461058785
+20261209,unseen_architecture,2,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.18853590348919594
+20261209,unseen_architecture,2,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.18701390004734011
+20261209,unseen_architecture,2,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.2340127497943369
+20261209,unseen_architecture,2,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.23885832680575955
+20261209,unseen_architecture,2,energy_mJ,local,"""all""",0.07160635328762603
+20261209,unseen_architecture,2,energy_mJ,local,1,0.07160635328762603
+20261209,unseen_architecture,2,energy_mJ,local,3,0.07160635328762603
+20261209,unseen_architecture,2,energy_mJ,trees,1,0.06681065077940279
+20261209,unseen_architecture,2,energy_mJ,trees,3,0.06807215647077451
+20261209,unseen_architecture,2,energy_mJ,trees,5,0.07013459015727572
+20261209,unseen_architecture,2,mean_P_W,baseline,null,0.026151503752917152
+20261209,unseen_architecture,2,mean_P_W,boost,1,0.019458722573498923
+20261209,unseen_architecture,2,mean_P_W,boost,2,0.019499565690323854
+20261209,unseen_architecture,2,mean_P_W,gp,"[1.5, 0.01]",0.01801441788445739
+20261209,unseen_architecture,2,mean_P_W,gp,"[1.5, 0.1]",0.01814938224362563
+20261209,unseen_architecture,2,mean_P_W,gp,"[3.0, 0.01]",0.017588706623771218
+20261209,unseen_architecture,2,mean_P_W,gp,"[3.0, 0.1]",0.01768765537454168
+20261209,unseen_architecture,2,mean_P_W,gp,"[6.0, 0.01]",0.01788664240818345
+20261209,unseen_architecture,2,mean_P_W,gp,"[6.0, 0.1]",0.01782527587647798
+20261209,unseen_architecture,2,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.016488796562397042
+20261209,unseen_architecture,2,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.021533711936852086
+20261209,unseen_architecture,2,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.02205580560704056
+20261209,unseen_architecture,2,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.023077234067888315
+20261209,unseen_architecture,2,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.020548169969751427
+20261209,unseen_architecture,2,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.01993097412566826
+20261209,unseen_architecture,2,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.02891472230693328
+20261209,unseen_architecture,2,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.02859934018034403
+20261209,unseen_architecture,2,mean_P_W,local,"""all""",0.02054816996975142
+20261209,unseen_architecture,2,mean_P_W,local,1,0.02054816996975142
+20261209,unseen_architecture,2,mean_P_W,local,3,0.02054816996975142
+20261209,unseen_architecture,2,mean_P_W,trees,1,0.017352212951911816
+20261209,unseen_architecture,2,mean_P_W,trees,3,0.018019431924550047
+20261209,unseen_architecture,2,mean_P_W,trees,5,0.019094906364439147
+20261209,unseen_architecture,2,peak_W_max_1ms,baseline,null,0.07871266367546581
+20261209,unseen_architecture,2,peak_W_max_1ms,boost,1,0.055608136917876236
+20261209,unseen_architecture,2,peak_W_max_1ms,boost,2,0.05092396159369225
+20261209,unseen_architecture,2,peak_W_max_1ms,gp,"[1.5, 0.01]",0.05521321780734533
+20261209,unseen_architecture,2,peak_W_max_1ms,gp,"[1.5, 0.1]",0.055709092710375406
+20261209,unseen_architecture,2,peak_W_max_1ms,gp,"[3.0, 0.01]",0.05040695132845834
+20261209,unseen_architecture,2,peak_W_max_1ms,gp,"[3.0, 0.1]",0.05135855535477755
+20261209,unseen_architecture,2,peak_W_max_1ms,gp,"[6.0, 0.01]",0.048806615033137976
+20261209,unseen_architecture,2,peak_W_max_1ms,gp,"[6.0, 0.1]",0.05047651789785692
+20261209,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.05217612803463057
+20261209,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.051837023571403094
+20261209,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.04827474179691429
+20261209,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.050824021246777026
+20261209,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.049817631512680725
+20261209,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.05007596654984621
+20261209,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.05469428484969709
+20261209,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.056857669208285014
+20261209,unseen_architecture,2,peak_W_max_1ms,local,"""all""",0.07871266367546582
+20261209,unseen_architecture,2,peak_W_max_1ms,local,1,0.07871266367546582
+20261209,unseen_architecture,2,peak_W_max_1ms,local,3,0.07871266367546582
+20261209,unseen_architecture,2,peak_W_max_1ms,trees,1,0.047719738174418574
+20261209,unseen_architecture,2,peak_W_max_1ms,trees,3,0.05049784184342478
+20261209,unseen_architecture,2,peak_W_max_1ms,trees,5,0.05438425144064601
+20261209,unseen_architecture,3,energy_mJ,baseline,null,0.17174030770437337
+20261209,unseen_architecture,3,energy_mJ,boost,1,0.09081309349936517
+20261209,unseen_architecture,3,energy_mJ,boost,2,0.08767241999113332
+20261209,unseen_architecture,3,energy_mJ,factored,0.0,0.09500872374970555
+20261209,unseen_architecture,3,energy_mJ,factored,1.0,0.09500872374970555
+20261209,unseen_architecture,3,energy_mJ,factored,4.0,0.09500872374970555
+20261209,unseen_architecture,3,energy_mJ,gp,"[1.5, 0.01]",0.0875247923275798
+20261209,unseen_architecture,3,energy_mJ,gp,"[1.5, 0.1]",0.08795678584943246
+20261209,unseen_architecture,3,energy_mJ,gp,"[3.0, 0.01]",0.0845821822828125
+20261209,unseen_architecture,3,energy_mJ,gp,"[3.0, 0.1]",0.08576912544757785
+20261209,unseen_architecture,3,energy_mJ,gp,"[6.0, 0.01]",0.08305204521554525
+20261209,unseen_architecture,3,energy_mJ,gp,"[6.0, 0.1]",0.08621228415830945
+20261209,unseen_architecture,3,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.1948740145277251
+20261209,unseen_architecture,3,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.20549744615260576
+20261209,unseen_architecture,3,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.18389665556232915
+20261209,unseen_architecture,3,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.20212545304816118
+20261209,unseen_architecture,3,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.17174818420528234
+20261209,unseen_architecture,3,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.1772486881657523
+20261209,unseen_architecture,3,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.24554815060942117
+20261209,unseen_architecture,3,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.2556615693534487
+20261209,unseen_architecture,3,energy_mJ,local,"""all""",0.09500872374970552
+20261209,unseen_architecture,3,energy_mJ,local,1,0.09500872374970552
+20261209,unseen_architecture,3,energy_mJ,local,3,0.09500872374970552
+20261209,unseen_architecture,3,energy_mJ,trees,1,0.0883705295474536
+20261209,unseen_architecture,3,energy_mJ,trees,3,0.08922742715144985
+20261209,unseen_architecture,3,energy_mJ,trees,5,0.09059862840356847
+20261209,unseen_architecture,3,mean_P_W,baseline,null,0.019375120877931265
+20261209,unseen_architecture,3,mean_P_W,boost,1,0.019497762223926494
+20261209,unseen_architecture,3,mean_P_W,boost,2,0.019536400274057612
+20261209,unseen_architecture,3,mean_P_W,gp,"[1.5, 0.01]",0.01883099271428437
+20261209,unseen_architecture,3,mean_P_W,gp,"[1.5, 0.1]",0.018925591600414956
+20261209,unseen_architecture,3,mean_P_W,gp,"[3.0, 0.01]",0.018380401742667092
+20261209,unseen_architecture,3,mean_P_W,gp,"[3.0, 0.1]",0.018638936746427578
+20261209,unseen_architecture,3,mean_P_W,gp,"[6.0, 0.01]",0.01810865017313124
+20261209,unseen_architecture,3,mean_P_W,gp,"[6.0, 0.1]",0.01867245990093668
+20261209,unseen_architecture,3,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.019976172631970966
+20261209,unseen_architecture,3,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.02267039493564381
+20261209,unseen_architecture,3,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.019923486178090272
+20261209,unseen_architecture,3,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.020951737269473875
+20261209,unseen_architecture,3,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.019447229923291016
+20261209,unseen_architecture,3,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.019116805061707397
+20261209,unseen_architecture,3,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.02428151712371137
+20261209,unseen_architecture,3,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.025578675896161085
+20261209,unseen_architecture,3,mean_P_W,local,"""all""",0.019447229923291044
+20261209,unseen_architecture,3,mean_P_W,local,1,0.019447229923291044
+20261209,unseen_architecture,3,mean_P_W,local,3,0.019447229923291044
+20261209,unseen_architecture,3,mean_P_W,trees,1,0.01907537053334973
+20261209,unseen_architecture,3,mean_P_W,trees,3,0.019280641160518624
+20261209,unseen_architecture,3,mean_P_W,trees,5,0.019450604529002578
+20261209,unseen_architecture,3,peak_W_max_1ms,baseline,null,0.09260820848843561
+20261209,unseen_architecture,3,peak_W_max_1ms,boost,1,0.06569267177835976
+20261209,unseen_architecture,3,peak_W_max_1ms,boost,2,0.06014120243481347
+20261209,unseen_architecture,3,peak_W_max_1ms,gp,"[1.5, 0.01]",0.06697709931589069
+20261209,unseen_architecture,3,peak_W_max_1ms,gp,"[1.5, 0.1]",0.06773382572511824
+20261209,unseen_architecture,3,peak_W_max_1ms,gp,"[3.0, 0.01]",0.05956694129680989
+20261209,unseen_architecture,3,peak_W_max_1ms,gp,"[3.0, 0.1]",0.06161606618196213
+20261209,unseen_architecture,3,peak_W_max_1ms,gp,"[6.0, 0.01]",0.05535081535966249
+20261209,unseen_architecture,3,peak_W_max_1ms,gp,"[6.0, 0.1]",0.05952792112632013
+20261209,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.053565583339214
+20261209,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.05740153353263077
+20261209,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.059218093977800444
+20261209,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.061196990097703595
+20261209,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.061801173518273196
+20261209,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.06245884484908658
+20261209,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.06401605326210952
+20261209,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.06571137296604666
+20261209,unseen_architecture,3,peak_W_max_1ms,local,"""all""",0.0926082084884356
+20261209,unseen_architecture,3,peak_W_max_1ms,local,1,0.0926082084884356
+20261209,unseen_architecture,3,peak_W_max_1ms,local,3,0.0926082084884356
+20261209,unseen_architecture,3,peak_W_max_1ms,trees,1,0.057766077717455906
+20261209,unseen_architecture,3,peak_W_max_1ms,trees,3,0.06108046485433094
+20261209,unseen_architecture,3,peak_W_max_1ms,trees,5,0.06519739101521865
+20261209,unseen_architecture,4,energy_mJ,baseline,null,0.11602724377506343
+20261209,unseen_architecture,4,energy_mJ,boost,1,0.08561920838198572
+20261209,unseen_architecture,4,energy_mJ,boost,2,0.0806141869516647
+20261209,unseen_architecture,4,energy_mJ,factored,0.0,0.08769527774792338
+20261209,unseen_architecture,4,energy_mJ,factored,1.0,0.08769527774792338
+20261209,unseen_architecture,4,energy_mJ,factored,4.0,0.08769527774792338
+20261209,unseen_architecture,4,energy_mJ,gp,"[1.5, 0.01]",0.08092335916367513
+20261209,unseen_architecture,4,energy_mJ,gp,"[1.5, 0.1]",0.08161749816166794
+20261209,unseen_architecture,4,energy_mJ,gp,"[3.0, 0.01]",0.07622877464810308
+20261209,unseen_architecture,4,energy_mJ,gp,"[3.0, 0.1]",0.07843037117393635
+20261209,unseen_architecture,4,energy_mJ,gp,"[6.0, 0.01]",0.0727464055369917
+20261209,unseen_architecture,4,energy_mJ,gp,"[6.0, 0.1]",0.07801209104601234
+20261209,unseen_architecture,4,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.15619090387987564
+20261209,unseen_architecture,4,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.15601753951625297
+20261209,unseen_architecture,4,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.14218922926459254
+20261209,unseen_architecture,4,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.13705449870979164
+20261209,unseen_architecture,4,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.13219018221186113
+20261209,unseen_architecture,4,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.13303400396431092
+20261209,unseen_architecture,4,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.18822524862279782
+20261209,unseen_architecture,4,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.18670164898021918
+20261209,unseen_architecture,4,energy_mJ,local,"""all""",0.08769527774792339
+20261209,unseen_architecture,4,energy_mJ,local,1,0.08769527774792339
+20261209,unseen_architecture,4,energy_mJ,local,3,0.08769527774792339
+20261209,unseen_architecture,4,energy_mJ,trees,1,0.08003545020795358
+20261209,unseen_architecture,4,energy_mJ,trees,3,0.08303598181403245
+20261209,unseen_architecture,4,energy_mJ,trees,5,0.08454224403740311
+20261209,unseen_architecture,4,mean_P_W,baseline,null,0.021282538088651323
+20261209,unseen_architecture,4,mean_P_W,boost,1,0.02103241672596247
+20261209,unseen_architecture,4,mean_P_W,boost,2,0.020490462665682833
+20261209,unseen_architecture,4,mean_P_W,gp,"[1.5, 0.01]",0.022110929337833318
+20261209,unseen_architecture,4,mean_P_W,gp,"[1.5, 0.1]",0.022061276722274613
+20261209,unseen_architecture,4,mean_P_W,gp,"[3.0, 0.01]",0.02222995422045344
+20261209,unseen_architecture,4,mean_P_W,gp,"[3.0, 0.1]",0.02206929477980476
+20261209,unseen_architecture,4,mean_P_W,gp,"[6.0, 0.01]",0.02193561881185844
+20261209,unseen_architecture,4,mean_P_W,gp,"[6.0, 0.1]",0.02162349693654618
+20261209,unseen_architecture,4,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.021153563504866493
+20261209,unseen_architecture,4,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.023440960225443085
+20261209,unseen_architecture,4,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.022702443738752402
+20261209,unseen_architecture,4,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.023784427737811385
+20261209,unseen_architecture,4,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.02246760597231086
+20261209,unseen_architecture,4,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.02125061646721439
+20261209,unseen_architecture,4,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.02823039596850478
+20261209,unseen_architecture,4,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.03021456526601366
+20261209,unseen_architecture,4,mean_P_W,local,"""all""",0.02246760597231088
+20261209,unseen_architecture,4,mean_P_W,local,1,0.02246760597231088
+20261209,unseen_architecture,4,mean_P_W,local,3,0.02246760597231088
+20261209,unseen_architecture,4,mean_P_W,trees,1,0.021358685168807984
+20261209,unseen_architecture,4,mean_P_W,trees,3,0.021400289441980077
+20261209,unseen_architecture,4,mean_P_W,trees,5,0.021730493549330147
+20261209,unseen_architecture,4,peak_W_max_1ms,baseline,null,0.08475760373983095
+20261209,unseen_architecture,4,peak_W_max_1ms,boost,1,0.057851046936036446
+20261209,unseen_architecture,4,peak_W_max_1ms,boost,2,0.05484712490623935
+20261209,unseen_architecture,4,peak_W_max_1ms,gp,"[1.5, 0.01]",0.05284674857317807
+20261209,unseen_architecture,4,peak_W_max_1ms,gp,"[1.5, 0.1]",0.053771098745473055
+20261209,unseen_architecture,4,peak_W_max_1ms,gp,"[3.0, 0.01]",0.04990159998169225
+20261209,unseen_architecture,4,peak_W_max_1ms,gp,"[3.0, 0.1]",0.05090809724380331
+20261209,unseen_architecture,4,peak_W_max_1ms,gp,"[6.0, 0.01]",0.05123408805388051
+20261209,unseen_architecture,4,peak_W_max_1ms,gp,"[6.0, 0.1]",0.05169599414805348
+20261209,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.05179685816472829
+20261209,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.04972702710621005
+20261209,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.04791927369112965
+20261209,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.04824656773034873
+20261209,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.045247063732454094
+20261209,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.044445842132262284
+20261209,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.050142755216268334
+20261209,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.05226036499824177
+20261209,unseen_architecture,4,peak_W_max_1ms,local,"""all""",0.08475760373983096
+20261209,unseen_architecture,4,peak_W_max_1ms,local,1,0.08475760373983096
+20261209,unseen_architecture,4,peak_W_max_1ms,local,3,0.08475760373983096
+20261209,unseen_architecture,4,peak_W_max_1ms,trees,1,0.05094630420926422
+20261209,unseen_architecture,4,peak_W_max_1ms,trees,3,0.053994546020280774
+20261209,unseen_architecture,4,peak_W_max_1ms,trees,5,0.0565785472948695
+20261210,seen_configuration,0,energy_mJ,baseline,null,0.1093626294561772
+20261210,seen_configuration,0,energy_mJ,boost,1,0.03321412341072155
+20261210,seen_configuration,0,energy_mJ,boost,2,0.028518751627909313
+20261210,seen_configuration,0,energy_mJ,factored,0.0,0.07422050272959488
+20261210,seen_configuration,0,energy_mJ,factored,1.0,0.04339007023956601
+20261210,seen_configuration,0,energy_mJ,factored,4.0,0.058694573742894544
+20261210,seen_configuration,0,energy_mJ,gp,"[1.5, 0.01]",0.03353122001564798
+20261210,seen_configuration,0,energy_mJ,gp,"[1.5, 0.1]",0.0340295304671025
+20261210,seen_configuration,0,energy_mJ,gp,"[3.0, 0.01]",0.03002840568889182
+20261210,seen_configuration,0,energy_mJ,gp,"[3.0, 0.1]",0.030792920882432854
+20261210,seen_configuration,0,energy_mJ,gp,"[6.0, 0.01]",0.029900022404171143
+20261210,seen_configuration,0,energy_mJ,gp,"[6.0, 0.1]",0.030732364389595722
+20261210,seen_configuration,0,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.06383803699247395
+20261210,seen_configuration,0,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.09361416671655876
+20261210,seen_configuration,0,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.09285629644966051
+20261210,seen_configuration,0,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.1100170742623647
+20261210,seen_configuration,0,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.11326759379374504
+20261210,seen_configuration,0,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.1106555793296587
+20261210,seen_configuration,0,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.1729319581276579
+20261210,seen_configuration,0,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.18479730819009316
+20261210,seen_configuration,0,energy_mJ,local,"""all""",0.03310645807207638
+20261210,seen_configuration,0,energy_mJ,local,1,0.0312177325259752
+20261210,seen_configuration,0,energy_mJ,local,3,0.032478060097997405
+20261210,seen_configuration,0,energy_mJ,trees,1,0.03281627705979242
+20261210,seen_configuration,0,energy_mJ,trees,3,0.03251997694302802
+20261210,seen_configuration,0,energy_mJ,trees,5,0.034212976529055895
+20261210,seen_configuration,0,mean_P_W,baseline,null,0.016283051679967884
+20261210,seen_configuration,0,mean_P_W,boost,1,0.015855077806492084
+20261210,seen_configuration,0,mean_P_W,boost,2,0.01615803069074513
+20261210,seen_configuration,0,mean_P_W,gp,"[1.5, 0.01]",0.01362494103075549
+20261210,seen_configuration,0,mean_P_W,gp,"[1.5, 0.1]",0.013855867179820219
+20261210,seen_configuration,0,mean_P_W,gp,"[3.0, 0.01]",0.012593373285144092
+20261210,seen_configuration,0,mean_P_W,gp,"[3.0, 0.1]",0.013000409954688897
+20261210,seen_configuration,0,mean_P_W,gp,"[6.0, 0.01]",0.012815957178998262
+20261210,seen_configuration,0,mean_P_W,gp,"[6.0, 0.1]",0.013284767046666231
+20261210,seen_configuration,0,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.021651673298153408
+20261210,seen_configuration,0,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.01851465355727923
+20261210,seen_configuration,0,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.017242878242877492
+20261210,seen_configuration,0,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.013749333800499183
+20261210,seen_configuration,0,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.016450879401925154
+20261210,seen_configuration,0,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.015352112001809297
+20261210,seen_configuration,0,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.02096164185070169
+20261210,seen_configuration,0,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.019768935849873905
+20261210,seen_configuration,0,mean_P_W,local,"""all""",0.018317761498628186
+20261210,seen_configuration,0,mean_P_W,local,1,0.01935028124907993
+20261210,seen_configuration,0,mean_P_W,local,3,0.018317601054768984
+20261210,seen_configuration,0,mean_P_W,trees,1,0.012367087776015678
+20261210,seen_configuration,0,mean_P_W,trees,3,0.014526538157444816
+20261210,seen_configuration,0,mean_P_W,trees,5,0.01494660891082928
+20261210,seen_configuration,0,peak_W_max_1ms,baseline,null,0.08753025186276223
+20261210,seen_configuration,0,peak_W_max_1ms,boost,1,0.06642427259173153
+20261210,seen_configuration,0,peak_W_max_1ms,boost,2,0.06393002583671563
+20261210,seen_configuration,0,peak_W_max_1ms,gp,"[1.5, 0.01]",0.06574674119511843
+20261210,seen_configuration,0,peak_W_max_1ms,gp,"[1.5, 0.1]",0.0662081844246266
+20261210,seen_configuration,0,peak_W_max_1ms,gp,"[3.0, 0.01]",0.06021630345859402
+20261210,seen_configuration,0,peak_W_max_1ms,gp,"[3.0, 0.1]",0.060039927160926876
+20261210,seen_configuration,0,peak_W_max_1ms,gp,"[6.0, 0.01]",0.05891236664872571
+20261210,seen_configuration,0,peak_W_max_1ms,gp,"[6.0, 0.1]",0.05794477664094033
+20261210,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.04991287701476525
+20261210,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.0470856186407094
+20261210,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.05338619416901181
+20261210,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.05001974725817897
+20261210,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.05468501158377589
+20261210,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.05423149876207581
+20261210,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.062202706897502597
+20261210,seen_configuration,0,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.05961969811570331
+20261210,seen_configuration,0,peak_W_max_1ms,local,"""all""",0.08429348947640308
+20261210,seen_configuration,0,peak_W_max_1ms,local,1,0.08697956633865292
+20261210,seen_configuration,0,peak_W_max_1ms,local,3,0.08350151660374801
+20261210,seen_configuration,0,peak_W_max_1ms,trees,1,0.0614150974142121
+20261210,seen_configuration,0,peak_W_max_1ms,trees,3,0.06243246013563586
+20261210,seen_configuration,0,peak_W_max_1ms,trees,5,0.06555032166225822
+20261210,seen_configuration,1,energy_mJ,baseline,null,0.10159220373170649
+20261210,seen_configuration,1,energy_mJ,boost,1,0.032778548222782776
+20261210,seen_configuration,1,energy_mJ,boost,2,0.030732300377811817
+20261210,seen_configuration,1,energy_mJ,factored,0.0,0.06513802902344949
+20261210,seen_configuration,1,energy_mJ,factored,1.0,0.03745233048814674
+20261210,seen_configuration,1,energy_mJ,factored,4.0,0.05064673375235985
+20261210,seen_configuration,1,energy_mJ,gp,"[1.5, 0.01]",0.030454933525331008
+20261210,seen_configuration,1,energy_mJ,gp,"[1.5, 0.1]",0.030764093699305366
+20261210,seen_configuration,1,energy_mJ,gp,"[3.0, 0.01]",0.029547391940858085
+20261210,seen_configuration,1,energy_mJ,gp,"[3.0, 0.1]",0.030139030860024573
+20261210,seen_configuration,1,energy_mJ,gp,"[6.0, 0.01]",0.029272343441184883
+20261210,seen_configuration,1,energy_mJ,gp,"[6.0, 0.1]",0.03081037615540081
+20261210,seen_configuration,1,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.055117607128172666
+20261210,seen_configuration,1,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.08377455192596724
+20261210,seen_configuration,1,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.08028110884739521
+20261210,seen_configuration,1,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.10112734589808736
+20261210,seen_configuration,1,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.09400544376072209
+20261210,seen_configuration,1,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.09759481845722899
+20261210,seen_configuration,1,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.16363312863135576
+20261210,seen_configuration,1,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.18169933775597918
+20261210,seen_configuration,1,energy_mJ,local,"""all""",0.03235441897678838
+20261210,seen_configuration,1,energy_mJ,local,1,0.03065451404103163
+20261210,seen_configuration,1,energy_mJ,local,3,0.03235441897678838
+20261210,seen_configuration,1,energy_mJ,trees,1,0.028212827830523236
+20261210,seen_configuration,1,energy_mJ,trees,3,0.031063760289877545
+20261210,seen_configuration,1,energy_mJ,trees,5,0.031812596895011494
+20261210,seen_configuration,1,mean_P_W,baseline,null,0.017484012016888057
+20261210,seen_configuration,1,mean_P_W,boost,1,0.01485564348666373
+20261210,seen_configuration,1,mean_P_W,boost,2,0.014239767101513931
+20261210,seen_configuration,1,mean_P_W,gp,"[1.5, 0.01]",0.013161411459837277
+20261210,seen_configuration,1,mean_P_W,gp,"[1.5, 0.1]",0.013201785642481659
+20261210,seen_configuration,1,mean_P_W,gp,"[3.0, 0.01]",0.012808258234787099
+20261210,seen_configuration,1,mean_P_W,gp,"[3.0, 0.1]",0.01297291889841129
+20261210,seen_configuration,1,mean_P_W,gp,"[6.0, 0.01]",0.012709078502246516
+20261210,seen_configuration,1,mean_P_W,gp,"[6.0, 0.1]",0.013184584055118251
+20261210,seen_configuration,1,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.02039021916022855
+20261210,seen_configuration,1,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.016982994281125166
+20261210,seen_configuration,1,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.017055003112679983
+20261210,seen_configuration,1,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.013143321055156995
+20261210,seen_configuration,1,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.01558318922301047
+20261210,seen_configuration,1,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.014582957897295442
+20261210,seen_configuration,1,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.021386720777417958
+20261210,seen_configuration,1,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.021418009436758322
+20261210,seen_configuration,1,mean_P_W,local,"""all""",0.017131355125546373
+20261210,seen_configuration,1,mean_P_W,local,1,0.01755068435726943
+20261210,seen_configuration,1,mean_P_W,local,3,0.017131355125546373
+20261210,seen_configuration,1,mean_P_W,trees,1,0.01352649770385053
+20261210,seen_configuration,1,mean_P_W,trees,3,0.01392170814803048
+20261210,seen_configuration,1,mean_P_W,trees,5,0.014442920476211011
+20261210,seen_configuration,1,peak_W_max_1ms,baseline,null,0.07951050306587126
+20261210,seen_configuration,1,peak_W_max_1ms,boost,1,0.06546126529209205
+20261210,seen_configuration,1,peak_W_max_1ms,boost,2,0.06010213462653732
+20261210,seen_configuration,1,peak_W_max_1ms,gp,"[1.5, 0.01]",0.058405955632373614
+20261210,seen_configuration,1,peak_W_max_1ms,gp,"[1.5, 0.1]",0.059077060929723535
+20261210,seen_configuration,1,peak_W_max_1ms,gp,"[3.0, 0.01]",0.0545406510214242
+20261210,seen_configuration,1,peak_W_max_1ms,gp,"[3.0, 0.1]",0.055320432506740354
+20261210,seen_configuration,1,peak_W_max_1ms,gp,"[6.0, 0.01]",0.05279198311296091
+20261210,seen_configuration,1,peak_W_max_1ms,gp,"[6.0, 0.1]",0.05549295992150812
+20261210,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.06125394689709241
+20261210,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.06786169130817674
+20261210,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.057641710660036545
+20261210,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.06220321858953646
+20261210,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.05582706903506361
+20261210,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.05805533137206307
+20261210,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.061564118381477906
+20261210,seen_configuration,1,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.06338070634531129
+20261210,seen_configuration,1,peak_W_max_1ms,local,"""all""",0.07221201714535883
+20261210,seen_configuration,1,peak_W_max_1ms,local,1,0.07233422187612752
+20261210,seen_configuration,1,peak_W_max_1ms,local,3,0.07221201714535883
+20261210,seen_configuration,1,peak_W_max_1ms,trees,1,0.056434008636329726
+20261210,seen_configuration,1,peak_W_max_1ms,trees,3,0.06059807180780929
+20261210,seen_configuration,1,peak_W_max_1ms,trees,5,0.06307752810623295
+20261210,seen_configuration,2,energy_mJ,baseline,null,0.09007524846109813
+20261210,seen_configuration,2,energy_mJ,boost,1,0.04652898843552448
+20261210,seen_configuration,2,energy_mJ,boost,2,0.042798124529714966
+20261210,seen_configuration,2,energy_mJ,factored,0.0,0.06027699313212229
+20261210,seen_configuration,2,energy_mJ,factored,1.0,0.048310861590350876
+20261210,seen_configuration,2,energy_mJ,factored,4.0,0.05149795048595657
+20261210,seen_configuration,2,energy_mJ,gp,"[1.5, 0.01]",0.04250148929042358
+20261210,seen_configuration,2,energy_mJ,gp,"[1.5, 0.1]",0.04274194398587618
+20261210,seen_configuration,2,energy_mJ,gp,"[3.0, 0.01]",0.04142712136891445
+20261210,seen_configuration,2,energy_mJ,gp,"[3.0, 0.1]",0.04165515178257308
+20261210,seen_configuration,2,energy_mJ,gp,"[6.0, 0.01]",0.04031807854438903
+20261210,seen_configuration,2,energy_mJ,gp,"[6.0, 0.1]",0.04148415637637308
+20261210,seen_configuration,2,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.05318029583951539
+20261210,seen_configuration,2,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.09213980263548972
+20261210,seen_configuration,2,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.07671318735155543
+20261210,seen_configuration,2,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.10674932360394239
+20261210,seen_configuration,2,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.0958775936705944
+20261210,seen_configuration,2,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.10283294184287986
+20261210,seen_configuration,2,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.14935768831523022
+20261210,seen_configuration,2,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.15786917440044546
+20261210,seen_configuration,2,energy_mJ,local,"""all""",0.04981417736785968
+20261210,seen_configuration,2,energy_mJ,local,1,0.051979634156735136
+20261210,seen_configuration,2,energy_mJ,local,3,0.04980994489430549
+20261210,seen_configuration,2,energy_mJ,trees,1,0.03981796692816536
+20261210,seen_configuration,2,energy_mJ,trees,3,0.0414613708644521
+20261210,seen_configuration,2,energy_mJ,trees,5,0.043686796245184366
+20261210,seen_configuration,2,mean_P_W,baseline,null,0.017873397109069572
+20261210,seen_configuration,2,mean_P_W,boost,1,0.01206651423478411
+20261210,seen_configuration,2,mean_P_W,boost,2,0.010988003701848747
+20261210,seen_configuration,2,mean_P_W,gp,"[1.5, 0.01]",0.010578867302320518
+20261210,seen_configuration,2,mean_P_W,gp,"[1.5, 0.1]",0.010716273306553415
+20261210,seen_configuration,2,mean_P_W,gp,"[3.0, 0.01]",0.010634399616249925
+20261210,seen_configuration,2,mean_P_W,gp,"[3.0, 0.1]",0.010492214019830873
+20261210,seen_configuration,2,mean_P_W,gp,"[6.0, 0.01]",0.011053927668851096
+20261210,seen_configuration,2,mean_P_W,gp,"[6.0, 0.1]",0.010620811758537881
+20261210,seen_configuration,2,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.015669582743007004
+20261210,seen_configuration,2,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.012999159090382705
+20261210,seen_configuration,2,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.015442778206830411
+20261210,seen_configuration,2,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.013596832749552593
+20261210,seen_configuration,2,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.013642033505226959
+20261210,seen_configuration,2,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.0135649349912647
+20261210,seen_configuration,2,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.01956594705473342
+20261210,seen_configuration,2,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.01949148295330198
+20261210,seen_configuration,2,mean_P_W,local,"""all""",0.013534124304338587
+20261210,seen_configuration,2,mean_P_W,local,1,0.015258924561215146
+20261210,seen_configuration,2,mean_P_W,local,3,0.013549354102381918
+20261210,seen_configuration,2,mean_P_W,trees,1,0.010004418378742077
+20261210,seen_configuration,2,mean_P_W,trees,3,0.011303249285066643
+20261210,seen_configuration,2,mean_P_W,trees,5,0.012058324847883344
+20261210,seen_configuration,2,peak_W_max_1ms,baseline,null,0.08303191210398797
+20261210,seen_configuration,2,peak_W_max_1ms,boost,1,0.060123930505346375
+20261210,seen_configuration,2,peak_W_max_1ms,boost,2,0.060600363673206044
+20261210,seen_configuration,2,peak_W_max_1ms,gp,"[1.5, 0.01]",0.05348973397018774
+20261210,seen_configuration,2,peak_W_max_1ms,gp,"[1.5, 0.1]",0.0548477560901919
+20261210,seen_configuration,2,peak_W_max_1ms,gp,"[3.0, 0.01]",0.045910968086770844
+20261210,seen_configuration,2,peak_W_max_1ms,gp,"[3.0, 0.1]",0.04858916231323712
+20261210,seen_configuration,2,peak_W_max_1ms,gp,"[6.0, 0.01]",0.043526047367787764
+20261210,seen_configuration,2,peak_W_max_1ms,gp,"[6.0, 0.1]",0.04916108424824082
+20261210,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.06480209096446171
+20261210,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.06093279209590628
+20261210,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.062109874555583096
+20261210,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.05560537213295173
+20261210,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.05555002357565328
+20261210,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.054920981357311355
+20261210,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.05892774688737538
+20261210,seen_configuration,2,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.058164831704691444
+20261210,seen_configuration,2,peak_W_max_1ms,local,"""all""",0.07540744779732832
+20261210,seen_configuration,2,peak_W_max_1ms,local,1,0.08059067823301906
+20261210,seen_configuration,2,peak_W_max_1ms,local,3,0.07524889751938375
+20261210,seen_configuration,2,peak_W_max_1ms,trees,1,0.054342084311206976
+20261210,seen_configuration,2,peak_W_max_1ms,trees,3,0.05711326222538814
+20261210,seen_configuration,2,peak_W_max_1ms,trees,5,0.061424462236857526
+20261210,seen_configuration,3,energy_mJ,baseline,null,0.1044336489327894
+20261210,seen_configuration,3,energy_mJ,boost,1,0.04203820416296658
+20261210,seen_configuration,3,energy_mJ,boost,2,0.036838911443608624
+20261210,seen_configuration,3,energy_mJ,factored,0.0,0.06870766666309583
+20261210,seen_configuration,3,energy_mJ,factored,1.0,0.046100664982207676
+20261210,seen_configuration,3,energy_mJ,factored,4.0,0.05475622175564864
+20261210,seen_configuration,3,energy_mJ,gp,"[1.5, 0.01]",0.03768202839473468
+20261210,seen_configuration,3,energy_mJ,gp,"[1.5, 0.1]",0.03758232352254884
+20261210,seen_configuration,3,energy_mJ,gp,"[3.0, 0.01]",0.03512060665474028
+20261210,seen_configuration,3,energy_mJ,gp,"[3.0, 0.1]",0.035199264117584166
+20261210,seen_configuration,3,energy_mJ,gp,"[6.0, 0.01]",0.03295201578495552
+20261210,seen_configuration,3,energy_mJ,gp,"[6.0, 0.1]",0.03472765940823102
+20261210,seen_configuration,3,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.04705265286620062
+20261210,seen_configuration,3,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.07946045954796502
+20261210,seen_configuration,3,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.07468174326554579
+20261210,seen_configuration,3,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.10469154486045791
+20261210,seen_configuration,3,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.10638768243767761
+20261210,seen_configuration,3,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.10625615166659204
+20261210,seen_configuration,3,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.17026851201775087
+20261210,seen_configuration,3,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.17342340319858837
+20261210,seen_configuration,3,energy_mJ,local,"""all""",0.04200598318495292
+20261210,seen_configuration,3,energy_mJ,local,1,0.04434200509970975
+20261210,seen_configuration,3,energy_mJ,local,3,0.04200598318495292
+20261210,seen_configuration,3,energy_mJ,trees,1,0.03588692382442838
+20261210,seen_configuration,3,energy_mJ,trees,3,0.038032463635206404
+20261210,seen_configuration,3,energy_mJ,trees,5,0.03915103149770215
+20261210,seen_configuration,3,mean_P_W,baseline,null,0.01885184711726346
+20261210,seen_configuration,3,mean_P_W,boost,1,0.015754391255751975
+20261210,seen_configuration,3,mean_P_W,boost,2,0.014495759771117389
+20261210,seen_configuration,3,mean_P_W,gp,"[1.5, 0.01]",0.01353433928087291
+20261210,seen_configuration,3,mean_P_W,gp,"[1.5, 0.1]",0.01364174364494074
+20261210,seen_configuration,3,mean_P_W,gp,"[3.0, 0.01]",0.013342914469188283
+20261210,seen_configuration,3,mean_P_W,gp,"[3.0, 0.1]",0.013457229926722014
+20261210,seen_configuration,3,mean_P_W,gp,"[6.0, 0.01]",0.013149547418842666
+20261210,seen_configuration,3,mean_P_W,gp,"[6.0, 0.1]",0.013658161215527171
+20261210,seen_configuration,3,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.017576155818838913
+20261210,seen_configuration,3,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.014880231101485354
+20261210,seen_configuration,3,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.0165621833950427
+20261210,seen_configuration,3,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.013431053931137782
+20261210,seen_configuration,3,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.016984377348526078
+20261210,seen_configuration,3,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.015688831062401317
+20261210,seen_configuration,3,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.019312181560882637
+20261210,seen_configuration,3,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.01842531621170113
+20261210,seen_configuration,3,mean_P_W,local,"""all""",0.016673011632046385
+20261210,seen_configuration,3,mean_P_W,local,1,0.017617120831189822
+20261210,seen_configuration,3,mean_P_W,local,3,0.016673011632046385
+20261210,seen_configuration,3,mean_P_W,trees,1,0.013466616254640245
+20261210,seen_configuration,3,mean_P_W,trees,3,0.014036041269799614
+20261210,seen_configuration,3,mean_P_W,trees,5,0.014696542059898727
+20261210,seen_configuration,3,peak_W_max_1ms,baseline,null,0.08011829770586502
+20261210,seen_configuration,3,peak_W_max_1ms,boost,1,0.06050313762838486
+20261210,seen_configuration,3,peak_W_max_1ms,boost,2,0.06073723097394181
+20261210,seen_configuration,3,peak_W_max_1ms,gp,"[1.5, 0.01]",0.05499017359838885
+20261210,seen_configuration,3,peak_W_max_1ms,gp,"[1.5, 0.1]",0.055532153626237035
+20261210,seen_configuration,3,peak_W_max_1ms,gp,"[3.0, 0.01]",0.05375374119843821
+20261210,seen_configuration,3,peak_W_max_1ms,gp,"[3.0, 0.1]",0.05400301617682512
+20261210,seen_configuration,3,peak_W_max_1ms,gp,"[6.0, 0.01]",0.05306326777103624
+20261210,seen_configuration,3,peak_W_max_1ms,gp,"[6.0, 0.1]",0.054038146799188266
+20261210,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.06523178759489916
+20261210,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.06401886126657909
+20261210,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.06292961253558225
+20261210,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.05828418519299665
+20261210,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.059157887862504456
+20261210,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.05767364966136603
+20261210,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.05940140640797165
+20261210,seen_configuration,3,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.05771353759534174
+20261210,seen_configuration,3,peak_W_max_1ms,local,"""all""",0.07214096337947679
+20261210,seen_configuration,3,peak_W_max_1ms,local,1,0.077129099534622
+20261210,seen_configuration,3,peak_W_max_1ms,local,3,0.07214096337947679
+20261210,seen_configuration,3,peak_W_max_1ms,trees,1,0.05272877773312078
+20261210,seen_configuration,3,peak_W_max_1ms,trees,3,0.058292019647183696
+20261210,seen_configuration,3,peak_W_max_1ms,trees,5,0.06044874724812197
+20261210,seen_configuration,4,energy_mJ,baseline,null,0.08178560369479387
+20261210,seen_configuration,4,energy_mJ,boost,1,0.03981959847265359
+20261210,seen_configuration,4,energy_mJ,boost,2,0.0322859337900261
+20261210,seen_configuration,4,energy_mJ,factored,0.0,0.06964661427198997
+20261210,seen_configuration,4,energy_mJ,factored,1.0,0.04600062271976723
+20261210,seen_configuration,4,energy_mJ,factored,4.0,0.05576303665574295
+20261210,seen_configuration,4,energy_mJ,gp,"[1.5, 0.01]",0.039262531491155585
+20261210,seen_configuration,4,energy_mJ,gp,"[1.5, 0.1]",0.0393558788315926
+20261210,seen_configuration,4,energy_mJ,gp,"[3.0, 0.01]",0.03610872351951525
+20261210,seen_configuration,4,energy_mJ,gp,"[3.0, 0.1]",0.03652582891593173
+20261210,seen_configuration,4,energy_mJ,gp,"[6.0, 0.01]",0.03390886219627433
+20261210,seen_configuration,4,energy_mJ,gp,"[6.0, 0.1]",0.03548495526063092
+20261210,seen_configuration,4,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.037112941234657915
+20261210,seen_configuration,4,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.06083328931391729
+20261210,seen_configuration,4,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.07225465838834123
+20261210,seen_configuration,4,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.09444909564218126
+20261210,seen_configuration,4,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.09745913402772644
+20261210,seen_configuration,4,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.10150501032133749
+20261210,seen_configuration,4,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.1409700020594546
+20261210,seen_configuration,4,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.15001802690379715
+20261210,seen_configuration,4,energy_mJ,local,"""all""",0.04034972471873666
+20261210,seen_configuration,4,energy_mJ,local,1,0.039499759031164
+20261210,seen_configuration,4,energy_mJ,local,3,0.04061344126960177
+20261210,seen_configuration,4,energy_mJ,trees,1,0.03358524952964702
+20261210,seen_configuration,4,energy_mJ,trees,3,0.03516544147179822
+20261210,seen_configuration,4,energy_mJ,trees,5,0.03807272343631464
+20261210,seen_configuration,4,mean_P_W,baseline,null,0.018073030658346294
+20261210,seen_configuration,4,mean_P_W,boost,1,0.013098717325293238
+20261210,seen_configuration,4,mean_P_W,boost,2,0.01249006342970656
+20261210,seen_configuration,4,mean_P_W,gp,"[1.5, 0.01]",0.012181086405740185
+20261210,seen_configuration,4,mean_P_W,gp,"[1.5, 0.1]",0.012159076741460958
+20261210,seen_configuration,4,mean_P_W,gp,"[3.0, 0.01]",0.011780466625373692
+20261210,seen_configuration,4,mean_P_W,gp,"[3.0, 0.1]",0.01171970206245367
+20261210,seen_configuration,4,mean_P_W,gp,"[6.0, 0.01]",0.011163500772793947
+20261210,seen_configuration,4,mean_P_W,gp,"[6.0, 0.1]",0.011548519857974749
+20261210,seen_configuration,4,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.018071069632240273
+20261210,seen_configuration,4,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.01366612702232474
+20261210,seen_configuration,4,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.015763677761435987
+20261210,seen_configuration,4,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.011990131462565048
+20261210,seen_configuration,4,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.014957923242459517
+20261210,seen_configuration,4,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.01403296677974105
+20261210,seen_configuration,4,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.01724686967826757
+20261210,seen_configuration,4,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.017160134810799844
+20261210,seen_configuration,4,mean_P_W,local,"""all""",0.01582718073508713
+20261210,seen_configuration,4,mean_P_W,local,1,0.017187979556794557
+20261210,seen_configuration,4,mean_P_W,local,3,0.015780615693309245
+20261210,seen_configuration,4,mean_P_W,trees,1,0.011876399678737722
+20261210,seen_configuration,4,mean_P_W,trees,3,0.012617916963275907
+20261210,seen_configuration,4,mean_P_W,trees,5,0.013024063647281762
+20261210,seen_configuration,4,peak_W_max_1ms,baseline,null,0.08215421788933235
+20261210,seen_configuration,4,peak_W_max_1ms,boost,1,0.05301931010102503
+20261210,seen_configuration,4,peak_W_max_1ms,boost,2,0.048559775029070676
+20261210,seen_configuration,4,peak_W_max_1ms,gp,"[1.5, 0.01]",0.050106608892470934
+20261210,seen_configuration,4,peak_W_max_1ms,gp,"[1.5, 0.1]",0.05058847884982754
+20261210,seen_configuration,4,peak_W_max_1ms,gp,"[3.0, 0.01]",0.04790657476424915
+20261210,seen_configuration,4,peak_W_max_1ms,gp,"[3.0, 0.1]",0.047145937850626145
+20261210,seen_configuration,4,peak_W_max_1ms,gp,"[6.0, 0.01]",0.048130560669602876
+20261210,seen_configuration,4,peak_W_max_1ms,gp,"[6.0, 0.1]",0.04629381414797655
+20261210,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.055312240681838896
+20261210,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.055715787825493045
+20261210,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.05393037893846862
+20261210,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.05212762928395855
+20261210,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.05076167620150803
+20261210,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.05006218060962411
+20261210,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.05392782476793017
+20261210,seen_configuration,4,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.05212923304646257
+20261210,seen_configuration,4,peak_W_max_1ms,local,"""all""",0.06560224279123467
+20261210,seen_configuration,4,peak_W_max_1ms,local,1,0.07172240945247435
+20261210,seen_configuration,4,peak_W_max_1ms,local,3,0.0652498367297492
+20261210,seen_configuration,4,peak_W_max_1ms,trees,1,0.04851507020548448
+20261210,seen_configuration,4,peak_W_max_1ms,trees,3,0.0501659291178014
+20261210,seen_configuration,4,peak_W_max_1ms,trees,5,0.05473875681395485
+20261210,unseen_architecture,0,energy_mJ,baseline,null,0.2170135805216391
+20261210,unseen_architecture,0,energy_mJ,boost,1,0.06698553655688941
+20261210,unseen_architecture,0,energy_mJ,boost,2,0.06377728136831601
+20261210,unseen_architecture,0,energy_mJ,factored,0.0,0.0688077365374293
+20261210,unseen_architecture,0,energy_mJ,factored,1.0,0.0688077365374293
+20261210,unseen_architecture,0,energy_mJ,factored,4.0,0.0688077365374293
+20261210,unseen_architecture,0,energy_mJ,gp,"[1.5, 0.01]",0.06564328375925393
+20261210,unseen_architecture,0,energy_mJ,gp,"[1.5, 0.1]",0.06582275574982886
+20261210,unseen_architecture,0,energy_mJ,gp,"[3.0, 0.01]",0.0647502162169477
+20261210,unseen_architecture,0,energy_mJ,gp,"[3.0, 0.1]",0.06514722551561902
+20261210,unseen_architecture,0,energy_mJ,gp,"[6.0, 0.01]",0.06465980788560208
+20261210,unseen_architecture,0,energy_mJ,gp,"[6.0, 0.1]",0.06587035753957954
+20261210,unseen_architecture,0,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.19538478207659865
+20261210,unseen_architecture,0,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.20076934606237903
+20261210,unseen_architecture,0,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.18673205605346344
+20261210,unseen_architecture,0,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.19283925712108743
+20261210,unseen_architecture,0,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.18605055601631068
+20261210,unseen_architecture,0,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.18612403836831726
+20261210,unseen_architecture,0,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.22535333265634666
+20261210,unseen_architecture,0,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.22993508682863462
+20261210,unseen_architecture,0,energy_mJ,local,"""all""",0.06880773653742932
+20261210,unseen_architecture,0,energy_mJ,local,1,0.06880773653742932
+20261210,unseen_architecture,0,energy_mJ,local,3,0.06880773653742932
+20261210,unseen_architecture,0,energy_mJ,trees,1,0.06595764125698636
+20261210,unseen_architecture,0,energy_mJ,trees,3,0.06560415393921805
+20261210,unseen_architecture,0,energy_mJ,trees,5,0.06580641843221809
+20261210,unseen_architecture,0,mean_P_W,baseline,null,0.017280131924640913
+20261210,unseen_architecture,0,mean_P_W,boost,1,0.020549115210912707
+20261210,unseen_architecture,0,mean_P_W,boost,2,0.020482005860081465
+20261210,unseen_architecture,0,mean_P_W,gp,"[1.5, 0.01]",0.020434449573586175
+20261210,unseen_architecture,0,mean_P_W,gp,"[1.5, 0.1]",0.02050164772790689
+20261210,unseen_architecture,0,mean_P_W,gp,"[3.0, 0.01]",0.0193974878842919
+20261210,unseen_architecture,0,mean_P_W,gp,"[3.0, 0.1]",0.019596384094688214
+20261210,unseen_architecture,0,mean_P_W,gp,"[6.0, 0.01]",0.018820998499592272
+20261210,unseen_architecture,0,mean_P_W,gp,"[6.0, 0.1]",0.019289165127363287
+20261210,unseen_architecture,0,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.021966662707318164
+20261210,unseen_architecture,0,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.021888636327324337
+20261210,unseen_architecture,0,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.022779359501736523
+20261210,unseen_architecture,0,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.02199303971063047
+20261210,unseen_architecture,0,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.02204632035350191
+20261210,unseen_architecture,0,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.021826771568876264
+20261210,unseen_architecture,0,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.025371821298601514
+20261210,unseen_architecture,0,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.025972691117864134
+20261210,unseen_architecture,0,mean_P_W,local,"""all""",0.022046320353501896
+20261210,unseen_architecture,0,mean_P_W,local,1,0.022046320353501896
+20261210,unseen_architecture,0,mean_P_W,local,3,0.022046320353501896
+20261210,unseen_architecture,0,mean_P_W,trees,1,0.019241188296370674
+20261210,unseen_architecture,0,mean_P_W,trees,3,0.019640906873178023
+20261210,unseen_architecture,0,mean_P_W,trees,5,0.02002347896642029
+20261210,unseen_architecture,0,peak_W_max_1ms,baseline,null,0.08099802934106722
+20261210,unseen_architecture,0,peak_W_max_1ms,boost,1,0.06277220565484885
+20261210,unseen_architecture,0,peak_W_max_1ms,boost,2,0.060435143539152164
+20261210,unseen_architecture,0,peak_W_max_1ms,gp,"[1.5, 0.01]",0.06212650228553051
+20261210,unseen_architecture,0,peak_W_max_1ms,gp,"[1.5, 0.1]",0.06298764210703488
+20261210,unseen_architecture,0,peak_W_max_1ms,gp,"[3.0, 0.01]",0.05537056431112305
+20261210,unseen_architecture,0,peak_W_max_1ms,gp,"[3.0, 0.1]",0.05687841384488485
+20261210,unseen_architecture,0,peak_W_max_1ms,gp,"[6.0, 0.01]",0.05385088605104372
+20261210,unseen_architecture,0,peak_W_max_1ms,gp,"[6.0, 0.1]",0.056374430432974056
+20261210,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.04778322249299658
+20261210,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.05000603041459541
+20261210,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.049364940973245654
+20261210,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.051382921584274335
+20261210,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.05223984262230652
+20261210,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.051291583034005474
+20261210,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.055232165439305994
+20261210,unseen_architecture,0,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.056719903657427365
+20261210,unseen_architecture,0,peak_W_max_1ms,local,"""all""",0.08099802934106722
+20261210,unseen_architecture,0,peak_W_max_1ms,local,1,0.08099802934106722
+20261210,unseen_architecture,0,peak_W_max_1ms,local,3,0.08099802934106722
+20261210,unseen_architecture,0,peak_W_max_1ms,trees,1,0.05203151628116912
+20261210,unseen_architecture,0,peak_W_max_1ms,trees,3,0.056651519131440696
+20261210,unseen_architecture,0,peak_W_max_1ms,trees,5,0.06255854612113058
+20261210,unseen_architecture,1,energy_mJ,baseline,null,0.15985391872030769
+20261210,unseen_architecture,1,energy_mJ,boost,1,0.09054407235165006
+20261210,unseen_architecture,1,energy_mJ,boost,2,0.08529600815921794
+20261210,unseen_architecture,1,energy_mJ,factored,0.0,0.09108720924147073
+20261210,unseen_architecture,1,energy_mJ,factored,1.0,0.09108720924147073
+20261210,unseen_architecture,1,energy_mJ,factored,4.0,0.09108720924147073
+20261210,unseen_architecture,1,energy_mJ,gp,"[1.5, 0.01]",0.08687673113252865
+20261210,unseen_architecture,1,energy_mJ,gp,"[1.5, 0.1]",0.08725371628594938
+20261210,unseen_architecture,1,energy_mJ,gp,"[3.0, 0.01]",0.08489167193658315
+20261210,unseen_architecture,1,energy_mJ,gp,"[3.0, 0.1]",0.0852128635832616
+20261210,unseen_architecture,1,energy_mJ,gp,"[6.0, 0.01]",0.08412947849004672
+20261210,unseen_architecture,1,energy_mJ,gp,"[6.0, 0.1]",0.08522537715179006
+20261210,unseen_architecture,1,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.1946145062956751
+20261210,unseen_architecture,1,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.20471169649268547
+20261210,unseen_architecture,1,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.19133875295968822
+20261210,unseen_architecture,1,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.20383370940484666
+20261210,unseen_architecture,1,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.17814065538774396
+20261210,unseen_architecture,1,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.1810277771679137
+20261210,unseen_architecture,1,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.2477084620018823
+20261210,unseen_architecture,1,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.25244757669976564
+20261210,unseen_architecture,1,energy_mJ,local,"""all""",0.09108720924147075
+20261210,unseen_architecture,1,energy_mJ,local,1,0.09108720924147075
+20261210,unseen_architecture,1,energy_mJ,local,3,0.09108720924147075
+20261210,unseen_architecture,1,energy_mJ,trees,1,0.08666933905153275
+20261210,unseen_architecture,1,energy_mJ,trees,3,0.08723330181253298
+20261210,unseen_architecture,1,energy_mJ,trees,5,0.08757705845226856
+20261210,unseen_architecture,1,mean_P_W,baseline,null,0.028231774117626056
+20261210,unseen_architecture,1,mean_P_W,boost,1,0.024331501623280977
+20261210,unseen_architecture,1,mean_P_W,boost,2,0.02338405272852547
+20261210,unseen_architecture,1,mean_P_W,gp,"[1.5, 0.01]",0.024217420772456946
+20261210,unseen_architecture,1,mean_P_W,gp,"[1.5, 0.1]",0.02430806987067202
+20261210,unseen_architecture,1,mean_P_W,gp,"[3.0, 0.01]",0.023343676374731663
+20261210,unseen_architecture,1,mean_P_W,gp,"[3.0, 0.1]",0.02346360730472009
+20261210,unseen_architecture,1,mean_P_W,gp,"[6.0, 0.01]",0.02292538424359723
+20261210,unseen_architecture,1,mean_P_W,gp,"[6.0, 0.1]",0.023148765518266782
+20261210,unseen_architecture,1,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.026075275366501355
+20261210,unseen_architecture,1,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.02859166009979754
+20261210,unseen_architecture,1,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.02816953595662998
+20261210,unseen_architecture,1,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.029367607069130556
+20261210,unseen_architecture,1,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.02503115187100403
+20261210,unseen_architecture,1,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.024920509264659208
+20261210,unseen_architecture,1,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.03460488248810097
+20261210,unseen_architecture,1,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.03499218316737984
+20261210,unseen_architecture,1,mean_P_W,local,"""all""",0.025031151871004017
+20261210,unseen_architecture,1,mean_P_W,local,1,0.025031151871004017
+20261210,unseen_architecture,1,mean_P_W,local,3,0.025031151871004017
+20261210,unseen_architecture,1,mean_P_W,trees,1,0.021943745268896465
+20261210,unseen_architecture,1,mean_P_W,trees,3,0.02321986105372582
+20261210,unseen_architecture,1,mean_P_W,trees,5,0.023416845287071008
+20261210,unseen_architecture,1,peak_W_max_1ms,baseline,null,0.07778972109398205
+20261210,unseen_architecture,1,peak_W_max_1ms,boost,1,0.05935012043205741
+20261210,unseen_architecture,1,peak_W_max_1ms,boost,2,0.0553099075770829
+20261210,unseen_architecture,1,peak_W_max_1ms,gp,"[1.5, 0.01]",0.057566750440312196
+20261210,unseen_architecture,1,peak_W_max_1ms,gp,"[1.5, 0.1]",0.0582776567850251
+20261210,unseen_architecture,1,peak_W_max_1ms,gp,"[3.0, 0.01]",0.05228038766188626
+20261210,unseen_architecture,1,peak_W_max_1ms,gp,"[3.0, 0.1]",0.05228483882080234
+20261210,unseen_architecture,1,peak_W_max_1ms,gp,"[6.0, 0.01]",0.05132160197751664
+20261210,unseen_architecture,1,peak_W_max_1ms,gp,"[6.0, 0.1]",0.050206728558890065
+20261210,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.04917931351335049
+20261210,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.05070996740699907
+20261210,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.045142721825086
+20261210,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.049608216905955425
+20261210,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.0469342304243032
+20261210,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.0479377949163279
+20261210,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.052241713318187694
+20261210,unseen_architecture,1,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.05403494482015954
+20261210,unseen_architecture,1,peak_W_max_1ms,local,"""all""",0.07778972109398204
+20261210,unseen_architecture,1,peak_W_max_1ms,local,1,0.07778972109398204
+20261210,unseen_architecture,1,peak_W_max_1ms,local,3,0.07778972109398204
+20261210,unseen_architecture,1,peak_W_max_1ms,trees,1,0.05316980409358322
+20261210,unseen_architecture,1,peak_W_max_1ms,trees,3,0.05371044910258131
+20261210,unseen_architecture,1,peak_W_max_1ms,trees,5,0.055078970838691434
+20261210,unseen_architecture,2,energy_mJ,baseline,null,0.18395007929052756
+20261210,unseen_architecture,2,energy_mJ,boost,1,0.10756438291508734
+20261210,unseen_architecture,2,energy_mJ,boost,2,0.10525887892822244
+20261210,unseen_architecture,2,energy_mJ,factored,0.0,0.10765178234352808
+20261210,unseen_architecture,2,energy_mJ,factored,1.0,0.10765178234352808
+20261210,unseen_architecture,2,energy_mJ,factored,4.0,0.10765178234352808
+20261210,unseen_architecture,2,energy_mJ,gp,"[1.5, 0.01]",0.10346603728753692
+20261210,unseen_architecture,2,energy_mJ,gp,"[1.5, 0.1]",0.10360664478093012
+20261210,unseen_architecture,2,energy_mJ,gp,"[3.0, 0.01]",0.10256104519480123
+20261210,unseen_architecture,2,energy_mJ,gp,"[3.0, 0.1]",0.1030535860028615
+20261210,unseen_architecture,2,energy_mJ,gp,"[6.0, 0.01]",0.10036809616787658
+20261210,unseen_architecture,2,energy_mJ,gp,"[6.0, 0.1]",0.10228293552340392
+20261210,unseen_architecture,2,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.26250068583550185
+20261210,unseen_architecture,2,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.27826259151701593
+20261210,unseen_architecture,2,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.2739404500247819
+20261210,unseen_architecture,2,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.292651681012767
+20261210,unseen_architecture,2,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.22196733684903724
+20261210,unseen_architecture,2,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.22880817101800668
+20261210,unseen_architecture,2,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.3234031873859647
+20261210,unseen_architecture,2,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.3323456948713314
+20261210,unseen_architecture,2,energy_mJ,local,"""all""",0.107651782343528
+20261210,unseen_architecture,2,energy_mJ,local,1,0.107651782343528
+20261210,unseen_architecture,2,energy_mJ,local,3,0.107651782343528
+20261210,unseen_architecture,2,energy_mJ,trees,1,0.10240190443771395
+20261210,unseen_architecture,2,energy_mJ,trees,3,0.1041582710448776
+20261210,unseen_architecture,2,energy_mJ,trees,5,0.1037072394595384
+20261210,unseen_architecture,2,mean_P_W,baseline,null,0.03143453401963111
+20261210,unseen_architecture,2,mean_P_W,boost,1,0.03035189240971621
+20261210,unseen_architecture,2,mean_P_W,boost,2,0.03076522197621016
+20261210,unseen_architecture,2,mean_P_W,gp,"[1.5, 0.01]",0.030269562724056173
+20261210,unseen_architecture,2,mean_P_W,gp,"[1.5, 0.1]",0.030253888594418077
+20261210,unseen_architecture,2,mean_P_W,gp,"[3.0, 0.01]",0.030463755742610843
+20261210,unseen_architecture,2,mean_P_W,gp,"[3.0, 0.1]",0.03025773645866951
+20261210,unseen_architecture,2,mean_P_W,gp,"[6.0, 0.01]",0.030214060771858276
+20261210,unseen_architecture,2,mean_P_W,gp,"[6.0, 0.1]",0.02967694385106039
+20261210,unseen_architecture,2,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.02715917321606704
+20261210,unseen_architecture,2,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.030066392706322876
+20261210,unseen_architecture,2,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.028076396973910366
+20261210,unseen_architecture,2,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.02739746793789091
+20261210,unseen_architecture,2,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.030503147826642006
+20261210,unseen_architecture,2,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.02882997418233126
+20261210,unseen_architecture,2,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.032195157860642115
+20261210,unseen_architecture,2,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.03273427218097447
+20261210,unseen_architecture,2,mean_P_W,local,"""all""",0.030503147826642017
+20261210,unseen_architecture,2,mean_P_W,local,1,0.030503147826642017
+20261210,unseen_architecture,2,mean_P_W,local,3,0.030503147826642017
+20261210,unseen_architecture,2,mean_P_W,trees,1,0.028673845901248263
+20261210,unseen_architecture,2,mean_P_W,trees,3,0.02940274827988711
+20261210,unseen_architecture,2,mean_P_W,trees,5,0.02984431211372787
+20261210,unseen_architecture,2,peak_W_max_1ms,baseline,null,0.08618689748634534
+20261210,unseen_architecture,2,peak_W_max_1ms,boost,1,0.06332784262936525
+20261210,unseen_architecture,2,peak_W_max_1ms,boost,2,0.05906608906125226
+20261210,unseen_architecture,2,peak_W_max_1ms,gp,"[1.5, 0.01]",0.0615996775092968
+20261210,unseen_architecture,2,peak_W_max_1ms,gp,"[1.5, 0.1]",0.06215218308459338
+20261210,unseen_architecture,2,peak_W_max_1ms,gp,"[3.0, 0.01]",0.052846564066573114
+20261210,unseen_architecture,2,peak_W_max_1ms,gp,"[3.0, 0.1]",0.05414238366021752
+20261210,unseen_architecture,2,peak_W_max_1ms,gp,"[6.0, 0.01]",0.046398144407406486
+20261210,unseen_architecture,2,peak_W_max_1ms,gp,"[6.0, 0.1]",0.04953705363519849
+20261210,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.06195199688233144
+20261210,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.059976343183298565
+20261210,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.058957135527155154
+20261210,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.05923251366252927
+20261210,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.060703051401554284
+20261210,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.06062475820555782
+20261210,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.06314904939099297
+20261210,unseen_architecture,2,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.06474546844049103
+20261210,unseen_architecture,2,peak_W_max_1ms,local,"""all""",0.08618689748634531
+20261210,unseen_architecture,2,peak_W_max_1ms,local,1,0.08618689748634531
+20261210,unseen_architecture,2,peak_W_max_1ms,local,3,0.08618689748634531
+20261210,unseen_architecture,2,peak_W_max_1ms,trees,1,0.0487718770472892
+20261210,unseen_architecture,2,peak_W_max_1ms,trees,3,0.05294607168138527
+20261210,unseen_architecture,2,peak_W_max_1ms,trees,5,0.05892054905039103
+20261210,unseen_architecture,3,energy_mJ,baseline,null,0.11469616296806523
+20261210,unseen_architecture,3,energy_mJ,boost,1,0.07676119930757251
+20261210,unseen_architecture,3,energy_mJ,boost,2,0.07047241632873691
+20261210,unseen_architecture,3,energy_mJ,factored,0.0,0.07853060299394739
+20261210,unseen_architecture,3,energy_mJ,factored,1.0,0.07853060299394739
+20261210,unseen_architecture,3,energy_mJ,factored,4.0,0.07853060299394739
+20261210,unseen_architecture,3,energy_mJ,gp,"[1.5, 0.01]",0.0717732598870391
+20261210,unseen_architecture,3,energy_mJ,gp,"[1.5, 0.1]",0.07235665420300985
+20261210,unseen_architecture,3,energy_mJ,gp,"[3.0, 0.01]",0.06866330737930369
+20261210,unseen_architecture,3,energy_mJ,gp,"[3.0, 0.1]",0.07032037477273272
+20261210,unseen_architecture,3,energy_mJ,gp,"[6.0, 0.01]",0.06661148982364637
+20261210,unseen_architecture,3,energy_mJ,gp,"[6.0, 0.1]",0.07107450843025333
+20261210,unseen_architecture,3,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.20751664978410567
+20261210,unseen_architecture,3,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.21341710339224954
+20261210,unseen_architecture,3,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.22083672365579834
+20261210,unseen_architecture,3,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.22434654398994475
+20261210,unseen_architecture,3,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.19410757731462794
+20261210,unseen_architecture,3,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.1983948971408601
+20261210,unseen_architecture,3,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.267065567124446
+20261210,unseen_architecture,3,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.2674658273271343
+20261210,unseen_architecture,3,energy_mJ,local,"""all""",0.0785306029939474
+20261210,unseen_architecture,3,energy_mJ,local,1,0.0785306029939474
+20261210,unseen_architecture,3,energy_mJ,local,3,0.0785306029939474
+20261210,unseen_architecture,3,energy_mJ,trees,1,0.06855348264840444
+20261210,unseen_architecture,3,energy_mJ,trees,3,0.07141066819588662
+20261210,unseen_architecture,3,energy_mJ,trees,5,0.07364650480857611
+20261210,unseen_architecture,3,mean_P_W,baseline,null,0.02078459879894741
+20261210,unseen_architecture,3,mean_P_W,boost,1,0.018723966298751393
+20261210,unseen_architecture,3,mean_P_W,boost,2,0.01853216183492996
+20261210,unseen_architecture,3,mean_P_W,gp,"[1.5, 0.01]",0.01798593682817765
+20261210,unseen_architecture,3,mean_P_W,gp,"[1.5, 0.1]",0.018052570379497587
+20261210,unseen_architecture,3,mean_P_W,gp,"[3.0, 0.01]",0.017527690474175704
+20261210,unseen_architecture,3,mean_P_W,gp,"[3.0, 0.1]",0.017571520648144354
+20261210,unseen_architecture,3,mean_P_W,gp,"[6.0, 0.01]",0.01704765078026186
+20261210,unseen_architecture,3,mean_P_W,gp,"[6.0, 0.1]",0.01743116105029596
+20261210,unseen_architecture,3,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.016478492047212138
+20261210,unseen_architecture,3,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.020845513184599134
+20261210,unseen_architecture,3,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.018118959836261436
+20261210,unseen_architecture,3,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.02096767911709266
+20261210,unseen_architecture,3,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.0188604692103563
+20261210,unseen_architecture,3,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.018309664915223144
+20261210,unseen_architecture,3,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.02559780370700905
+20261210,unseen_architecture,3,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.027550397125878565
+20261210,unseen_architecture,3,mean_P_W,local,"""all""",0.018860469210356293
+20261210,unseen_architecture,3,mean_P_W,local,1,0.018860469210356293
+20261210,unseen_architecture,3,mean_P_W,local,3,0.018860469210356293
+20261210,unseen_architecture,3,mean_P_W,trees,1,0.01664594569881624
+20261210,unseen_architecture,3,mean_P_W,trees,3,0.0174210807699153
+20261210,unseen_architecture,3,mean_P_W,trees,5,0.018052431106310707
+20261210,unseen_architecture,3,peak_W_max_1ms,baseline,null,0.08138556399318193
+20261210,unseen_architecture,3,peak_W_max_1ms,boost,1,0.06647556962153078
+20261210,unseen_architecture,3,peak_W_max_1ms,boost,2,0.06011637574431338
+20261210,unseen_architecture,3,peak_W_max_1ms,gp,"[1.5, 0.01]",0.060902072950261156
+20261210,unseen_architecture,3,peak_W_max_1ms,gp,"[1.5, 0.1]",0.06168090972120175
+20261210,unseen_architecture,3,peak_W_max_1ms,gp,"[3.0, 0.01]",0.05356051247635682
+20261210,unseen_architecture,3,peak_W_max_1ms,gp,"[3.0, 0.1]",0.0573493037934514
+20261210,unseen_architecture,3,peak_W_max_1ms,gp,"[6.0, 0.01]",0.050295989814476035
+20261210,unseen_architecture,3,peak_W_max_1ms,gp,"[6.0, 0.1]",0.05670524246720641
+20261210,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.06529772259358094
+20261210,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.057574120111157125
+20261210,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.05317341828997147
+20261210,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.05719550834584391
+20261210,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.05412232301716166
+20261210,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.05417884775264613
+20261210,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.05797019908158501
+20261210,unseen_architecture,3,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.06040923508039682
+20261210,unseen_architecture,3,peak_W_max_1ms,local,"""all""",0.08138556399318195
+20261210,unseen_architecture,3,peak_W_max_1ms,local,1,0.08138556399318195
+20261210,unseen_architecture,3,peak_W_max_1ms,local,3,0.08138556399318195
+20261210,unseen_architecture,3,peak_W_max_1ms,trees,1,0.05568464798854144
+20261210,unseen_architecture,3,peak_W_max_1ms,trees,3,0.059527929250862824
+20261210,unseen_architecture,3,peak_W_max_1ms,trees,5,0.06360586569620577
+20261210,unseen_architecture,4,energy_mJ,baseline,null,0.115103668514672
+20261210,unseen_architecture,4,energy_mJ,boost,1,0.10681009968139672
+20261210,unseen_architecture,4,energy_mJ,boost,2,0.10390698416596326
+20261210,unseen_architecture,4,energy_mJ,factored,0.0,0.11010063211239068
+20261210,unseen_architecture,4,energy_mJ,factored,1.0,0.11010063211239068
+20261210,unseen_architecture,4,energy_mJ,factored,4.0,0.11010063211239068
+20261210,unseen_architecture,4,energy_mJ,gp,"[1.5, 0.01]",0.10351244212946724
+20261210,unseen_architecture,4,energy_mJ,gp,"[1.5, 0.1]",0.1039494980739991
+20261210,unseen_architecture,4,energy_mJ,gp,"[3.0, 0.01]",0.09951650022900725
+20261210,unseen_architecture,4,energy_mJ,gp,"[3.0, 0.1]",0.1008102714599029
+20261210,unseen_architecture,4,energy_mJ,gp,"[6.0, 0.01]",0.09643424394516253
+20261210,unseen_architecture,4,energy_mJ,gp,"[6.0, 0.1]",0.10046453674575564
+20261210,unseen_architecture,4,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], false]",0.16429930544745736
+20261210,unseen_architecture,4,energy_mJ,hierarchy,"[[0.1, 1.0, 0.1], true]",0.16276311380593378
+20261210,unseen_architecture,4,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], false]",0.1422819440600109
+20261210,unseen_architecture,4,energy_mJ,hierarchy,"[[1.0, 1.0, 1.0], true]",0.14148012718418726
+20261210,unseen_architecture,4,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], false]",0.14676862003345192
+20261210,unseen_architecture,4,energy_mJ,hierarchy,"[[1.0, 10.0, 100.0], true]",0.1482034362769668
+20261210,unseen_architecture,4,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], false]",0.17109944484789924
+20261210,unseen_architecture,4,energy_mJ,hierarchy,"[[10.0, 10.0, 10.0], true]",0.17320129145087587
+20261210,unseen_architecture,4,energy_mJ,local,"""all""",0.11010063211239068
+20261210,unseen_architecture,4,energy_mJ,local,1,0.11010063211239068
+20261210,unseen_architecture,4,energy_mJ,local,3,0.11010063211239068
+20261210,unseen_architecture,4,energy_mJ,trees,1,0.09932546120113818
+20261210,unseen_architecture,4,energy_mJ,trees,3,0.1020051048684619
+20261210,unseen_architecture,4,energy_mJ,trees,5,0.10441164635081679
+20261210,unseen_architecture,4,mean_P_W,baseline,null,0.025604221669076943
+20261210,unseen_architecture,4,mean_P_W,boost,1,0.021058463854573817
+20261210,unseen_architecture,4,mean_P_W,boost,2,0.020990664038146006
+20261210,unseen_architecture,4,mean_P_W,gp,"[1.5, 0.01]",0.01999481281933544
+20261210,unseen_architecture,4,mean_P_W,gp,"[1.5, 0.1]",0.02008100392528848
+20261210,unseen_architecture,4,mean_P_W,gp,"[3.0, 0.01]",0.019111568234219223
+20261210,unseen_architecture,4,mean_P_W,gp,"[3.0, 0.1]",0.01930641580988668
+20261210,unseen_architecture,4,mean_P_W,gp,"[6.0, 0.01]",0.018081494957275467
+20261210,unseen_architecture,4,mean_P_W,gp,"[6.0, 0.1]",0.01865573990329598
+20261210,unseen_architecture,4,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], false]",0.02193408320624231
+20261210,unseen_architecture,4,mean_P_W,hierarchy,"[[0.1, 1.0, 0.1], true]",0.02354089757476606
+20261210,unseen_architecture,4,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], false]",0.02250047678401654
+20261210,unseen_architecture,4,mean_P_W,hierarchy,"[[1.0, 1.0, 1.0], true]",0.02411535520387791
+20261210,unseen_architecture,4,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], false]",0.02158094022293889
+20261210,unseen_architecture,4,mean_P_W,hierarchy,"[[1.0, 10.0, 100.0], true]",0.02108490165446522
+20261210,unseen_architecture,4,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], false]",0.02860298138385323
+20261210,unseen_architecture,4,mean_P_W,hierarchy,"[[10.0, 10.0, 10.0], true]",0.029812769382381425
+20261210,unseen_architecture,4,mean_P_W,local,"""all""",0.021580940222938903
+20261210,unseen_architecture,4,mean_P_W,local,1,0.021580940222938903
+20261210,unseen_architecture,4,mean_P_W,local,3,0.021580940222938903
+20261210,unseen_architecture,4,mean_P_W,trees,1,0.01907626495594318
+20261210,unseen_architecture,4,mean_P_W,trees,3,0.019836824675634447
+20261210,unseen_architecture,4,mean_P_W,trees,5,0.020638907826833388
+20261210,unseen_architecture,4,peak_W_max_1ms,baseline,null,0.07435212815099895
+20261210,unseen_architecture,4,peak_W_max_1ms,boost,1,0.05808768238646392
+20261210,unseen_architecture,4,peak_W_max_1ms,boost,2,0.05567338622222444
+20261210,unseen_architecture,4,peak_W_max_1ms,gp,"[1.5, 0.01]",0.05538418100438895
+20261210,unseen_architecture,4,peak_W_max_1ms,gp,"[1.5, 0.1]",0.055984406966450816
+20261210,unseen_architecture,4,peak_W_max_1ms,gp,"[3.0, 0.01]",0.05308308458189128
+20261210,unseen_architecture,4,peak_W_max_1ms,gp,"[3.0, 0.1]",0.052159990728989115
+20261210,unseen_architecture,4,peak_W_max_1ms,gp,"[6.0, 0.01]",0.05129247373465994
+20261210,unseen_architecture,4,peak_W_max_1ms,gp,"[6.0, 0.1]",0.05055748543933411
+20261210,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], false]",0.05256782657186841
+20261210,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[0.1, 1.0, 0.1], true]",0.048504988926426025
+20261210,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], false]",0.048830382529500206
+20261210,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[1.0, 1.0, 1.0], true]",0.05084197399564622
+20261210,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], false]",0.05040836437478502
+20261210,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[1.0, 10.0, 100.0], true]",0.051338679501648075
+20261210,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], false]",0.05204742475287599
+20261210,unseen_architecture,4,peak_W_max_1ms,hierarchy,"[[10.0, 10.0, 10.0], true]",0.055189788450226755
+20261210,unseen_architecture,4,peak_W_max_1ms,local,"""all""",0.07435212815099895
+20261210,unseen_architecture,4,peak_W_max_1ms,local,1,0.07435212815099895
+20261210,unseen_architecture,4,peak_W_max_1ms,local,3,0.07435212815099895
+20261210,unseen_architecture,4,peak_W_max_1ms,trees,1,0.053906215375598046
+20261210,unseen_architecture,4,peak_W_max_1ms,trees,3,0.05818626822832756
+20261210,unseen_architecture,4,peak_W_max_1ms,trees,5,0.058870298443796154

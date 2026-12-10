@@ -1,0 +1,114 @@
+=== 1. INT8 TRAINING DIAGNOSTICS (mode_a_configs_r7.csv) ===
+  Speedup (fp32_lat / int8_lat) by model & quant at 2400 MHz (or highest clock):
+    googlenet    int8-static  @224 2400: lat= 58.65ms P= 8.85W q_share=1.000 n_qmod= 64 speedup=1.61x P_ratio=0.871
+    mbv2         int8-static  @224 2400: lat= 18.15ms P= 8.58W q_share=1.000 n_qmod= 53 speedup=3.90x P_ratio=0.920
+    mbv3l        int8-static  @224 2400: lat= 20.78ms P= 8.16W q_share=1.000 n_qmod= 64 speedup=2.75x P_ratio=0.851
+    resnet18     int8-static  @224 2400: lat= 59.08ms P= 9.20W q_share=1.000 n_qmod= 21 speedup=1.27x P_ratio=0.842
+    resnet50     int8-static  @224 2400: lat=132.77ms P= 9.08W q_share=1.000 n_qmod= 54 speedup=1.73x P_ratio=0.898
+    shufv2       int8-static  @224 2400: lat= 19.20ms P= 8.62W q_share=1.000 n_qmod= 57 speedup=1.68x P_ratio=0.910
+    swins        int8-dynamic @224 2400: lat=435.89ms P= 9.81W q_share=0.655 n_qmod= 52 speedup=0.89x P_ratio=0.865
+    swint        int8-dynamic @224 2400: lat=249.91ms P= 9.70W q_share=0.657 n_qmod= 28 speedup=0.90x P_ratio=0.879
+    vitb16       int8-dynamic @224 2400: lat=561.07ms P=10.57W q_share=0.635 n_qmod= 25 speedup=0.90x P_ratio=0.832
+    vitb32       int8-dynamic @224 2400: lat=212.71ms P= 9.85W q_share=0.642 n_qmod= 25 speedup=1.20x P_ratio=0.947
+    yolo11n      int8-static  @640 2400: lat=196.29ms P= 9.38W q_share=0.991 n_qmod= 80 speedup=1.37x P_ratio=0.928
+    yolo11s      int8-static  @640 2400: lat=465.79ms P= 9.51W q_share=0.994 n_qmod= 80 speedup=1.33x P_ratio=0.903
+    yolo12n      int8-static  @640 2400: lat=325.50ms P= 9.33W q_share=0.868 n_qmod=119 speedup=1.04x P_ratio=0.924
+    yolov8n      int8-static  @640 2400: lat=212.16ms P= 9.24W q_share=1.000 n_qmod= 63 speedup=1.16x P_ratio=0.879
+    yolov8s      int8-static  @640 2400: lat=538.78ms P= 9.30W q_share=1.000 n_qmod= 63 speedup=1.11x P_ratio=0.852
+
+=== 2. SEEN-MODEL / LEAVE-ONE-CONFIG-OUT (LOCO) CONFORMAL QCF ANALYSIS (fp32 t=4) ===
+  fp32 t=4 rows: 105 (35 models); seen multi-config models: 23 (93 test configs)
+  LOCO fp32-t4 seen M1Ridge(a=1)      : qcf_by_model(K=23)=0.1426, qcf_by_row(K=93)=0.1295 | MdAPE=4.77% Max=25.53%
+    top-3 misses: shufv2x05@224@2400=+25.5%, vitb16@384@2400=-18.9%, yolo11s@320@2400=+17.0%
+  LOCO fp32-t4 seen M1Ridge(a=10)     : qcf_by_model(K=23)=0.2243, qcf_by_row(K=93)=0.2016 | MdAPE=5.61% Max=31.12%
+    top-3 misses: vitb16@384@2400=-31.1%, regnetx400@224@2400=+27.3%, vitb16@384@1500=-25.6%
+  LOCO fp32-t4 seen M3Factored(M1,M1) : qcf_by_model(K=23)=0.1426, qcf_by_row(K=93)=0.1295 | MdAPE=4.77% Max=25.53%
+    top-3 misses: shufv2x05@224@2400=+25.5%, vitb16@384@2400=-18.9%, yolo11s@320@2400=+17.0%
+  LOCO fp32-t4 seen M4Physics(b=1,mem): qcf_by_model(K=23)=0.2691, qcf_by_row(K=93)=0.2258 | MdAPE=9.60% Max=44.04%
+    top-3 misses: vitb16@384@1500=+44.0%, vitb16@288@1500=+38.4%, vitb32@224@2400=-36.8%
+    Approx M3C spec half_width_rel if seen qcf=1.0436: 35.13% (threshold 8.33%)
+    Approx M3C spec half_width_rel if seen qcf=0.4325: 12.95% (threshold 8.33%)
+    Approx M3C spec half_width_rel if seen qcf=0.2820: 8.31% (threshold 8.33%)
+    Approx M3C spec half_width_rel if seen qcf=0.2500: 7.35% (threshold 8.33%)
+    Approx M3C spec half_width_rel if seen qcf=0.1600: 4.70% (threshold 8.33%)
+    Approx M3C spec half_width_rel if seen qcf=0.1100: 3.24% (threshold 8.33%)
+
+=== 3. CLEAN POWER MODEL (S-LOMO CV + POST-HOC EXPLORATORY LOCKBOX6) ===
+  Roofline15 (alpha=0.1) S-LOMO: all Md=2.12% Max= 9.32% | i8 Md=2.28% Max= 9.32% | ViT Md=2.18% Max= 8.99% | qcf_P=0.0596
+  Roofline15 (alpha=0.3) S-LOMO: all Md=2.11% Max= 9.21% | i8 Md=2.23% Max= 9.21% | ViT Md=2.16% Max= 6.86% | qcf_P=0.0562
+  Roofline15 (alpha=0.5) S-LOMO: all Md=2.01% Max= 9.12% | i8 Md=2.19% Max= 9.12% | ViT Md=1.91% Max= 6.06% | qcf_P=0.0559
+  Roofline15 (alpha=1.0) S-LOMO: all Md=2.03% Max= 8.95% | i8 Md=2.20% Max= 8.95% | ViT Md=2.00% Max= 6.34% | qcf_P=0.0556
+  Roofline15 (alpha=2.0) S-LOMO: all Md=2.12% Max= 8.69% | i8 Md=2.23% Max= 8.69% | ViT Md=1.96% Max= 6.77% | qcf_P=0.0553
+
+  POST-HOC CHECK [exploratory (spent)] Predicted mean_P_W M4Physics vs Roofline15 on L6 configs:
+    L03 effb3       @300 fp32         1500: AI=  2.8 P_M4= 5.84W->Roof= 6.01W | cal_E_APE old= 2.10% -> new= 0.76% (calibrated)
+    L08 shufv2x20   @224 int8-static  1500: AI=  6.3 P_M4= 5.29W->Roof= 5.37W | cal_E_APE old= 0.25% -> new= 1.81% (refuse)
+    L11 vgg16       @224 fp32         1500: AI= 19.7 P_M4= 6.21W->Roof= 6.30W | cal_E_APE old= 0.01% -> new= 1.57% (calibrated)
+    L16 swinb       @224 fp32         1500: AI= 18.9 P_M4= 6.39W->Roof= 6.45W | cal_E_APE old= 3.05% -> new= 2.14% (wide)
+    L20 swint       @256 int8-dynamic 1500: AI= 20.6 P_M4= 5.66W->Roof= 5.77W | cal_E_APE old= 5.48% -> new= 3.78% (refuse)
+    L01 resnet101   @224 fp32         2000: AI= 14.0 P_M4= 8.59W->Roof= 8.41W | cal_E_APE old= 0.33% -> new= 2.37% (calibrated)
+    L06 resnet50    @288 fp32         2000: AI= 12.8 P_M4= 8.59W->Roof= 8.44W | cal_E_APE old= 1.54% -> new= 0.20% (calibrated)
+    L10 alexnet     @224 int8-dynamic 2000: AI=  3.0 P_M4= 7.38W->Roof= 6.91W | cal_E_APE old=13.21% -> new=18.73% (refuse)
+    L13 inceptionv3 @299 fp32         2000: AI= 21.0 P_M4= 8.75W->Roof= 8.53W | cal_E_APE old= 1.02% -> new= 1.48% (calibrated)
+    L15 swinv2s     @224 fp32         2000: AI= 16.4 P_M4= 9.07W->Roof= 8.86W | cal_E_APE old= 1.40% -> new= 3.74% (wide)
+    L18 maxvitt     @288 fp32         2000: AI=  7.5 P_M4= 8.83W->Roof= 8.45W | cal_E_APE old= 4.67% -> new= 0.25% (wide)
+    L02 regnety16   @224 fp32         2400: AI=  6.6 P_M4=10.06W->Roof= 9.94W | cal_E_APE old= 0.97% -> new= 2.08% (calibrated)
+    L04 wresnet50   @224 fp32         2400: AI= 18.6 P_M4=10.57W->Roof=10.80W | cal_E_APE old= 3.21% -> new= 1.14% (calibrated)
+    L05 yolo12s     @512 fp32         2400: AI= 10.4 P_M4=10.49W->Roof=10.35W | cal_E_APE old= 3.97% -> new= 2.54% (calibrated)
+    L07 resnext101  @224 int8-static  2400: AI= 19.8 P_M4= 9.25W->Roof= 9.59W | cal_E_APE old= 0.28% -> new= 3.99% (refuse)
+    L09 alexnet     @224 fp32         2400: AI=  2.8 P_M4=10.35W->Roof= 9.85W | cal_E_APE old=15.45% -> new= 9.89% (calibrated)
+    L12 vgg11       @224 int8-dynamic 2400: AI= 11.6 P_M4= 9.04W->Roof= 8.94W | cal_E_APE old=17.91% -> new=18.82% (refuse)
+    L14 inceptionv3 @299 int8-static  2400: AI= 28.5 P_M4= 9.43W->Roof= 9.67W | cal_E_APE old= 5.32% -> new= 8.00% (refuse)
+    L17 vitb16      @320 fp32         2400: AI= 43.5 P_M4=11.63W->Roof=13.30W | cal_E_APE old=13.42% -> new= 0.96% (wide)
+    L19 vitb32      @288 int8-dynamic 2400: AI= 25.2 P_M4= 9.91W->Roof=10.15W | cal_E_APE old= 2.34% -> new= 0.04% (refuse)
+
+=== 4. CLEAN LM LOMO MODELS (lm_table.csv n=50) + POST-HOC EXPLORATORY ===
+  OLS linear no-int [wb, wb*u, kvb, L] / [wb*u, res*u, L*u] : All Md=4.95% Max=27.18% (smollm2-135m int8-dynamic) | fp32 Md=4.67% Max=11.50% | i8d Md=8.31% Max=27.18%
+  Log-linear Ridge(a=0.5) [log_wb, log_L, u, kv_ratio]      : All Md=6.26% Max=21.28% (tinyllama-1.1b int8-dynamic) | fp32 Md=5.69% Max=14.60% | i8d Md=7.13% Max=21.28%
+  Physical NNLS+no-int [wb, kvb, wb*u] / [wb*u, res_fp32_part*u, kvb*u]: All Md=4.34% Max=27.18% (smollm2-135m int8-dynamic) | fp32 Md=3.54% Max= 9.44% | i8d Md=8.31% Max=27.18%
+
+  POST-HOC CHECK [exploratory (spent)] on lmhold_energy timed calibrated rows:
+    H01 danube3-500m fp32         s256 2400 prefill: P old=11.65W->new=12.87W | E APE old=12.86% -> new= 3.75% (peak@1.439=18.52W)
+    H01 danube3-500m fp32         s256 2400 decode : P old= 9.10W->new= 9.03W | E APE old= 1.56% -> new= 0.81% (peak@1.439=13.00W)
+    H02 danube3-500m int8-dynamic s256 2400 prefill: P old= 9.91W->new=10.26W | E APE old= 3.62% -> new= 0.22% (peak@1.439=14.77W)
+    H02 danube3-500m int8-dynamic s256 2400 decode : P old= 9.44W->new= 9.60W | E APE old= 1.49% -> new= 0.14% (peak@1.439=13.81W)
+    H03 danube3-500m fp32         s128 2000 prefill: P old= 9.61W->new= 9.84W | E APE old= 3.96% -> new= 1.64% (peak@1.439=14.16W)
+    H03 danube3-500m fp32         s128 2000 decode : P old= 7.67W->new= 7.63W | E APE old= 0.09% -> new= 0.55% (peak@1.439=10.99W)
+    H04 llama-160m   fp32         s256 2400 prefill: P old=11.65W->new=12.88W | E APE old=11.18% -> new= 1.79% (peak@1.439=18.53W)
+    H04 llama-160m   fp32         s256 2400 decode : P old= 9.10W->new= 9.04W | E APE old= 2.05% -> new= 1.33% (peak@1.439=13.01W)
+    H05 llama-160m   int8-dynamic s256 2400 prefill: P old= 9.91W->new=10.27W | E APE old= 1.94% -> new= 1.64% (peak@1.439=14.78W)
+    H05 llama-160m   int8-dynamic s256 2400 decode : P old= 9.45W->new= 9.60W | E APE old= 1.32% -> new= 3.03% (peak@1.439=13.82W)
+    H06 llama-160m   int8-dynamic s128 2000 prefill: P old= 8.13W->new= 8.10W | E APE old= 1.57% -> new= 1.20% (peak@1.439=11.65W)
+    H06 llama-160m   int8-dynamic s128 2000 decode : P old= 7.82W->new= 7.86W | E APE old= 3.47% -> new= 4.07% (peak@1.439=11.32W)
+    H07 qwen3-0.6b   fp32         s256 2400 prefill: P old=11.64W->new=12.88W | E APE old=12.90% -> new= 3.63% (peak@1.439=18.54W)
+    H07 qwen3-0.6b   fp32         s256 2400 decode : P old= 9.11W->new= 9.05W | E APE old= 1.54% -> new= 0.89% (peak@1.439=13.03W)
+    H08 qwen3-0.6b   int8-dynamic s256 2400 prefill: P old= 9.91W->new=10.28W | E APE old= 3.34% -> new= 0.27% (peak@1.439=14.79W)
+    H08 qwen3-0.6b   int8-dynamic s256 2400 decode : P old= 9.45W->new= 9.62W | E APE old= 0.40% -> new= 2.16% (peak@1.439=13.84W)
+    H09 qwen3-0.6b   int8-dynamic s128 2000 prefill: P old= 8.12W->new= 8.10W | E APE old= 0.56% -> new= 0.24% (peak@1.439=11.65W)
+    H09 qwen3-0.6b   int8-dynamic s128 2000 decode : P old= 7.82W->new= 7.87W | E APE old= 0.72% -> new= 1.34% (peak@1.439=11.33W)
+    H10 gemma-3-1b   fp32         s256 2400 prefill: P old=11.65W->new=12.86W | E APE old=13.63% -> new= 4.74% (peak@1.439=18.50W)
+    H10 gemma-3-1b   fp32         s256 2400 decode : P old= 9.09W->new= 9.02W | E APE old= 1.93% -> new= 2.71% (peak@1.439=12.98W)
+    H11 gemma-3-1b   int8-dynamic s256 2400 prefill: P old= 9.92W->new=10.25W | E APE old= 4.61% -> new= 1.43% (peak@1.439=14.75W)
+    H11 gemma-3-1b   int8-dynamic s256 2400 decode : P old= 9.43W->new= 9.59W | E APE old= 6.96% -> new= 5.46% (peak@1.439=13.80W)
+    H12 gemma-3-1b   fp32         s128 2000 prefill: P old= 9.61W->new= 9.83W | E APE old= 4.28% -> new= 2.03% (peak@1.439=14.15W)
+    H12 gemma-3-1b   fp32         s128 2000 decode : P old= 7.67W->new= 7.63W | E APE old= 1.41% -> new= 1.90% (peak@1.439=10.98W)
+
+=== 5. PEAK COVERAGE ORDER-STATISTIC ARITHMETIC (peak_model.csv & lmhold_peaks) ===
+  regnet (n_cells=7, q=0.90)    : q=0.90 rank 7/7 => Beta-Binom future miss E[miss]=12.5%, E[cov]=87.5%
+  swin (n_cells=11)             : q=0.90 rank 10/11 => Beta-Binom future miss E[miss]=16.7%, E[cov]=83.3%
+  vit (n_cells=17)              : q=0.90 rank 16/17 => Beta-Binom future miss E[miss]=11.1%, E[cov]=88.9%
+  resnet                        : q=0.90 rank 33/36 => Beta-Binom future miss E[miss]=10.8%, E[cov]=89.2%
+  pooled * (n=335)              : q=0.90 rank 302/335 => Beta-Binom future miss E[miss]=10.1%, E[cov]=89.9%
+  With mean_P_W random prediction error N(0, sig_P=3%): upper-tail P(peak_true > pred_P * r_q)
+    nominal q=0.900 (z=1.28) with sig_r=0.08, sig_P=0.03 -> effective cov=88.5%
+    nominal q=0.900 (z=1.28) with sig_r=0.08, sig_P=0.05 -> effective cov=86.1%
+    nominal q=0.900 (z=1.28) with sig_r=0.10, sig_P=0.06 -> effective cov=86.4%
+    nominal q=0.950 (z=1.64) with sig_r=0.08, sig_P=0.03 -> effective cov=93.8%
+    nominal q=0.950 (z=1.64) with sig_r=0.08, sig_P=0.05 -> effective cov=91.8%
+    nominal q=0.950 (z=1.64) with sig_r=0.10, sig_P=0.06 -> effective cov=92.1%
+    nominal q=0.975 (z=1.96) with sig_r=0.08, sig_P=0.03 -> effective cov=96.7%
+    nominal q=0.975 (z=1.96) with sig_r=0.08, sig_P=0.05 -> effective cov=95.2%
+    nominal q=0.975 (z=1.96) with sig_r=0.10, sig_P=0.06 -> effective cov=95.4%
+    nominal q=0.990 (z=2.33) with sig_r=0.08, sig_P=0.03 -> effective cov=98.5%
+    nominal q=0.990 (z=2.33) with sig_r=0.08, sig_P=0.05 -> effective cov=97.6%
+    nominal q=0.990 (z=2.33) with sig_r=0.10, sig_P=0.06 -> effective cov=97.7%

@@ -1,0 +1,19 @@
+{
+  "schema": "r9-full-training-followup-1",
+  "recorded_utc": "2026-12-08T04:32:53.965806+00:00",
+  "status": "The one allowed exploratory follow-up, after inspecting the bounded screen. Not independent confirmation.",
+  "motivation": "The point fits reserve about a quarter of outer-training architectures/configurations for separate calibration, and the remaining worst energy miss varies with calibration membership. Test data-efficient fitting without changing the excluded outer-test cells. No causal claim is made that calibration withholding alone caused the errors.",
+  "inputs_sha256": {
+    "point_predictions.csv": "065add6e03a2b48e2d0d9dd4d6107b0af7ef4f95c0d98458e8d7a3aaabe3f855",
+    "interval_predictions.csv": "5557548f07a8b30ff805f6963b4628a6423bb87d81df875bcc78a595c4917a6e",
+    "split_audit.json": "c101c71dc7f6a61eb3c68cee2890d3945bab6e19a6c2c9bfd9b8add457c2093f"
+  },
+  "models": "Fixed physical-anchor residual GP for energy and power (Matern nu1.5, length3, noise .1, training-normalized residuals); fixed raw hierarchy peak center (penalties1/1/1, clock slopes enabled). No new feature or parameter search.",
+  "baseline_control": "Also refit R8 point forms on the full outer-training pool so data-volume gains can be separated from modeling gains. Preserve original R8 upper-envelope controls.",
+  "training": "Combine proper-fit and calibration partitions inside each original outer split; outer-test groups remain excluded. Fit a fixed point model on the whole outer-training pool.",
+  "uncertainty": "Fit the same fixed learner after leaving out each architecture (unseen case) or each configuration (known/forward cases). Compute max normalized residual over the omitted group; use that group-specific refit to predict each outer-test cell. Form jackknife+-style bounds from finite-sample lower/upper order statistics with tail alpha .05. GP scales use its proper-refit posterior standard deviation in log residual units, floored at .001. Peak scale is constant and bound one-sided. No outer-test targets enter these fits or ranks.",
+  "theory_limit": "Ordinary jackknife+ theory is for exchangeable samples and a symmetric learner. This grouped, normalized adaptation and temporal-shift application are assessed empirically; no automatic finite-sample whole-architecture or conditional-coverage guarantee is claimed.",
+  "source": "https://arxiv.org/abs/1905.02928",
+  "deduplication": "The full-training unseen-architecture jobs are identical across split seeds once calibration is reintegrated; run those five outer test folds once. Keep all fifteen known-configuration jobs and three forward-day jobs: 23 distinct jobs total. Compare baseline_full and fixed_full on the same test groups.",
+  "stopping": "No more modeling follow-ups after this. Report gains, losses, seed variation, complete-group coverage and tails. No deployment, threshold change, or confirmatory pass."
+}

@@ -1,0 +1,20 @@
+{
+  "verified_utc": "2026-12-08T19:36:36.893648+00:00",
+  "pi": "maccpi@192.168.0.243",
+  "remote_directory": "/home/maccpi/r11-swiglu",
+  "local_directory": "/home/macc-2026/pi-power-data/r11-swiglu",
+  "raw_sha256": {
+    "train.jsonl": "3823c736d3229348d7afcf98cca0e0df2d5968581e8091aa8fe977119f030cd7",
+    "test.jsonl": "5701ed0eb11680391bafe78287dc1574c0c891ad1dcece0b574e0c6aa74ed8bd"
+  },
+  "rig_end_state": {
+    "r11_jobs_running": false,
+    "cpu_mhz": 1500,
+    "wifi": "down",
+    "throttled": "0x0",
+    "continuous_monsoon_recording": true,
+    "recording_vout_V": 5.4,
+    "recording_hz_approx": 4992,
+    "recorder_dropped": 0
+  }
+}

@@ -1,0 +1,21 @@
+{
+ "name": "G3",
+ "phases": [
+  {
+   "kind": "idle",
+   "duration_s": 30
+  },
+  {
+   "kind": "generate",
+   "model": "hf-config:llama-160m",
+   "prompt_tokens": 256,
+   "new_tokens": 128,
+   "requests": 3,
+   "gap_s": 5
+  },
+  {
+   "kind": "idle",
+   "duration_s": 60
+  }
+ ]
+}

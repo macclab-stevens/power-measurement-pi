@@ -51,8 +51,8 @@ def cpu_key(row) -> str:
 
 
 def _primary(cat: pd.DataFrame, qc: pd.DataFrame | None) -> pd.DataFrame:
-    """Training cells (never lockbox), QC-primary ones only if qc is given."""
-    cat = data.training_cells(cat)
+    """R1-R6 training cells (never lockbox, never v7), QC-primary ones only if qc is given."""
+    cat = data.r6_cells(cat)
     if qc is None:
         return cat
     return cat[cat["cell_id"].isin(qc.loc[qc["primary"].astype(bool), "cell_id"])]

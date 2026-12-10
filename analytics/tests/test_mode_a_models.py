@@ -1,5 +1,6 @@
 """Mode A candidates and the novelty distance, on synthetic frames."""
 import itertools
+import json
 
 import numpy as np
 import pandas as pd
@@ -292,6 +293,8 @@ M3_SPEC = {"latency": {"name": "M1Ridge", "params": {"alpha": 1.0}},
 
 def all_runs():
     for name in mm.CANDIDATES:
+        if name == "M6OpSum":      # latency only, fits per-op profile frames and needs an op-graph store: tested on its own below
+            continue
         yield name, (M3_SPEC if name == "M3Factored" else {})
 
 
@@ -521,11 +524,14 @@ def test_family_of_and_table():
     assert mm.family_of("yolo11s") == "yolo" and mm.family_of("effb0") == "mobile" and mm.family_of("mbv3") == "mobile"
     assert mm.family_of("maxvitt") == "maxvit" and mm.family_of("swins") == "swin"
     assert mm.family_of("never_seen") == "never_seen"
-    assert sum(f == "yolo" for f in mm.FAMILY.values()) == 10 and sum(f == "mobile" for f in mm.FAMILY.values()) == 12
+    r8_holdout2 = {"resnet152", "wresnet101", "mnasnet13", "vgg19", "swinv2b", "vitl16", "yolo11n-seg"}                     # R8 Task 3 adds the holdout-2 labels
+    fam = {k: v for k, v in mm.FAMILY.items() if k not in r8_holdout2}
+    assert sum(f == "yolo" for f in fam.values()) == 10 and sum(f == "mobile" for f in fam.values()) == 14
     assert mm.family_of("regnety800") == "regnet" and mm.family_of("vitl32") == "vit"
     assert mm.family_of("densenet121") == "densenet121"     # lockbox 4 unseen family: its own
     assert mm.family_of("squeezenet10") == mm.family_of("squeezenet11") == "squeezenet"
-    assert set(mm.FAMILY.values()) == {"yolo", "mobile", "resnet", "convnext", "vit", "swin", "maxvit", "regnet", "squeezenet"}
+    assert set(mm.FAMILY.values()) == {"yolo", "mobile", "resnet", "convnext", "vit", "swin", "maxvit", "regnet", "squeezenet",
+                                    "vgg", "inception", "alexnet"}      # the last three: lockbox 6 unseen families (Phase 7 P7-1)
 
 
 def test_family_offsets_are_shrunken_sums_of_per_model_means():
@@ -596,3 +602,376 @@ def test_m5_is_deterministic_and_registered():
         mm.grid_for(mm.GRIDS, "M5Pooled", "energy_mJ")
     with pytest.raises(ValueError):
         mm.M5Pooled().fit(df, "latency_ms", {"lam": -1.0})
+
+
+# ---- M6OpSum (R7 Task 8b): latency as a sum of per-op costs ---------------------------------------
+import opdata  # noqa: E402
+
+TRUE = {"conv_kxk": (2.0e-9, 3.0e-10, 4.0e-4), "act": (0.0, 5.0e-10, 1.0e-4)}   # (a flops, b bytes, c calls), per ms at 1 GHz
+DISPATCH = 2.0e-4                                                               # ms per call at 1 GHz
+
+
+def _op_rows(i):
+    """Op rows of synthetic model i: shapes of (flops, bytes, calls) differ across ops and models so the NNLS is identified."""
+    rows = []
+    for j in range(6):
+        cls = "conv_kxk" if j % 2 == 0 else "act"
+        rows.append({"name": f"aten::{cls}{j}", "input_shapes": "", "op_class": cls, "calls": float(1 + (i + j) % 5),
+                     "flops": 0.0 if cls == "act" else 1e8 * (1 + j * 1.7 + i * 0.9) ** 1.3,
+                     "bytes": 1e6 * (1 + (j * 3 + i * 7) % 11), "flops_": 0})
+    return pd.DataFrame(rows).drop(columns="flops_")
+
+
+def _op_time(r, ghz, threads, beta):
+    a, b, c = TRUE[r["op_class"]]
+    return (a * r["flops"] / threads ** beta + b * r["bytes"] + c * r["calls"]) / ghz
+
+
+def synth_profiles(models=("m0", "m1", "m2"), beta=1.0, clocks=(1500, 2400), threads=4):
+    frames = []
+    for i, m in enumerate(models):
+        ops = _op_rows(opdata_index(m))
+        for mhz in clocks:
+            g = mhz / 1000.0
+            f = ops.copy()
+            f["time_ms"] = [_op_time(r, g, threads, beta) for _, r in f.iterrows()]
+            tc = float(f["calls"].sum())
+            f = pd.concat([f, pd.DataFrame([{"name": "dispatch", "input_shapes": "", "op_class": "dispatch", "calls": 0.0,
+                                             "flops": 0.0, "bytes": 0.0, "time_ms": DISPATCH * tc / g}])], ignore_index=True)
+            f["profile_id"] = f"{m}_{mhz}"
+            f["base_model"], f["imgsz"], f["clock_mhz"], f["threads"], f["quant"] = m, 224, mhz, threads, "fp32"
+            f["total_calls"] = tc
+            f["latency_ms"] = f["time_ms"].sum()
+            frames.append(f)
+    return pd.concat(frames, ignore_index=True)
+
+
+def opdata_index(m):
+    return int(m.lstrip("m"))
+
+
+class FakeStore:
+    """The OpGraphStore interface over {(base_model, imgsz, quant): op rows}."""
+
+    def __init__(self, graphs):
+        self.graphs = graphs
+
+    def has(self, m, s, q="fp32"):
+        return (m, int(s), q) in self.graphs
+
+    def get(self, m, s, q="fp32"):
+        return self.graphs[(m, int(s), q)].copy()
+
+
+def true_latency(i, ghz, threads, beta):
+    ops = _op_rows(i)
+    return sum(_op_time(r, ghz, threads, beta) for _, r in ops.iterrows()) + DISPATCH * ops["calls"].sum() / ghz
+
+
+def test_m6_nnls_recovers_known_costs_and_predicts_an_unseen_graph():
+    train = synth_profiles(("m0", "m1", "m2"))
+    m = mm.M6OpSum().fit(train, "latency_ms", {"beta": 1.0})
+    for cls, (a, b, c) in TRUE.items():
+        np.testing.assert_allclose(m.coef_[cls], [a, b, c], rtol=1e-6, atol=1e-12)
+    assert m.dispatch_coef_ == pytest.approx(DISPATCH, rel=1e-6)
+    store = FakeStore({("m7", 224, "fp32"): _op_rows(7)})
+    test = pd.DataFrame({"base_model": ["m7", "m7", "m7", "nogr"], "imgsz": [224] * 4, "threads": [4, 4, 4, 4],
+                         "cpu_ghz": [1.5, 2.4, 2.0, 2.4]})
+    p = mm.M6OpSum(store).fit(train, "latency_ms", {"beta": 1.0}).predict(test)
+    np.testing.assert_allclose(p[:3], [true_latency(7, g, 4, 1.0) for g in (1.5, 2.4, 2.0)], rtol=1e-6)
+    assert np.isnan(p[3])                                   # no op graph for that (model, imgsz): NaN, not a guess
+
+
+def test_m6_threads_enter_flops_term_as_threads_to_minus_beta():
+    train = synth_profiles(("m0", "m1", "m2"), beta=0.5, threads=1)           # fitted at one thread, so beta is exact at threads 1
+    store = FakeStore({("m7", 224, "fp32"): _op_rows(7)})
+    test = pd.DataFrame({"base_model": ["m7"], "imgsz": [224], "threads": [4], "cpu_ghz": [2.4]})
+    p = mm.M6OpSum(store).fit(train, "latency_ms", {"beta": 0.5}).predict(test)
+    assert p[0] == pytest.approx(true_latency(7, 2.4, 4, 0.5), rel=1e-6)
+    q = mm.M6OpSum(store).fit(train, "latency_ms", {"beta": 1.0}).predict(test)
+    assert q[0] < p[0]                                                          # a larger beta speeds up more threads
+
+
+def test_m6_quant_selects_the_graph_and_unknown_quant_is_nan():
+    store = FakeStore({("m7", 224, "fp32"): _op_rows(7)})
+    test = pd.DataFrame({"base_model": ["m7", "m7"], "imgsz": [224, 224], "threads": [4, 4], "cpu_ghz": [2.4, 2.4],
+                         "quant": ["fp32", "int8-static"]})
+    p = mm.M6OpSum(store).fit(synth_profiles(), "latency_ms", {}).predict(test)
+    assert np.isfinite(p[0]) and np.isnan(p[1])
+
+
+def test_m6_contract_latency_only_fit_first_store_needed_no_mutation():
+    train = synth_profiles()
+    before = train.copy(deep=True)
+    test = pd.DataFrame({"base_model": ["m7"], "imgsz": [224], "threads": [4], "cpu_ghz": [2.4]})
+    with pytest.raises(ValueError):
+        mm.M6OpSum(FakeStore({})).predict(test)                                  # before fit
+    for target in ("energy_mJ", "mean_P_W"):
+        with pytest.raises(ValueError):
+            mm.M6OpSum(FakeStore({})).fit(train, target, {})
+    m = mm.M6OpSum().fit(train, "latency_ms", {})
+    assert m.fit(train, "latency_ms", {}) is m
+    pd.testing.assert_frame_equal(train, before)
+    with pytest.raises(ValueError):
+        m.predict(test)                                                          # no op-graph store injected
+    with pytest.raises(ValueError):
+        mm.M6OpSum().fit(train.iloc[0:0], "latency_ms", {})
+
+
+def test_m6_registered_without_joining_any_selection():
+    import mode_a
+    assert mm.CANDIDATES["M6OpSum"] is mm.M6OpSum and set(mm.CANDIDATES) == set(mm.GRIDS)
+    assert [g["beta"] for g in mm.GRIDS["M6OpSum"]["latency_ms"]] == [0.5, 0.75, 1.0]
+    for names in mode_a.CANDIDATES_BY_TARGET.values():
+        assert "M6OpSum" not in names                                            # AUTO / AUTO_R6 selections are untouched
+    with pytest.raises(ValueError):
+        mm.grid_for(mm.GRIDS, "M6OpSum", "energy_mJ")
+
+
+def test_m6_reports_op_classes_without_a_fitted_coefficient():
+    """Fix 1: a class absent from training still costs 0 (numeric prediction), but is reported per row and by a helper."""
+    odd = pd.concat([_op_rows(7), pd.DataFrame([{"name": "aten::weird", "input_shapes": "", "op_class": "other", "calls": 5.0,
+                                                 "flops": 1e9, "bytes": 1e6}]),
+                     pd.DataFrame([{"name": "aten::z", "input_shapes": "", "op_class": "pool", "calls": 0.0, "flops": 0.0,
+                                    "bytes": 0.0}])], ignore_index=True)     # an all-zero row of an unseen class is no use
+    store = FakeStore({("m7", 224, "fp32"): _op_rows(7), ("m8", 224, "fp32"): odd})
+    m = mm.M6OpSum(store).fit(synth_profiles(), "latency_ms", {})
+    assert m.unseen_classes(odd) == ["other"] and m.unseen_classes(_op_rows(7)) == []
+    test = pd.DataFrame({"base_model": ["m7", "m8", "nogr"], "imgsz": [224] * 3, "threads": [4] * 3, "cpu_ghz": [2.4] * 3})
+    p = m.predict(test)
+    assert m.unseen_classes_ == [[], ["other"], []] and np.isfinite(p[:2]).all() and np.isnan(p[2])
+    assert p[1] - p[0] == pytest.approx(m.dispatch_coef_ * 5.0 / 2.4)    # the unseen class itself adds 0 (only its calls' dispatch)
+
+
+def test_m6_warns_once_about_training_rows_with_a_non_finite_clock():
+    tr = synth_profiles()
+    tr.loc[tr.index[:3], "clock_mhz"] = np.nan
+    with pytest.warns(UserWarning, match="3 training rows"):
+        m = mm.M6OpSum().fit(tr, "latency_ms", {})
+    assert m.n_dropped_ == 3
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        mm.M6OpSum().fit(synth_profiles(), "latency_ms", {})             # a clean frame does not warn
+
+
+# ---- M6OpSum options (R7 Task 8c): weight, clock_free, refine, ai_split, roofline, out_term ---------------------------------
+def _frames(graphs, clocks, time_fn, disp_fn=lambda calls, g: 0.0, threads=4):
+    """Profile frames (the load_profiles columns M6OpSum reads) of synthetic op graphs {model: rows}: time_fn(ops, ghz, threads)
+    -> per-op times, disp_fn(total_calls, ghz) -> the dispatch row's time."""
+    frames = []
+    for m, ops in graphs.items():
+        for mhz in clocks:
+            g = mhz / 1000.0
+            f = ops.copy()
+            f["time_ms"] = np.asarray(time_fn(f, g, threads), float)
+            tc = float(f["calls"].sum())
+            f = pd.concat([f, pd.DataFrame([{"name": "dispatch", "input_shapes": "", "op_class": "dispatch", "calls": 0.0,
+                                             "flops": 0.0, "bytes": 0.0, "time_ms": disp_fn(tc, g)}])], ignore_index=True)
+            f["profile_id"], f["base_model"], f["imgsz"], f["clock_mhz"], f["threads"], f["quant"] = f"{m}_{mhz}", m, 224, mhz, threads, "fp32"
+            f["total_calls"], f["latency_ms"] = tc, f["time_ms"].sum()
+            frames.append(f)
+    return pd.concat(frames, ignore_index=True)
+
+
+def _cfg(model, ghz, threads=4):
+    return pd.DataFrame({"base_model": [model], "imgsz": [224], "threads": [threads], "cpu_ghz": [ghz]})
+
+
+def test_m6_model_weighting_is_relative_and_gives_every_model_the_same_weight():
+    """weight "model": each row (ops and dispatch) weighs 1 / (latency of its profile x sqrt(profiles of its model)), so a big
+    model no longer sets every coefficient; the NNLS then has the weighted closed form on a one-column class."""
+    act = lambda b: pd.DataFrame([{"name": "aten::relu", "input_shapes": "", "op_class": "act", "calls": 0.0, "flops": 0.0,  # noqa: E731
+                                   "bytes": b}])
+    per_byte = {"m0": 2e-6, "m1": 1e-6}                                      # conflicting costs: the fit must compromise
+    tr = pd.concat([_frames({m: act(b)}, (1000, 2000), lambda o, g, T, m=m: o["bytes"] * per_byte[m] / g)
+                    for m, b in (("m0", 1e6), ("m1", 1e3))], ignore_index=True)
+    w = mm.M6OpSum.row_weights(tr)
+    n_prof = tr.groupby("base_model")["profile_id"].transform("nunique")
+    np.testing.assert_allclose(w, 1.0 / (tr["latency_ms"] * np.sqrt(n_prof)))
+    ops = tr[tr["op_class"] == "act"]
+    x, y, wo = ops["bytes"] / (ops["clock_mhz"] / 1000), ops["time_ms"], w[ops.index]
+    m = mm.M6OpSum().fit(tr, "latency_ms", {"weight": "model"})
+    assert m.coef_["act"][1] == pytest.approx(float((wo**2 * x * y).sum() / (wo**2 * x * x).sum()), rel=1e-9)
+    u = mm.M6OpSum().fit(tr, "latency_ms", {})
+    assert u.coef_["act"][1] == pytest.approx(float((x * y).sum() / (x * x).sum()), rel=1e-9)
+    assert u.coef_["act"][1] == pytest.approx(2e-6, rel=1e-3)                # unweighted: the big model's cost
+    # relative errors, each model once: min (c/2e-6 - 1)^2 + (c/1e-6 - 1)^2 -> c = (1/2e-6 + 1/1e-6) / (1/2e-6^2 + 1/1e-6^2)
+    assert m.coef_["act"][1] == pytest.approx(1.2e-6, rel=1e-6)
+    with pytest.raises(ValueError):
+        mm.M6OpSum().fit(tr, "latency_ms", {"weight": "rows"})
+    with pytest.raises(ValueError):
+        mm.M6OpSum().fit(tr, "latency_ms", {"wieght": "model"})              # an unknown option is an error, not a no-op
+
+
+TRUE_FREE = {"conv_kxk": (1.0e-9, 1.0e-10, 1.0e-4), "act": (0.0, 2.0e-10, 5.0e-5)}   # clock-free part, ms per unit
+DISPATCH_FREE = 1.0e-4
+
+
+def _clock_time(o, g, T, beta=1.0):
+    t = []
+    for _, r in o.iterrows():
+        a, b, c = TRUE[r["op_class"]]
+        a0, b0, c0 = TRUE_FREE[r["op_class"]]
+        t.append((a * r["flops"] / T ** beta + b * r["bytes"] + c * r["calls"]) / g
+                 + a0 * r["flops"] / T ** beta + b0 * r["bytes"] + c0 * r["calls"])
+    return t
+
+
+def test_m6_clock_free_twins_fit_a_latency_that_does_not_scale_as_one_over_ghz():
+    graphs = {f"m{i}": _op_rows(i) for i in range(4)}
+    disp = lambda calls, g: DISPATCH * calls / g + DISPATCH_FREE * calls   # noqa: E731
+    tr = _frames(graphs, (1500, 2000, 2400), _clock_time, disp)
+    store = FakeStore({("m7", 224, "fp32"): _op_rows(7)})
+    m7 = _op_rows(7)
+    truth = lambda g: float(np.sum(_clock_time(m7, g, 4))) + disp(m7["calls"].sum(), g)   # noqa: E731
+    m = mm.M6OpSum(store).fit(tr, "latency_ms", {"clock_free": True})
+    for g in (1.2, 1.8, 2.4):
+        assert m.predict(_cfg("m7", g))[0] == pytest.approx(truth(g), rel=1e-6)
+    assert m.dispatch_coef_ == pytest.approx(DISPATCH, rel=1e-6) and m.dispatch_coef_free_ == pytest.approx(DISPATCH_FREE, rel=1e-6)
+    assert len(m.coef_["conv_kxk"]) == 6                                       # three 1/GHz columns and their clock-free twins
+    base = mm.M6OpSum(store).fit(tr, "latency_ms", {})
+    assert abs(base.predict(_cfg("m7", 1.2))[0] / truth(1.2) - 1) > 0.02       # all-1/GHz cannot fit it
+
+
+def _refine_graph(i):
+    """Ops of every refined class with sizes that vary by model i (shapes do not matter, the name decides)."""
+    r = [("aten::silu_", "act", 2 + i % 3, 0.0, 4e5 * (1 + i)), ("aten::view", "memory", 10 + i, 0.0, 3e5 * (2 + i % 2)),
+         ("aten::cat", "memory", 3 + i % 2, 0.0, 0.0), ("aten::contiguous", "memory", 2.0, 0.0, 2e5 * (1 + (i * 3) % 4)),
+         ("aten::max_pool2d", "pool", 1.0 + i % 2, 0.0, 5e5 * (1 + i)), ("aten::adaptive_avg_pool2d", "pool", 4.0 + i, 0.0, 1e4 * (1 + i % 3)),
+         ("aten::_native_multi_head_attention", "attention", 1.0, 3e8 * (1 + i), 2e6 * (1 + i % 2)),
+         ("aten::linear", "matmul", 3.0, 1e8 * (2 + i % 3), 1e6 * (1 + i)), ("aten::einsum", "matmul", 2.0 + i % 2, 0.0, 0.0)]
+    return pd.DataFrame([{"name": n, "input_shapes": "", "op_class": c, "calls": float(k), "flops": float(f), "bytes": float(b)}
+                         for n, c, k, f, b in r])
+
+
+REFINED_TRUE = {"act": (0, 1e-9, 0), "memory_view": (0, 0, 5e-3), "memory_cat": (0, 4e-9, 0), "memory_copy": (0, 3e-9, 1e-3),
+                "pool_window": (0, 2e-9, 2e-2), "pool_global": (0, 1e-9, 1e-3), "matmul": (2e-8, 1e-9, 1e-3), "matmul_opaque": (0, 0, 0.5)}
+
+
+def _refined_time(o, g, T):
+    r = opdata.refine_ops(o)
+    return [(REFINED_TRUE[c][0] * f / T + REFINED_TRUE[c][1] * b + REFINED_TRUE[c][2] * k) / g
+            for c, f, b, k in zip(r["op_class"], r["flops"], r["bytes"], r["calls"])]
+
+
+def test_m6_refine_fits_and_predicts_on_the_refined_classes():
+    graphs = {f"m{i}": _refine_graph(i) for i in range(5)}
+    tr = _frames(graphs, (1500, 2400), _refined_time)
+    store = FakeStore({("m7", 224, "fp32"): _refine_graph(7), ("m8", 224, "fp32"): _refine_graph(8).iloc[:-1]})
+    m = mm.M6OpSum(store).fit(tr, "latency_ms", {"refine": True})
+    assert set(m.coef_) == set(REFINED_TRUE)                                  # no memory / pool / attention class is left
+    for model in ("m7", "m8"):
+        truth = float(np.sum(_refined_time(store.get(model, 224), 2.0, 4)))
+        assert m.predict(_cfg(model, 2.0))[0] == pytest.approx(truth, rel=1e-6)
+    base = mm.M6OpSum(store).fit(tr, "latency_ms", {})
+    truth7 = float(np.sum(_refined_time(_refine_graph(7), 2.0, 4)))
+    assert abs(base.predict(_cfg("m7", 2.0))[0] / truth7 - 1) > 1e-3        # the unrefined classes cannot reproduce it
+    no_einsum = _frames({k: g.iloc[:-1] for k, g in graphs.items()}, (1500, 2400), _refined_time)
+    m2 = mm.M6OpSum(store).fit(no_einsum, "latency_ms", {"refine": True})
+    assert m2.unseen_classes(_refine_graph(7)) == ["matmul_opaque"]           # unseen_classes sees the refined classes
+    m2.predict(_cfg("m7", 2.0))
+    assert m2.unseen_classes_ == [["matmul_opaque"]]
+
+
+def _mm_graph(i):
+    """matmul ops on both sides of AI 32 (flops / bytes), sizes varying by model."""
+    rows = []
+    for j in range(4):
+        b = 1e6 * (1 + (i + j) % 3)
+        ai = (4.0, 16.0, 64.0, 256.0)[j] * (1 + 0.1 * i)
+        rows.append({"name": "aten::linear", "input_shapes": "", "op_class": "matmul", "calls": 1.0 + j % 2, "flops": ai * b, "bytes": b})
+    return pd.DataFrame(rows)
+
+
+def test_m6_ai_split_gives_each_intensity_bin_its_own_coefficients():
+    cost = {True: (5e-8, 1e-9, 0.0), False: (1e-8, 0.0, 1e-3)}                  # (a, b, c) for AI < 32 and AI >= 32
+    tm = lambda o, g, T: [(cost[f / b < 32][0] * f / T + cost[f / b < 32][1] * b + cost[f / b < 32][2] * k) / g  # noqa: E731
+                          for f, b, k in zip(o["flops"], o["bytes"], o["calls"])]
+    tr = _frames({f"m{i}": _mm_graph(i) for i in range(4)}, (1500, 2400), tm)
+    store = FakeStore({("m7", 224, "fp32"): _mm_graph(7)})
+    m = mm.M6OpSum(store).fit(tr, "latency_ms", {"ai_split": 32.0})
+    assert set(m.coef_) == {"matmul_lo", "matmul_hi"}
+    np.testing.assert_allclose(m.coef_["matmul_lo"], cost[True], rtol=1e-6, atol=1e-12)
+    np.testing.assert_allclose(m.coef_["matmul_hi"], cost[False], rtol=1e-6, atol=1e-12)
+    assert m.predict(_cfg("m7", 2.0))[0] == pytest.approx(float(np.sum(tm(_mm_graph(7), 2.0, 4))), rel=1e-6)
+    assert m.unseen_classes(_mm_graph(7)) == []
+    with pytest.raises(ValueError):
+        mm.M6OpSum().fit(tr, "latency_ms", {"ai_split": -1.0})
+
+
+def _roof(f, b, g, T, beta=1.0):
+    return np.maximum(f / (mm.M6OpSum.PEAK_FLOP_PER_CYCLE * 1e6 * g * T ** beta), b / (mm.M6OpSum.DRAM_BYTES_PER_S / 1e3))
+
+
+def test_m6_roofline_column_is_evaluated_per_op_then_summed():
+    k = 2.5
+    tm = lambda o, g, T: k * _roof(o["flops"].to_numpy(float), o["bytes"].to_numpy(float), g, T)   # noqa: E731
+    tr = _frames({f"m{i}": _mm_graph(i) for i in range(4)}, (1500, 2400), tm)
+    m = mm.M6OpSum().fit(tr, "latency_ms", {"roofline": True})
+    assert len(m.coef_["matmul"]) == 4 and m.coef_["matmul"][3] == pytest.approx(k, rel=1e-6)
+    # one compute-bound and one memory-bound op: the sum of their roofline times, not the roofline of the summed features
+    two = pd.DataFrame([{"name": "aten::linear", "input_shapes": "", "op_class": "matmul", "calls": 1.0, "flops": 1e10, "bytes": 1e3},
+                        {"name": "aten::linear", "input_shapes": "", "op_class": "matmul", "calls": 1.0, "flops": 1e3, "bytes": 1e9}])
+    m.store = FakeStore({("m9", 224, "fp32"): two})
+    want = k * float(_roof(two["flops"].to_numpy(float), two["bytes"].to_numpy(float), 2.0, 4).sum())
+    assert m.predict(_cfg("m9", 2.0))[0] == pytest.approx(want, rel=1e-6)
+    assert want > k * float(_roof(two["flops"].sum(), two["bytes"].sum(), 2.0, 4)) * 1.5
+
+
+def _conv_graph(i):
+    """conv2d rows with real shapes, so gemm_k reads K = C_in x kh x kw from the weight."""
+    rows = []
+    for j, (cin, kk) in enumerate(((3, 3), (16, 1), (64, 3), (256, 1))):
+        cout, hw = 16 * (1 + (i + j) % 4), 8 * (1 + (i + 2 * j) % 3)
+        s = json.dumps([[1, cin, hw, hw], [cout, cin, kk, kk], [cout], [], [], [], []])
+        flops = 2.0 * cout * hw * hw * cin * kk * kk
+        rows.append({"name": "aten::conv2d", "input_shapes": s, "op_class": "conv_1x1" if kk == 1 else "conv_kxk", "calls": 1.0,
+                     "flops": flops, "bytes": 4.0 * (cin * hw * hw + cout * cin * kk * kk)})
+    return pd.DataFrame(rows)
+
+
+def test_m6_out_term_charges_output_elements_flops_over_2k():
+    a, e, e0 = 1e-8, 3e-5, 1e-5                                               # per flop, per output element (/GHz and clock-free)
+    def tm(o, g, T):
+        out = np.array([f / (2 * opdata.gemm_k(n, s)) for n, s, f in zip(o["name"], o["input_shapes"], o["flops"])])
+        return a * o["flops"].to_numpy(float) / (g * T) + e * out / g + e0 * out
+    tr = _frames({f"m{i}": _conv_graph(i) for i in range(5)}, (1500, 2000, 2400), tm)
+    store = FakeStore({("m7", 224, "fp32"): _conv_graph(7)})
+    m = mm.M6OpSum(store).fit(tr, "latency_ms", {"out_term": True, "clock_free": True})
+    assert len(m.coef_["conv_kxk"]) == 8                                      # (flops, bytes, calls, out) x (1/GHz, clock-free)
+    assert m.predict(_cfg("m7", 1.8))[0] == pytest.approx(float(tm(_conv_graph(7), 1.8, 4).sum()), rel=1e-6)
+    only = mm.M6OpSum(store).fit(tr, "latency_ms", {"clock_free": True})
+    assert abs(only.predict(_cfg("m7", 1.8))[0] / float(tm(_conv_graph(7), 1.8, 4).sum()) - 1) > 1e-3   # not exact without it
+
+
+def test_m6_without_the_new_attributes_predicts_as_before():
+    """A pickle of the Task 8b M6OpSum has none of the 8c attributes; predict must treat them as off."""
+    store = FakeStore({("m7", 224, "fp32"): _op_rows(7)})
+    m = mm.M6OpSum(store).fit(synth_profiles(), "latency_ms", {"beta": 1.0})
+    want = m.predict(_cfg("m7", 2.0))
+    for a in ("weight_", "clock_free_", "refine_", "ai_split_", "roofline_", "out_term_", "dispatch_coef_free_"):
+        assert hasattr(m, a)
+        delattr(m, a)
+    np.testing.assert_allclose(m.predict(_cfg("m7", 2.0)), want, rtol=1e-12)
+    assert m.unseen_classes(_op_rows(7)) == []
+
+
+def test_m6_a_failed_refit_leaves_the_model_unfitted():
+    m = mm.M6OpSum(FakeStore({("m7", 224, "fp32"): _op_rows(7)})).fit(synth_profiles(), "latency_ms", {})
+    with pytest.raises(ValueError):
+        m.fit(synth_profiles().iloc[0:0], "latency_ms", {"refine": True})
+    with pytest.raises(ValueError):
+        m.predict(_cfg("m7", 2.0))                                              # not new options over the old coefficients
+
+
+def test_m6_predict_prepares_each_graph_once(monkeypatch):
+    """Fix round 1: predict prepares a graph once per (model, imgsz, quant) and unseen_classes reuses that prepared frame."""
+    tr = _frames({f"m{i}": _refine_graph(i) for i in range(3)}, (1500, 2400), _refined_time)
+    m = mm.M6OpSum(FakeStore({("m7", 224, "fp32"): _refine_graph(7)})).fit(tr, "latency_ms", {"refine": True, "out_term": True})
+    calls = []
+    real = mm.M6OpSum._prepare
+    monkeypatch.setattr(mm.M6OpSum, "_prepare", lambda self, ops: calls.append(len(ops)) or real(self, ops))
+    p = m.predict(pd.concat([_cfg("m7", g) for g in (1.5, 2.0, 2.4)], ignore_index=True))
+    assert calls == [len(_refine_graph(7))] and np.isfinite(p).all()
+    assert m.unseen_classes_ == [[], [], []]

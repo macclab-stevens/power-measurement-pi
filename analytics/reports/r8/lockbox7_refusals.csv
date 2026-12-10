@@ -1,0 +1,9 @@
+kind,holdout,id,cell_id,request,tier,reason,truth,pred_unrestricted,ape_unrestricted
+energy,lockbox7,I01,,spec,refuse,blind int8 is disabled (P3-a not met),225.34307502056856,419.3557713012517,0.8609658684340502
+energy,lockbox7,I01,,timed,refuse,calibrated int8 is disabled (P3-a_cal not met),225.34307502056856,218.42390172151633,0.030705062928695126
+energy,lockbox7,I02,,spec,refuse,blind int8 is disabled (P3-a not met),1889.3132103722016,3454.83409341841,0.828619031747412
+energy,lockbox7,I02,,timed,refuse,calibrated int8 is disabled (P3-a_cal not met),1889.3132103722016,1939.6715441980525,0.026654306733995714
+energy,lockbox7,I03,,spec,refuse,blind int8 is disabled (P3-a not met),7126.911754772413,6508.837965977442,0.08672392896980774
+energy,lockbox7,I03,,timed,refuse,calibrated int8 is disabled (P3-a_cal not met),7126.911754772413,7438.133037071569,0.0436684630044355
+energy,lockbox7,I04,,spec,refuse,blind int8 is disabled (P3-a not met),3183.392277280645,4194.464507749636,0.3176084322641761
+energy,lockbox7,I04,,timed,refuse,calibrated int8 is disabled (P3-a_cal not met),3183.392277280645,3306.035098513259,0.038525827340819996

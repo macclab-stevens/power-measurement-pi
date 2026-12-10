@@ -1,0 +1,56 @@
+{
+ "schema": "r7-timing-1",
+ "model": "yolov8s.pt",
+ "task": "image",
+ "imgsz": 640,
+ "quant": "fp32",
+ "check_image": "/home/maccpi/Desktop/power-measurement-pi/bus.jpg",
+ "threads": 4,
+ "batch": 1,
+ "cpu_mhz_requested": 1500,
+ "governor": "pinned",
+ "fan": "full",
+ "arm_mhz_min": 1500,
+ "arm_mhz_max": 1500,
+ "temp_c_start": 44.1,
+ "temp_c_max": 50.15,
+ "throttled_start": 917504,
+ "throttled_end": 917504,
+ "refused": false,
+ "refused_reason": null,
+ "frames": 30,
+ "warmup": 10,
+ "heat_soak_s": 0.0,
+ "latency_ms_per_frame": {
+  "mean": 767.189,
+  "median": 766.137,
+  "p90": 771.442,
+  "p95": 775.109,
+  "n": 30
+ },
+ "latency_ms_per_image": {
+  "mean": 767.189,
+  "median": 766.137,
+  "p90": 771.442,
+  "p95": 775.109,
+  "n": 30
+ },
+ "started_utc": "2026-12-02T22:01:21.173435+00:00",
+ "wall_s": 64.547,
+ "hostname": "pimacc",
+ "kernel": "6.18.60+rpt-rpi-2712",
+ "torch": "2.14.0+cu130",
+ "torchvision": "0.29.0+cu130",
+ "git_commit": "56c7a2118b1d0970034c5d6562dbe6dbf78b1649",
+ "op_profile": {
+  "frames": 10,
+  "csv": "/tmp/r7timing/yolov8s_640_cpu1500_fp32_t4_b1_ops.csv"
+ },
+ "profiled_latency_ms_per_frame": {
+  "mean": 780.657,
+  "median": 780.137,
+  "p90": 782.85,
+  "p95": 783.95,
+  "n": 10
+ }
+}

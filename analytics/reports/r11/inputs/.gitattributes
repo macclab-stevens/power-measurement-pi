@@ -1,0 +1,4 @@
+# Keep original measurement bytes and SHA-256 identities on every platform.
+# Original CSV records use CRLF; preserve it and recognize CR as part of EOL.
+operator_profiles/** -text whitespace=cr-at-eol
+swiglu/** -text

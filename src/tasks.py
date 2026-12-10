@@ -24,6 +24,7 @@ import contextlib
 import hashlib
 import math
 import os
+import time
 
 import torch
 import torch.nn as nn
@@ -146,11 +147,13 @@ class ImageTask(TaskAdapter):
         self._stream = None         # [(path, frame)] when --frames-source stream
         self._k = 0                 # stream cursor
         self._half = False          # --quant fp16: float16 module and input, float32 NMS
+        self._tv = False            # torchvision classifier (handles --quant itself)
         self._variant_oracle = False  # non-fp32 / pruned: the oracle must test the EXECUTED module
         # what run.py records in run_meta (see yolo_variants.py); quantized_modules is None
         # unless an int8 variant was loaded
         self.variant = {"quant": "fp32", "prune": None, "prune_ratio": None,
-                        "quant_weights_sha256": None, "quantized_modules": None}
+                        "quant_weights_sha256": None, "quantized_modules": None,
+                        "dynamic_skipped": []}
 
     def load(self, model: str, opt):
         self._model_name = model
@@ -164,11 +167,8 @@ class ImageTask(TaskAdapter):
             self._stream = load_stream_frames(getattr(opt, "stream_dir", "inputs/stream50"))
         # torchvision models (e.g. torchvision:efficientnet_b0)
         if model.startswith(("torchvision:", "tv:")):
-            import torchvision.models as tvm
-            m_name = model.split(":", 1)[1]
-            if not hasattr(tvm, m_name):
-                raise ValueError(f"unknown torchvision model: {m_name}")
-            self._module = getattr(tvm, m_name)(weights=None).eval()
+            self._tv = True
+            self._module = self._load_torchvision(model.split(":", 1)[1], opt)
             self._is_detection = False
         # ultralytics detection (yolo11n.pt / yolov8n.pt / .model)
         elif model.endswith(".pt") or model.startswith(("yolo", "yolov")):
@@ -186,10 +186,82 @@ class ImageTask(TaskAdapter):
             if not isinstance(self._module, nn.Module):
                 raise TypeError(f"{model} did not load to an nn.Module")
             self._module.eval()
-        if not self._is_detection and (getattr(opt, "quant", "fp32") != "fp32"
-                                       or getattr(opt, "prune", None)):
-            raise ValueError("--quant / --prune are only supported for ultralytics YOLO models")
+        if not self._is_detection and (getattr(opt, "prune", None)
+                                       or (getattr(opt, "quant", "fp32") != "fp32" and not self._tv)):
+            raise ValueError("--quant / --prune are only supported for ultralytics YOLO models "
+                             "(--quant also for torchvision models)")
         return self
+
+    def _load_torchvision(self, m_name: str, opt) -> nn.Module:
+        """torchvision classifier, weights=None (offline), at opt.imgsz and --quant variant.
+
+        ViT/MaxViT bake the input size into the model (position embeddings / partition grids), so
+        it is passed at construction. int8-static uses torchvision.models.quantization, whose
+        quantize=True fuses and calibrates on its own random input (eager torch.ao, qnnpack):
+        no weights file. int8-dynamic only touches Linear (ViT/Swin); 0 modules is an error."""
+        import re
+        import torchvision.models as tvm
+        import yolo_variants as yv
+        if not hasattr(tvm, m_name):
+            raise ValueError(f"unknown torchvision model: {m_name}")
+        quant = getattr(opt, "quant", "fp32") or "fp32"
+        if quant not in yv.QUANT_CHOICES:
+            raise ValueError(f"unknown --quant {quant!r}; valid: {list(yv.QUANT_CHOICES)}")
+        if quant == "bf16":
+            raise ValueError("--quant bf16 is only supported with --task lm")
+        if getattr(opt, "quant_weights", None):
+            raise ValueError("--quant-weights is only used for YOLO models: torchvision int8-static "
+                             "calibrates itself (weights=None)")
+        S = opt.imgsz
+        kw = {}
+        if m_name.startswith("vit_"):
+            patch = int(re.search(r"_(\d+)$", m_name).group(1))
+            if S % patch:
+                raise ValueError(f"{m_name}: --imgsz {S} must be divisible by the patch size {patch}")
+            kw["image_size"] = S
+        elif m_name == "maxvit_t":
+            if S % 32:
+                raise ValueError(f"{m_name}: --imgsz {S} must be divisible by 32")
+            kw["input_size"] = (S, S)   # partition size handled below (maxvit_t hard-codes 7)
+        elif m_name.startswith("swin_") and S % 32:
+            raise ValueError(f"{m_name}: --imgsz {S} must be divisible by 32")
+        self.variant["quant"] = quant
+        if quant == "int8-static":
+            import torch
+            import torchvision.models.quantization as tvq
+            if not hasattr(tvq, m_name) or not callable(getattr(tvq, m_name)) \
+                    or m_name.startswith(("quantize", "Quantizable")):
+                have = sorted(n for n in dir(tvq) if n[0].islower() and callable(getattr(tvq, n))
+                              and not n.startswith(("quantize", "_")) and hasattr(getattr(tvq, n), "__wrapped__"))
+                raise ValueError(f"--quant int8-static is not supported for torchvision {m_name}; "
+                                 f"supported models: {', '.join(have)}")
+            torch.backends.quantized.engine = "qnnpack"
+            m = getattr(tvq, m_name)(weights=None, quantize=True, backend="qnnpack", **kw).eval()
+            self.variant["quantized_modules"] = yv.count_quantized_modules(m)
+            if not self.variant["quantized_modules"]:
+                raise ValueError(f"torchvision {m_name} int8-static quantized 0 modules")
+        else:
+            if m_name == "maxvit_t":
+                # maxvit_t hard-codes partition_size=7, valid only for multiples of 224. Rebuild its
+                # recipe with partition = S/32 (the last-stage grid; = 7 at 224, so identical there).
+                from torchvision.models.maxvit import _maxvit
+                m = _maxvit(stem_channels=64, block_channels=[64, 128, 256, 512],
+                            block_layers=[2, 2, 5, 2], head_dim=32, stochastic_depth_prob=0.2,
+                            partition_size=S // 32, weights=None, **kw).eval()
+            else:
+                m = getattr(tvm, m_name)(weights=None, **kw).eval()
+            if quant == "int8-dynamic":
+                m, n, self.variant["dynamic_skipped"] = yv.quantize_dynamic_counted(m)
+                if not n:
+                    raise ValueError(f"--quant int8-dynamic quantized 0 modules in torchvision {m_name}: "
+                                     "it only replaces Linear layers (use ViT/Swin)")
+                m.eval()
+                self.variant["quantized_modules"] = n
+            elif quant == "fp16":
+                m = m.half()
+                self._half = True
+        self._variant_oracle = quant != "fp32"
+        return m
 
     def _apply_variant(self, model: str, opt) -> None:
         """--quant / --quant-weights / --prune: replace the module that is executed.
@@ -202,6 +274,8 @@ class ImageTask(TaskAdapter):
         qweights = getattr(opt, "quant_weights", None)
         if quant not in yv.QUANT_CHOICES:
             raise ValueError(f"unknown --quant {quant!r}; valid: {list(yv.QUANT_CHOICES)}")
+        if quant == "bf16":
+            raise ValueError("--quant bf16 is only supported with --task lm")
         if prune and quant != "fp32":
             raise ValueError("--prune cannot be combined with --quant other than fp32")
         if qweights and quant != "int8-static":
@@ -231,7 +305,8 @@ class ImageTask(TaskAdapter):
                 raise ValueError(f"{qweights}: artifact declares {declared} quantized compute modules "
                                  f"but {self.variant['quantized_modules']} were loaded")
         elif quant == "int8-dynamic":
-            self._module, self.variant["quantized_modules"] = yv.quantize_dynamic_counted(self._module)
+            (self._module, self.variant["quantized_modules"],
+             self.variant["dynamic_skipped"]) = yv.quantize_dynamic_counted(self._module)
             self._module.eval()
         elif quant == "fp16":
             self._module = self._module.half()
@@ -292,6 +367,8 @@ class ImageTask(TaskAdapter):
             mean = torch.tensor([0.485, 0.456, 0.406]).view(3, 1, 1)
             std = torch.tensor([0.229, 0.224, 0.225]).view(3, 1, 1)
             t = (t - mean) / std
+            if self._half:
+                t = t.half()
         return t.unsqueeze(0)
 
     def input_identity(self) -> dict:
@@ -333,6 +410,8 @@ class ImageTask(TaskAdapter):
                 out = _to_float32(out)
             return non_max_suppression(out, conf_thres=self._conf, iou_thres=0.45)
         logits = out[0] if isinstance(out, (list, tuple)) else out
+        if logits.dtype == torch.float16:
+            logits = logits.float()   # fp16 softmax on CPU is slow/unsupported on some builds
         return torch.softmax(logits, dim=-1).topk(min(5, logits.shape[-1]), dim=-1)
 
     def _camera_frame(self):
@@ -447,33 +526,94 @@ class MiniGPTExplicit(torch.nn.Module):
         return self.head(x)
 
 
+HF_CONFIG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "hf_configs")
+LM_QUANTS = ("fp32", "int8-dynamic", "bf16")   # --task lm precisions (fp16 / int8-static are image-only)
+LM_SEED = 0
+
+
 class TokenLMTask(TaskAdapter):
+    """Causal LM: `prefill` = one forward over --seq fixed random token ids; `decode` = one token step.
+
+    Models: `minigpt` / `minigpt-explicit` (built in, no cache: decode is a 1-token forward, as before),
+    `hf-config:<name>` (data/hf_configs/<name>.json built with from_config: random weights, no download,
+    the Pi has no internet) and `hf:<name>` (from_pretrained, needs the weights locally).
+
+    HF decode is a real KV-cache step: the cache is filled once by a prefill over --seq tokens, each
+    measured iteration feeds ONE token (greedy argmax of the previous step's logits, no EOS stop) with
+    that cache, then crops the cache back to --seq, so every iteration sees the same context length
+    (the power cell measures one steady decode step, not a context that grows over the cell). The
+    oracle additionally runs a real uncropped --gen token generation and checks the cache grew to
+    seq+gen. Caveat: the first decode call also pays the cache-filling prefill; run.py's warm-up and
+    frame 0 keep it out of the latency stats, but it shows in the --op-profile op rows of decode mode.
+    --quant int8-dynamic (nn.Linear, qnnpack) and bf16 (model.to(bfloat16)) apply to every LM.
+    """
     name = "lm"
 
     def __init__(self):
         self._module = None
         self._seq = 64
+        self._gen = 32
         self._vocab = 256
         self._mode = "prefill"
+        self._hf = False
+        self._ids = None            # fixed prompt (HF models)
+        self._cache = None          # KV cache at length seq (HF decode)
+        self._next = None           # token fed by the next decode step
+        self.variant = {"quant": "fp32", "prune": None, "prune_ratio": None,
+                        "quant_weights_sha256": None, "quantized_modules": None,
+                        "dynamic_skipped": []}
 
     def load(self, model: str, opt):
+        import json
         self._seq = opt.seq
+        self._gen = getattr(opt, "gen", None) or 32
+        quant = getattr(opt, "quant", "fp32") or "fp32"
+        if quant not in LM_QUANTS:
+            raise ValueError(f"--quant {quant!r} is not supported for --task lm; valid: {list(LM_QUANTS)}")
         if model == "minigpt":
             self._module = MiniGPT(vocab=self._vocab)
             self._vocab = 256
         elif model == "minigpt-explicit":
             self._module = MiniGPTExplicit()
             self._vocab = 256
+        elif model.startswith("hf-config:"):
+            import transformers  # noqa: WPS433
+            d = getattr(opt, "hf_config_dir", None) or HF_CONFIG_DIR
+            path = os.path.join(d, model[len("hf-config:"):] + ".json")
+            if not os.path.isfile(path):
+                raise ValueError(f"no HF config {path} (--model hf-config:<file stem in data/hf_configs>)")
+            with open(path) as f:
+                cfg = json.load(f)
+            config = transformers.AutoConfig.for_model(cfg.pop("model_type"), **cfg)
+            # dtype fp32 explicitly: the published configs say bfloat16; bf16 is --quant bf16's job
+            self._module = transformers.AutoModelForCausalLM.from_config(config, dtype=torch.float32).eval()
+            self._hf = True
         elif model.startswith("hf:"):
-            # optional transformers-backed causal LM (needs: uv add transformers)
+            # transformers-backed causal LM from local weights (no download on the Pi)
             from transformers import AutoModelForCausalLM  # noqa: WPS433
+            self._module = AutoModelForCausalLM.from_pretrained(
+                model[3:], dtype="auto", low_cpu_mem_usage=True).eval()
+            self._hf = True
+        else:
+            raise ValueError(f"unknown LM '{model}' (use 'minigpt', 'hf-config:<name>' or 'hf:<name>')")
+        if self._hf:
             if self._seq <= 0:
                 self._seq = 64
-            self._module = AutoModelForCausalLM.from_pretrained(
-                model[3:], torch_dtype="auto", low_cpu_mem_usage=True).eval()
             self._vocab = self._module.config.vocab_size
-        else:
-            raise ValueError(f"unknown LM '{model}' (use 'minigpt' or 'hf:<name>')")
+            maxpos = getattr(self._module.config, "max_position_embeddings", None)
+            if maxpos and self._seq + self._gen > maxpos:
+                raise ValueError(f"--seq {self._seq} + --gen {self._gen} exceeds max_position_embeddings {maxpos}")
+            g = torch.Generator().manual_seed(LM_SEED)
+            self._ids = torch.randint(0, self._vocab, (1, self._seq), dtype=torch.int64, generator=g)
+        self.variant["quant"] = quant
+        if quant == "int8-dynamic":
+            import yolo_variants as yv
+            self._module, n, self.variant["dynamic_skipped"] = yv.quantize_dynamic_counted(self._module)
+            self.variant["quantized_modules"] = n
+            if not n:
+                raise ValueError("--quant int8-dynamic quantized 0 modules in the LM")
+        elif quant == "bf16":
+            self._module = self._module.to(torch.bfloat16)
         return self
 
     @property
@@ -483,7 +623,112 @@ class TokenLMTask(TaskAdapter):
     def modes(self) -> list[str]:
         return ["prefill", "decode"]
 
+    @property
+    def gen(self) -> int:
+        return self._gen
+
+    def prompt_ids(self) -> torch.Tensor:
+        return self._ids
+
+    def cache_len(self) -> int:
+        return self._cache.get_seq_length() if self._cache is not None else 0
+
+    def next_token(self) -> torch.Tensor:
+        self._ensure_cache()
+        return self._next
+
+    @staticmethod
+    def _greedy(out) -> torch.Tensor:
+        return out.logits[:, -1:, :].argmax(dim=-1)
+
+    def _ensure_cache(self) -> None:
+        if self._cache is None:
+            with torch.no_grad():
+                out = self._module(self._ids, use_cache=True)
+            self._cache = out.past_key_values
+            self._next = self._greedy(out)
+
+    # Cache restore. cache.crop() cannot undo a step on a sliding-window layer once the context has
+    # reached the window (it raises: the layer dropped the oldest token). transformers 5.17 dynamic
+    # layers never update in place (update() rebinds keys/values to a new torch.cat result), so holding
+    # the old tensor references and the cumulative-length counter and putting them back is an exact
+    # rollback for full, sliding and hybrid caches. It costs O(layers) pointer assignments, no copy.
+    def _snapshot_cache(self) -> list[tuple]:
+        return [(l, l.keys, l.values, getattr(l, "cumulative_length", None)) for l in self._cache.layers]
+
+    def _restore_cache(self, snap: list[tuple]) -> None:
+        for l, k, v, cum in snap:
+            l.keys, l.values = k, v
+            if cum is not None:
+                l.cumulative_length = cum
+
+    def generate(self) -> torch.Tensor:
+        """--gen greedy new tokens from the prompt, no EOS stop, own cache (uncropped: it grows to seq+gen)."""
+        with torch.no_grad():
+            out = self._module(self._ids, use_cache=True)
+            cache, toks = out.past_key_values, []
+            for _ in range(self._gen):
+                tok = self._greedy(out)
+                toks.append(tok)
+                out = self._module(tok, past_key_values=cache, use_cache=True)
+            if cache.get_seq_length() != self._seq + self._gen:
+                raise RuntimeError(f"KV cache length {cache.get_seq_length()} != seq+gen {self._seq + self._gen}")
+        return torch.cat(toks, dim=1)
+
+    def generate_request(self, prompt_tokens: int, new_tokens: int) -> tuple[float, float]:
+        """One mission `generate` request (R7 Phase 7): a prefill over the first `prompt_tokens` fixed prompt ids inside a
+        `prefill` step, then `new_tokens` greedy one-token steps (no EOS stop, own cache, never cropped) inside a `decode` step.
+        Returns (prefill_ms, decode_ms_per_token). It never touches the measured-mode cache (self._cache / self._next), so the
+        mission's request is independent of the lifecycle calls. HF models only: minigpt has no KV cache."""
+        if not self._hf:
+            raise RuntimeError("generate_request needs an HF model (hf-config: / hf:); minigpt has no KV cache")
+        P, N = int(prompt_tokens), int(new_tokens)
+        if not 1 <= P <= self._seq:
+            raise ValueError(f"prompt_tokens {P} must be in 1..--seq ({self._seq})")
+        if N < 1:
+            raise ValueError(f"new_tokens must be >= 1, got {N}")
+        maxpos = getattr(self._module.config, "max_position_embeddings", None)
+        if maxpos and P + N > maxpos:
+            raise ValueError(f"prompt_tokens {P} + new_tokens {N} exceeds max_position_embeddings {maxpos}")
+        with torch.no_grad():
+            t0 = time.perf_counter()
+            with self.step("prefill"):
+                out = self._module(self._ids[:, :P], use_cache=True)
+            prefill_ms = (time.perf_counter() - t0) * 1000.0
+            cache = out.past_key_values
+            t0 = time.perf_counter()
+            with self.step("decode"):
+                for _ in range(N):
+                    out = self._module(self._greedy(out), past_key_values=cache, use_cache=True)
+            decode_ms = (time.perf_counter() - t0) * 1000.0
+            if cache.get_seq_length() != P + N:
+                raise RuntimeError(f"KV cache length {cache.get_seq_length()} != prompt_tokens+new_tokens {P + N}")
+        return prefill_ms, decode_ms / N
+
+    def _run_hf(self, mode: str):
+        with torch.no_grad():
+            if mode == "prefill":
+                with self.step("preprocess"):
+                    idx = self._ids
+                with self.step("forward"):
+                    out = self._module(idx, use_cache=True)
+                with self.step("postprocess"):
+                    torch.softmax(out.logits[:, -1, :].float(), dim=-1).argmax(dim=-1)
+                return out
+            self._ensure_cache()         # the first decode call also pays the cache-filling prefill
+            with self.step("preprocess"):
+                idx = self._next
+                snap = self._snapshot_cache()
+            with self.step("forward"):
+                out = self._module(idx, past_key_values=self._cache, use_cache=True)
+            with self.step("postprocess"):
+                self._next = self._greedy(out)
+                self._restore_cache(snap)   # same context (seq) for every iteration, any cache layer type
+            return out
+
     def run_one(self, mode: str):
+        if self._hf:
+            return self._run_hf(mode)
         T = self._seq if mode == "prefill" else 1
         with torch.no_grad():
             with self.step("preprocess"):
@@ -496,8 +741,12 @@ class TokenLMTask(TaskAdapter):
             return out
 
     def oracle(self) -> bool:
-        ok_pre = finite_ok(self.run_one("prefill"))
-        ok_dec = finite_ok(self.run_one("decode"))
+        # an HF ModelOutput is a dict, which finite_ok does not walk: check its logits
+        lg = lambda o: getattr(o, "logits", o)  # noqa: E731
+        ok_pre = finite_ok(lg(self.run_one("prefill")))
+        ok_dec = finite_ok(lg(self.run_one("decode")))
+        if self._hf:
+            self.generate()              # raises if the cache length is wrong
         return ok_pre and ok_dec
 
 

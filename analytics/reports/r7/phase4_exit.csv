@@ -1,0 +1,4 @@
+criterion_id,phase,criterion,statistic,value_pct,bound_pct,status,n,protocol_ref,evidence,note
+P4-a,4,"decode per token, leave-one-LM-out","MdAPE max(ms, mJ per token) L1",12.457309563524365,10.0,not met,50,P4-a (protocol P4 Metrics),lm_lomo.csv variant L1,"decode ms per token 12.4573 %, mJ per token 10.6387 %; both must be <= 10.0 %"
+P4-b,4,"prefill per token, leave-one-LM-out","MdAPE max(ms, mJ per token) L1",6.109706358973255,15.0,met,50,P4-b (protocol P4 Metrics),lm_lomo.csv variant L1,"prefill ms per token 6.1097 %, mJ per token 4.9725 %; both must be <= 15.0 %"
+P4-c,4,calibrated (repeat-latency surrogate) LLM energy per token,"MdAPE max(decode, prefill) L1",3.2295074684931535,5.0,met,100,P4-c (protocol P4 Metrics),lm_calibrated.csv,"calibrated (repeat-latency surrogate); decode 1.4248 %, prefill 3.2295 %; each must be <= 5.0 %; 100 pairs per phase; 0 configuration(s) with fewer than two cells not evaluable"

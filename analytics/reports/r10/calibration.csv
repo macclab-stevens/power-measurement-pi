@@ -1,0 +1,9 @@
+method,target,q,groups,rank
+baseline,energy_mJ,0.17324086441192668,10,10
+baseline,latency_ms,0.17789769787813903,10,10
+baseline,mean_P_W,0.04278266283913811,10,10
+baseline,peak_W_max_1ms,0.18598948672451734,10,10
+candidate,energy_mJ,0.16184017772570874,10,10
+candidate,latency_ms,0.16215931847534623,10,10
+candidate,mean_P_W,0.044833361762710654,10,10
+candidate,peak_W_max_1ms,0.18598948672451734,10,10

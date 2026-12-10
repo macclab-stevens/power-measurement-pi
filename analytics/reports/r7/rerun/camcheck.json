@@ -1,0 +1,52 @@
+{
+  "new": [
+    {
+      "cell_id": "r7p_camera_fps15_2400_m2_r00",
+      "primary": true,
+      "P_phase_W": 5.064508953122877,
+      "P_steady_W": 5.059626415705594,
+      "passes": true,
+      "why": "",
+      "achieved_fps": 15.003,
+      "baseline_W": 4.864645
+    },
+    {
+      "cell_id": "r7p_camera_fps15_2400_m2_r01",
+      "primary": true,
+      "P_phase_W": 5.005550643288289,
+      "P_steady_W": 5.00334872778886,
+      "passes": true,
+      "why": "",
+      "achieved_fps": 15.002,
+      "baseline_W": 4.793502
+    }
+  ],
+  "train": [
+    {
+      "cell_id": "r7p_camera_fps15_2400_r00",
+      "primary": true,
+      "P_phase_W": 4.962585854007858,
+      "P_steady_W": 4.9612926904382135,
+      "passes": true,
+      "why": "",
+      "achieved_fps": 15.003,
+      "baseline_W": 4.746412
+    },
+    {
+      "cell_id": "r7p_camera_fps15_2400_r01",
+      "primary": true,
+      "P_phase_W": 4.936284604374774,
+      "P_steady_W": 4.935620655332763,
+      "passes": true,
+      "why": "",
+      "achieved_fps": 15.002,
+      "baseline_W": 4.709009
+    }
+  ],
+  "mean_new_W": 5.035029798205583,
+  "mean_train_W": 4.949435229191316,
+  "rel": 0.01729380526275781,
+  "threshold": 0.03,
+  "verdict": "equivalent",
+  "rule": "Ruling 109 rule 5: equivalent iff both new cells pass the P5 filters and |mean P_phase_W new / mean training - 1| <= 3 %"
+}

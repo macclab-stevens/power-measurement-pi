@@ -1,0 +1,73 @@
+=== 1. M3C BAND / seen_model CONFORMAL HALF-WIDTH ON TRAINING DATA ===
+  r7_all_153 (fp32+int8+fp16)    | seen AUTO_R6(M2Trees): qcf=0.9439 (exp=2.57x, phys=0.9450), inner=0.09% | new AUTO_R6(M3Factored): qcf=0.3332 (exp=1.40x, phys=0.4817), inner=0.11%
+      M1Ridge     : seen qcf=0.8720 (inner=0.09%) | new qcf=0.3463 (inner=0.11%)
+      M2Trees     : seen qcf=0.9439 (inner=0.09%) | new qcf=0.4929 (inner=0.20%)
+      M3Factored  : seen qcf=0.8762 (inner=0.09%) | new qcf=0.3332 (inner=0.11%)
+      M4Physics   : seen qcf=0.9450 (inner=0.20%) | new qcf=0.4817 (inner=0.22%)
+  r7_fp32_only_113               | seen AUTO_R6(M1Ridge): qcf=0.4325 (exp=1.54x, phys=0.6060), inner=0.04% | new AUTO_R6(M1Ridge): qcf=0.2820 (exp=1.33x, phys=0.3245), inner=0.09%
+      M1Ridge     : seen qcf=0.4325 (inner=0.04%) | new qcf=0.2820 (inner=0.09%)
+      M2Trees     : seen qcf=0.8721 (inner=0.08%) | new qcf=0.4807 (inner=0.17%)
+      M3Factored  : seen qcf=0.3652 (inner=0.06%) | new qcf=0.2948 (inner=0.10%)
+      M4Physics   : seen qcf=0.6060 (inner=0.10%) | new qcf=0.3245 (inner=0.13%)
+  r7_fp32_only latency_ms seen-model: chosen=M1Ridge qcf=0.4372 qcf_phys=0.7468
+  r7_fp32_only latency_ms new-model : chosen=M1Ridge qcf=0.3259 qcf_phys=0.3595
+
+=== 2. POWER (mean_P_W) S-LOMO DIAGNOSTICS ON mode_a_configs_r7.csv (n=153) ===
+  M4Physics(mem_terms=True,a=1)      | all Md=2.10% Max=14.13% (vitb16@384,fp32,t4) | t4 Max=14.13% | i8 Md=1.83% Max= 5.37% | ViT Md=3.11% Max=14.13% (vitb16@384)
+  M1Ridge(alpha=10)                  | all Md=2.49% Max=16.79% (vitb16@384,fp32,t4) | t4 Max=16.79% | i8 Md=2.78% Max= 9.63% | ViT Md=4.93% Max=16.79% (vitb16@384)
+  ENS(M1,M4) 50/50                   | all Md=1.91% Max=15.47% (vitb16@384,fp32,t4) | t4 Max=15.47% | i8 Md=1.91% Max= 6.21% | ViT Md=4.58% Max=15.47% (vitb16@384)
+  M4_mem_base (log P) a=0.1          | all Md=2.48% Max=14.57% (vitl32@224,fp32,t4) | t4 Max=14.57% | i8 Md=2.12% Max= 6.05% | ViT Md=4.33% Max=14.57% (vitl32@224)
+  M4_mem_base (log P) a=1.0          | all Md=2.51% Max=14.43% (vitl32@224,fp32,t4) | t4 Max=14.43% | i8 Md=2.18% Max= 6.04% | ViT Md=4.28% Max=14.43% (vitl32@224)
+  M4_mem_base (log P) a=10.0         | all Md=2.70% Max=14.01% (vitb16@384,fp32,t4) | t4 Max=14.01% | i8 Md=2.65% Max= 6.89% | ViT Md=3.95% Max=14.01% (vitb16@384)
+  Roofline_v1 (Ridge log P) a=0.1    | all Md=2.13% Max= 9.61% (vitb16@224,fp32,t4) | t4 Max= 9.61% | i8 Md=2.22% Max= 9.05% | ViT Md=3.38% Max= 9.61% (vitb16@224)
+  Roofline_v1 (Ridge log P) a=1.0    | all Md=2.28% Max=10.52% (swint@288,fp32,t4) | t4 Max=10.52% | i8 Md=2.45% Max= 8.49% | ViT Md=3.22% Max=10.52% (swint@288)
+  Roofline_v1 (Ridge log P) a=10.0   | all Md=2.59% Max=12.57% (convnextt@320,fp32,t4) | t4 Max=12.57% | i8 Md=2.89% Max= 7.07% | ViT Md=2.76% Max=10.95% (vitb16@384)
+  Roofline_v2_inter (Ridge log P) a=0.1 | all Md=2.12% Max= 9.32% (yolo12n@640,int8-static,t4) | t4 Max= 9.32% | i8 Md=2.28% Max= 9.32% | ViT Md=2.15% Max= 9.17% (vitb16@224)
+  Roofline_v2_inter (Ridge log P) a=1.0 | all Md=2.10% Max= 8.94% (yolo12n@640,int8-static,t4) | t4 Max= 8.94% | i8 Md=2.18% Max= 8.94% | ViT Md=2.07% Max= 6.66% (vitb16@224)
+  Roofline_v2_inter (Ridge log P) a=10.0 | all Md=2.49% Max=12.62% (yolo11n@960,fp32,t1) | t4 Max= 8.65% | i8 Md=2.49% Max= 7.49% | ViT Md=1.83% Max= 8.43% (vitb16@224)
+  M1+Roofline a=1.0                  | all Md=2.17% Max= 9.14% (vitb16@384,fp32,t4) | t4 Max= 9.14% | i8 Md=3.00% Max= 7.51% | ViT Md=3.40% Max= 9.14% (vitb16@384)
+  M1+Roofline a=3.0                  | all Md=2.14% Max= 9.85% (vitb16@384,fp32,t4) | t4 Max= 9.85% | i8 Md=3.36% Max= 6.60% | ViT Md=3.55% Max= 9.85% (vitb16@384)
+  M1+Roofline a=10.0                 | all Md=2.46% Max=10.48% (vitb16@384,fp32,t4) | t4 Max=10.48% | i8 Md=3.67% Max= 8.98% | ViT Md=3.84% Max=10.48% (vitb16@384)
+  50/50 Blend(M1+Roof, Roof_v2)      | all Md=2.14% Max= 8.96% (yolo12n@640,int8-static,t4) | t4 Max= 8.96% | i8 Md=2.57% Max= 8.96% | ViT Md=2.73% Max= 8.54% (vitb16@224)
+  M1+Roofline a=30.0                 | all Md=3.08% Max=12.13% (convnextt@320,fp32,t4) | t4 Max=12.13% | i8 Md=3.89% Max= 9.79% | ViT Md=3.89% Max=11.19% (vitb16@384)
+
+  Worst 12 ViT rows under M4Physics vs Roofline_v2 (a=1):
+    vitb16  @384 fp32         2400: true= 13.48W | M4= 11.57W (-14.13%) | RoofV2= 13.30W ( -1.30%)
+    vitb16  @288 fp32         2400: true= 12.95W | M4= 11.46W (-11.56%) | RoofV2= 12.85W ( -0.83%)
+    vitl32  @224 fp32         2400: true= 10.46W | M4= 11.66W (+11.52%) | RoofV2= 11.03W ( +5.53%)
+    vitb16  @224 fp32         2400: true= 12.71W | M4= 11.35W (-10.64%) | RoofV2= 12.34W ( -2.86%)
+    vitb16  @224 fp32         2000: true= 10.12W | M4=  9.28W ( -8.32%) | RoofV2=  9.44W ( -6.66%)
+    vitb32  @224 fp32         2400: true= 10.40W | M4= 11.25W ( +8.14%) | RoofV2= 10.70W ( +2.84%)
+    vitb16  @384 fp32         1500: true=  7.08W | M4=  6.51W ( -8.01%) | RoofV2=  6.74W ( -4.89%)
+    vitb16  @288 fp32         1500: true=  6.94W | M4=  6.47W ( -6.74%) | RoofV2=  6.65W ( -4.20%)
+    maxvitt @224 fp32         2000: true=  8.25W | M4=  8.79W ( +6.56%) | RoofV2=  8.42W ( +2.04%)
+    vitb32  @224 fp32         2000: true=  8.68W | M4=  9.20W ( +6.02%) | RoofV2=  8.51W ( -1.97%)
+    maxvitt @224 fp32         2400: true= 10.09W | M4= 10.69W ( +6.00%) | RoofV2= 10.54W ( +4.48%)
+    vitb16  @224 int8-dynamic 2400: true= 10.57W | M4= 10.01W ( -5.37%) | RoofV2= 11.03W ( +4.31%)
+
+=== 3. LM LOMO & P4-C DIAGNOSTICS ON lm_table.csv (n=50 gated) ===
+  Current L1 LOMO: decode_ms Md=12.46% Max=42.93% | prefill_P Md= 3.21% Max=20.89% | decode_mJ Md=10.64% | prefill_mJ Md= 4.97%
+  Prefill_P L1 baseline (no seq)              : prefill_P Md= 5.21% Max=28.39% | decode_P Md= 8.86% Max=18.16%
+  Prefill_P + v2f*(1-i8)*log(seq) + v2f*i8*log(seq): prefill_P Md= 2.56% Max=10.91% | decode_P Md= 2.07% Max= 6.58%
+  Prefill_P + phase + (1-i8)*v2f*log(s) + i8*v2f*log(s): prefill_P Md= 2.25% Max= 9.25% | decode_P Md= 1.39% Max= 6.06%
+  Prefill_P log-P + phase + quant*log(s)      : prefill_P Md= 2.73% Max= 7.29% | decode_P Md= 1.90% Max= 5.71%
+  Decode_ms L1 shared [wb*u, kv*u, 1]             : All Md=18.38% Max=52.29% | fp32 Md=17.02% Max=34.24% | int8d Md=27.53% Max=52.29%
+  Decode_ms Sep quant [fp32 DRAM wb; i8d wb*u,L]  : All Md= 7.91% Max=28.24% | fp32 Md= 6.12% Max=19.41% | int8d Md=11.58% Max=28.24%
+  Decode_ms Sep physical no-intercept (wb,res,kv,L): All Md= 6.16% Max=25.42% | fp32 Md= 6.04% Max=20.21% | int8d Md= 6.44% Max=25.42%
+  LM weight_bytes vs resident_bytes & observed decode latency ratio across clocks:
+    gemma-3-270m   fp32        : wb=1072.4MB res=1072.4MB L=18 | t@1500=  610.3ms t@2400=  583.6ms (ratio=1.046x)
+    gemma-3-270m   int8-dynamic: wb= 268.3MB res= 939.4MB L=18 | t@1500=  172.4ms t@2400=  115.2ms (ratio=1.496x)
+    qwen2.5-0.5b   fp32        : wb=1976.0MB res=1976.1MB L=24 | t@1500= 1073.6ms t@2400= 1035.4ms (ratio=1.037x)
+    qwen2.5-0.5b   int8-dynamic: wb= 494.1MB res=1038.8MB L=24 | t@1500=  276.1ms t@2400=  179.6ms (ratio=1.538x)
+    smollm2-135m   fp32        : wb= 538.1MB res= 538.1MB L=30 | t@1500=  338.9ms t@2400=  311.5ms (ratio=1.088x)
+    smollm2-135m   int8-dynamic: wb= 134.6MB res= 247.9MB L=30 | t@1500=  132.6ms t@2400=   89.1ms (ratio=1.489x)
+    smollm2-360m   fp32        : wb=1447.3MB res=1447.3MB L=32 | t@1500=  840.5ms t@2400=  802.1ms (ratio=1.048x)
+    smollm2-360m   int8-dynamic: wb= 362.0MB res= 550.8MB L=32 | t@1500=  261.3ms t@2400=  171.0ms (ratio=1.528x)
+    tinyllama-1.1b fp32        : wb=4138.0MB res=4400.2MB L=22 | t@1500= 2324.8ms t@2400= 2345.0ms (ratio=0.991x)
+    tinyllama-1.1b int8-dynamic: wb=1034.8MB res=1296.9MB L=22 | t@1500=  487.2ms t@2400=  315.4ms (ratio=1.545x)
+
+  P4-c Calibrated Surrogate pairs (lm_calibrated.csv, n=200/phase):
+    Current L1 decode  : Md= 1.42% P90= 4.86% Max= 7.48%
+    Current L1 prefill : Md= 3.23% P90=15.34% Max=21.76%
+    SeqPowerFix decode : Md= 1.41% P90= 4.75% Max= 6.70%
+    SeqPowerFix prefill: Md= 2.32% P90= 5.83% Max= 9.31%

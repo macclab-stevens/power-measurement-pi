@@ -42,6 +42,9 @@ DVFS_RANGE_MHZ, DVFS_TOL_MHZ = (1500, 2400), 25
 FAN_MODES = ("full", "auto", "off")
 OVERLAP_FAIL, OVERLAP_WARN = 0.5, 0.9
 PRIMARY_TAG = "m0"
+# Ruling 45: an expected step that has no sample is exempt (warning) when its calls last under this many sample
+# periods in total: a few-microsecond LM `preprocess` is missed by the 5 kHz trace by chance (P ~ e^-E)
+SUBSAMPLE_STEP_MIN_SAMPLES = 10.0
 # power_trace.parquet columns verify() uses; a long v2 cell has ~9 M rows x 38 columns, and reading
 # all of them as pandas objects needs >7 GB (the EliteBook has 7 GB and runs the recorder)
 USED_COLUMNS = ("P_W", "t_s", "phase", "iter", "step", "ctx_read", "ctr_instructions", "tag",
@@ -99,6 +102,29 @@ def expected_phases(meta: dict) -> list[str]:
 
 def expected_steps(meta: dict) -> tuple[str, ...]:
     return TRAIN_STEPS if meta.get("task") == "train" else INFER_STEPS
+
+
+def subsample_step_stats(run_dir: Path, modes: list[str], names: list[str]) -> dict[str, tuple[int, float]]:
+    """{step: (calls, total seconds)} from events.csv, measured modes only (t_mono_ns, step_begin/step_end).
+
+    Begin/end are paired per (name, depth) as a stack, which is right under nesting (a frame-0 `profiler`
+    step encloses that frame's steps). Missing/unreadable file or a step with no pair: absent from the result."""
+    try:
+        ev = pd.read_csv(run_dir / "events.csv", usecols=["t_mono_ns", "kind", "name", "depth", "mode"],
+                         dtype={"name": str, "kind": str, "mode": str}, keep_default_na=False)
+    except (OSError, ValueError, pd.errors.ParserError):
+        return {}
+    ev = ev[ev["kind"].isin(("step_begin", "step_end")) & ev["name"].isin(names) & ev["mode"].isin(modes)]
+    out: dict[str, tuple[int, float]] = {}
+    open_: dict[tuple, list[int]] = {}
+    for t, kind, name, depth in zip(ev["t_mono_ns"].tolist(), ev["kind"], ev["name"], ev["depth"]):
+        key = (name, depth)
+        if kind == "step_begin":
+            open_.setdefault(key, []).append(t)
+        elif open_.get(key):
+            n, tot = out.get(name, (0, 0.0))
+            out[name] = (n + 1, tot + (t - open_[key].pop()) * 1e-9)
+    return out
 
 
 def phase_energy(df: pd.DataFrame, dt_s: float) -> pd.DataFrame:
@@ -355,6 +381,7 @@ def verify(run_dir, cpu_mhz: int | None = None, write: bool = True) -> dict:
     if not benches_off and not any(str(p).startswith("bench:") for p in counts.index):
         errors.append("no bench:* phase although benches were not skipped")
 
+    dt_s = 1.0 / float(ali.get("slip_rate_hz") or 5000.0)
     modes = list(meta.get("modes") or [])
     mission = bool(meta.get("mission"))
     # the mode subset (a mission cell: its items): a boolean mask and only the columns its checks read (no
@@ -374,6 +401,23 @@ def verify(run_dir, cpu_mhz: int | None = None, write: bool = True) -> dict:
     else:
         seen_steps = set(in_modes["step"].unique())
         miss_steps = [s for s in expected_steps(meta) if s not in seen_steps]
+        if miss_steps:
+            # Ruling 45: a step too short for the sample grid is a warning, not a labelling failure
+            stats = subsample_step_stats(run_dir, modes, miss_steps)
+            sub: dict = {}
+            for s_ in list(miss_steps):
+                if s_ not in stats:
+                    continue
+                n_calls, tot_s = stats[s_]
+                exp = tot_s / dt_s
+                if exp < SUBSAMPLE_STEP_MIN_SAMPLES:
+                    sub[s_] = {"calls": n_calls, "total_ms": tot_s * 1000.0, "expected_samples": exp}
+                    warnings.append(f"step '{s_}' is shorter than the sample grid: {n_calls} calls, "
+                                    f"{tot_s * 1000.0:.2f} ms in total, {exp:.1f} samples expected "
+                                    f"(dt {dt_s * 1e6:.0f} us)")
+                    miss_steps.remove(s_)
+            if sub:
+                res["subsample_steps"] = sub
         if miss_steps:
             errors.append(f"steps without samples in mode phases: {miss_steps}")
         cov = float((in_modes["step"] != "").mean()) if len(in_modes) else 0.0
@@ -413,7 +457,6 @@ def verify(run_dir, cpu_mhz: int | None = None, write: bool = True) -> dict:
             warnings.append(f"mAP reference not measured on the Pi "
                             f"({meta.get('variant')}@{meta.get('imgsz')})")
 
-    dt_s = 1.0 / float(ali.get("slip_rate_hz") or 5000.0)
     pe = phase_energy(df, dt_s)
     e_total = float(fin.sum()) * dt_s * 1000.0
     e_sum = float(np.nansum(pe["E_mJ"]))

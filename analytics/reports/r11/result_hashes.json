@@ -1,0 +1,7 @@
+{
+  "/home/macc-2026/pi-power-data/r11-swiglu/train.jsonl": "3823c736d3229348d7afcf98cca0e0df2d5968581e8091aa8fe977119f030cd7",
+  "/home/macc-2026/pi-power-data/r11-swiglu/test.jsonl": "5701ed0eb11680391bafe78287dc1574c0c891ad1dcece0b574e0c6aa74ed8bd",
+  "/home/macc-2026/agy-work/r11-op-regressors/analytics/reports/r11/swiglu_frozen_predictions.csv": "93f566a91e1763ecb56bbe60354b194cdd1465c8c2e5f590325ef2225093f14c",
+  "/home/macc-2026/agy-work/r11-op-regressors/analytics/reports/r11/development_predictions.csv": "142e40b242fb0feca91fe49e884088c2c43a78fc4bad2b24461aca354ec80fca",
+  "/home/macc-2026/agy-work/r11-op-regressors/analytics/reports/r11/operation_predictions.csv": "8abaa782fcf9bdc6f4671fd59f29774ccd64bddef0ed4ab706cd9f8c35a75908"
+}

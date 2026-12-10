@@ -1,0 +1,9 @@
+{
+  "_doc": "R7 Monsoon cells that passed QC but must not be used: activity on the Pi overlapped their measured windows. The R7 ingest must drop these cell ids; each has a replacement measured with identical args under the id given. See docs/review/2026-12-03-r7-rulings.md, Ruling 47.",
+  "cells": {
+    "r7lm_smollm2-360m_int8d_s512_2400_r01": {
+      "reason": "interactive ssh logins on the Pi during measured phases: 14:22:07 (prefill window 14:16:13-14:22:15), 14:22:22-14:22:35 ssh + sudo nmcli (decode window 14:22:15-14:22:26 and serve), 14:23:09 (serve), 2026-12-03",
+      "replacement": "r7lm_smollm2-360m_int8d_s512_2400_r02"
+    }
+  }
+}

@@ -364,7 +364,7 @@ def load_job_module(job: Job) -> tuple[torch.nn.Module, bool, int | None]:
     if job.quant == "fp16":
         return module.half(), True, None
     if job.quant == "int8-dynamic":
-        q, n = yv.quantize_dynamic_counted(module)
+        q, n, _ = yv.quantize_dynamic_counted(module)   # YOLO has no Swin-style skips
         return q.eval(), False, n
     return module, False, None
 

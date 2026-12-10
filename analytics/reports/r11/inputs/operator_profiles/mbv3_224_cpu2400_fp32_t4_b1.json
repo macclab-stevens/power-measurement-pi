@@ -1,0 +1,56 @@
+{
+ "schema": "r7-timing-1",
+ "model": "torchvision:mobilenet_v3_small",
+ "task": "image",
+ "imgsz": 224,
+ "quant": "fp32",
+ "check_image": null,
+ "threads": 4,
+ "batch": 1,
+ "cpu_mhz_requested": 2400,
+ "governor": "pinned",
+ "fan": "full",
+ "arm_mhz_min": 2400,
+ "arm_mhz_max": 2400,
+ "temp_c_start": 50.15,
+ "temp_c_max": 57.3,
+ "throttled_start": 917504,
+ "throttled_end": 917504,
+ "refused": false,
+ "refused_reason": null,
+ "frames": 300,
+ "warmup": 10,
+ "heat_soak_s": 0.0,
+ "latency_ms_per_frame": {
+  "mean": 21.661,
+  "median": 21.437,
+  "p90": 21.789,
+  "p95": 22.01,
+  "n": 300
+ },
+ "latency_ms_per_image": {
+  "mean": 21.661,
+  "median": 21.437,
+  "p90": 21.789,
+  "p95": 22.01,
+  "n": 300
+ },
+ "started_utc": "2026-12-02T20:19:27.568832+00:00",
+ "wall_s": 9.506,
+ "hostname": "pimacc",
+ "kernel": "6.18.60+rpt-rpi-2712",
+ "torch": "2.14.0+cu130",
+ "torchvision": "0.29.0+cu130",
+ "git_commit": "56c7a2118b1d0970034c5d6562dbe6dbf78b1649",
+ "op_profile": {
+  "frames": 10,
+  "csv": "/tmp/r7timing/mbv3_224_cpu2400_fp32_t4_b1_ops.csv"
+ },
+ "profiled_latency_ms_per_frame": {
+  "mean": 26.362,
+  "median": 25.737,
+  "p90": 26.977,
+  "p95": 29.593,
+  "n": 10
+ }
+}

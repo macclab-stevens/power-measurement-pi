@@ -1,0 +1,184 @@
+2026-12-06T00:31:56-05:00 chain: 3V3_SYS median 0.15126920 A (before camcheck)
+[matrix] 2 cells pending in 2 rounds
+[cell] r7p_camera_fps15_2400_m2_r00 attempt 1 (2026-12-06T00:31:57)
+[cell] r7p_camera_fps15_2400_m2_r00 -> ok in 93.4 s
+[cell] r7p_camera_fps15_2400_m2_r01 attempt 1 (2026-12-06T00:33:31)
+[cell] r7p_camera_fps15_2400_m2_r01 -> ok in 82.5 s
+[matrix] done: {'cells': 2, 'ok': 2, 'aborted': None}
+2026-12-06T00:34:53-05:00 chain: camcheck rc=0 2026-12-06 00:34:53,513 [matrix] done: {'cells': 2, 'ok': 2, 'aborted': None}
+2026-12-06T00:35:03-05:00 chain: 3V3_SYS median 0.14443760 A (before l6)
+[matrix] 40 cells pending in 2 rounds
+[cell] lockbox6_vitb32_int8d_288_t4_2400_m2_r00 attempt 1 (2026-12-06T00:35:03)
+[cell] lockbox6_vitb32_int8d_288_t4_2400_m2_r00 -> ok in 44.5 s
+[cell] lockbox6_swint_int8d_256_t4_1500_m2_r00 attempt 1 (2026-12-06T00:35:48)
+[cell] lockbox6_swint_int8d_256_t4_1500_m2_r00 -> ok in 57.9 s
+[cell] lockbox6_yolo12s_512_t4_2400_m2_r00 attempt 1 (2026-12-06T00:36:46)
+[cell] lockbox6_yolo12s_512_t4_2400_m2_r00 -> ok in 71.5 s
+[cell] lockbox6_swinv2s_224_t4_2000_m2_r00 attempt 1 (2026-12-06T00:37:57)
+[cell] lockbox6_swinv2s_224_t4_2000_m2_r00 -> ok in 55.7 s
+[cell] lockbox6_inceptionv3_int8s_299_t4_2400_m2_r00 attempt 1 (2026-12-06T00:38:53)
+[cell] lockbox6_inceptionv3_int8s_299_t4_2400_m2_r00 -> ok in 41.4 s
+[cell] lockbox6_vitb16_320_t4_2400_m2_r00 attempt 1 (2026-12-06T00:39:34)
+[cell] lockbox6_vitb16_320_t4_2400_m2_r00 -> ok in 74.9 s
+[cell] lockbox6_wresnet50_224_t4_2400_m2_r00 attempt 1 (2026-12-06T00:40:49)
+[cell] lockbox6_wresnet50_224_t4_2400_m2_r00 -> ok in 79.1 s
+[cell] lockbox6_resnet101_224_t4_2000_m2_r00 attempt 1 (2026-12-06T00:42:08)
+[cell] lockbox6_resnet101_224_t4_2000_m2_r00 -> ok in 67.0 s
+[cell] lockbox6_resnet50_288_t4_2000_m2_r00 attempt 1 (2026-12-06T00:43:15)
+[cell] lockbox6_resnet50_288_t4_2000_m2_r00 -> ok in 45.8 s
+[cell] lockbox6_shufv2x20_int8s_224_t4_1500_m2_r00 attempt 1 (2026-12-06T00:44:01)
+[cell] lockbox6_shufv2x20_int8s_224_t4_1500_m2_r00 -> ok in 38.2 s
+[cell] lockbox6_alexnet_224_t4_2400_m2_r00 attempt 1 (2026-12-06T00:44:39)
+[cell] lockbox6_alexnet_224_t4_2400_m2_r00 -> ok in 40.0 s
+[cell] lockbox6_inceptionv3_299_t4_2000_m2_r00 attempt 1 (2026-12-06T00:45:19)
+[cell] lockbox6_inceptionv3_299_t4_2000_m2_r00 -> ok in 43.2 s
+[cell] lockbox6_resnext101_int8s_224_t4_2400_m2_r00 attempt 1 (2026-12-06T00:46:03)
+[cell] lockbox6_resnext101_int8s_224_t4_2400_m2_r00 -> ok in 55.3 s
+[cell] lockbox6_swinb_224_t4_1500_m2_r00 attempt 1 (2026-12-06T00:46:58)
+[cell] lockbox6_swinb_224_t4_1500_m2_r00 -> ok in 78.4 s
+[cell] lockbox6_regnety16_224_t4_2400_m2_r00 attempt 1 (2026-12-06T00:48:16)
+[cell] lockbox6_regnety16_224_t4_2400_m2_r00 -> ok in 39.5 s
+[cell] lockbox6_effb3_300_t4_1500_m2_r00 attempt 1 (2026-12-06T00:48:56)
+[cell] lockbox6_effb3_300_t4_1500_m2_r00 -> ok in 45.7 s
+[cell] lockbox6_alexnet_int8d_224_t4_2000_m2_r00 attempt 1 (2026-12-06T00:49:42)
+[cell] lockbox6_alexnet_int8d_224_t4_2000_m2_r00 -> ok in 38.5 s
+[cell] lockbox6_vgg11_int8d_224_t4_2400_m2_r00 attempt 1 (2026-12-06T00:50:20)
+[cell] lockbox6_vgg11_int8d_224_t4_2400_m2_r00 -> ok in 45.6 s
+[cell] lockbox6_maxvitt_288_t4_2000_m2_r00 attempt 1 (2026-12-06T00:51:06)
+[cell] lockbox6_maxvitt_288_t4_2000_m2_r00 -> ok in 68.5 s
+[cell] lockbox6_vgg16_224_t4_1500_m2_r00 attempt 1 (2026-12-06T00:52:14)
+[cell] lockbox6_vgg16_224_t4_1500_m2_r00 -> ok in 74.8 s
+[cell] lockbox6_regnety16_224_t4_2400_m2_r01 attempt 1 (2026-12-06T00:53:29)
+[cell] lockbox6_regnety16_224_t4_2400_m2_r01 -> ok in 39.5 s
+[cell] lockbox6_wresnet50_224_t4_2400_m2_r01 attempt 1 (2026-12-06T00:54:08)
+[cell] lockbox6_wresnet50_224_t4_2400_m2_r01 -> ok in 48.6 s
+[cell] lockbox6_swint_int8d_256_t4_1500_m2_r01 attempt 1 (2026-12-06T00:54:57)
+[cell] lockbox6_swint_int8d_256_t4_1500_m2_r01 -> ok in 57.8 s
+[cell] lockbox6_inceptionv3_299_t4_2000_m2_r01 attempt 1 (2026-12-06T00:55:55)
+[cell] lockbox6_inceptionv3_299_t4_2000_m2_r01 -> ok in 44.1 s
+[cell] lockbox6_vitb16_320_t4_2400_m2_r01 attempt 1 (2026-12-06T00:56:39)
+[cell] lockbox6_vitb16_320_t4_2400_m2_r01 -> ok in 75.1 s
+[cell] lockbox6_resnext101_int8s_224_t4_2400_m2_r01 attempt 1 (2026-12-06T00:57:54)
+[cell] lockbox6_resnext101_int8s_224_t4_2400_m2_r01 -> ok in 85.5 s
+[cell] lockbox6_vgg16_224_t4_1500_m2_r01 attempt 1 (2026-12-06T00:59:20)
+[cell] lockbox6_vgg16_224_t4_1500_m2_r01 -> ok in 84.6 s
+[cell] lockbox6_shufv2x20_int8s_224_t4_1500_m2_r01 attempt 1 (2026-12-06T01:00:44)
+[cell] lockbox6_shufv2x20_int8s_224_t4_1500_m2_r01 -> ok in 39.2 s
+[cell] lockbox6_inceptionv3_int8s_299_t4_2400_m2_r01 attempt 1 (2026-12-06T01:01:23)
+[cell] lockbox6_inceptionv3_int8s_299_t4_2400_m2_r01 -> ok in 42.1 s
+[cell] lockbox6_maxvitt_288_t4_2000_m2_r01 attempt 1 (2026-12-06T01:02:05)
+[cell] lockbox6_maxvitt_288_t4_2000_m2_r01 -> ok in 68.3 s
+[cell] lockbox6_alexnet_224_t4_2400_m2_r01 attempt 1 (2026-12-06T01:03:14)
+[cell] lockbox6_alexnet_224_t4_2400_m2_r01 -> ok in 39.3 s
+[cell] lockbox6_vgg11_int8d_224_t4_2400_m2_r01 attempt 1 (2026-12-06T01:03:53)
+[cell] lockbox6_vgg11_int8d_224_t4_2400_m2_r01 -> ok in 45.2 s
+[cell] lockbox6_effb3_300_t4_1500_m2_r01 attempt 1 (2026-12-06T01:04:38)
+[cell] lockbox6_effb3_300_t4_1500_m2_r01 -> ok in 45.5 s
+[cell] lockbox6_alexnet_int8d_224_t4_2000_m2_r01 attempt 1 (2026-12-06T01:05:24)
+[cell] lockbox6_alexnet_int8d_224_t4_2000_m2_r01 -> ok in 38.8 s
+[cell] lockbox6_vitb32_int8d_288_t4_2400_m2_r01 attempt 1 (2026-12-06T01:06:03)
+[cell] lockbox6_vitb32_int8d_288_t4_2400_m2_r01 -> ok in 44.0 s
+[cell] lockbox6_resnet50_288_t4_2000_m2_r01 attempt 1 (2026-12-06T01:06:47)
+[cell] lockbox6_resnet50_288_t4_2000_m2_r01 -> ok in 45.5 s
+[cell] lockbox6_yolo12s_512_t4_2400_m2_r01 attempt 1 (2026-12-06T01:07:32)
+[cell] lockbox6_yolo12s_512_t4_2400_m2_r01 -> ok in 70.5 s
+[cell] lockbox6_resnet101_224_t4_2000_m2_r01 attempt 1 (2026-12-06T01:08:43)
+[cell] lockbox6_resnet101_224_t4_2000_m2_r01 -> ok in 46.6 s
+[cell] lockbox6_swinv2s_224_t4_2000_m2_r01 attempt 1 (2026-12-06T01:09:29)
+[cell] lockbox6_swinv2s_224_t4_2000_m2_r01 -> ok in 55.6 s
+[cell] lockbox6_swinb_224_t4_1500_m2_r01 attempt 1 (2026-12-06T01:10:25)
+[cell] lockbox6_swinb_224_t4_1500_m2_r01 -> ok in 77.4 s
+[matrix] done: {'cells': 40, 'ok': 40, 'aborted': None}
+2026-12-06T01:11:43-05:00 chain: l6 rc=0 2026-12-06 01:11:42,839 [matrix] done: {'cells': 40, 'ok': 40, 'aborted': None}
+2026-12-06T01:11:52-05:00 chain: 3V3_SYS median 0.14443760 A (before lmh)
+[matrix] 24 cells pending in 2 rounds
+[cell] lmhold_qwen3-0.6b_fp32_s256_2400_m2_r00 attempt 1 (2026-12-06T01:11:53)
+[cell] lmhold_qwen3-0.6b_fp32_s256_2400_m2_r00 -> ok in 161.7 s
+[cell] lmhold_danube3-500m_fp32_s256_2400_m2_r00 attempt 1 (2026-12-06T01:14:34)
+[cell] lmhold_danube3-500m_fp32_s256_2400_m2_r00 -> ok in 160.9 s
+[cell] lmhold_qwen3-0.6b_int8d_s256_2400_m2_r00 attempt 1 (2026-12-06T01:17:15)
+[cell] lmhold_qwen3-0.6b_int8d_s256_2400_m2_r00 -> ok in 425.4 s
+[cell] lmhold_danube3-500m_fp32_s128_2000_m2_r00 attempt 1 (2026-12-06T01:24:21)
+[cell] lmhold_danube3-500m_fp32_s128_2000_m2_r00 -> ok in 345.1 s
+[cell] lmhold_qwen3-0.6b_int8d_s128_2000_m2_r00 attempt 1 (2026-12-06T01:30:06)
+[cell] lmhold_qwen3-0.6b_int8d_s128_2000_m2_r00 -> ok in 287.0 s
+[cell] lmhold_gemma-3-1b_int8d_s256_2400_m2_r00 attempt 1 (2026-12-06T01:34:53)
+[cell] lmhold_gemma-3-1b_int8d_s256_2400_m2_r00 -> ok in 480.3 s
+[cell] lmhold_danube3-500m_int8d_s256_2400_m2_r00 attempt 1 (2026-12-06T01:42:53)
+[cell] lmhold_danube3-500m_int8d_s256_2400_m2_r00 -> ok in 433.4 s
+[cell] lmhold_gemma-3-1b_fp32_s128_2000_m2_r00 attempt 1 (2026-12-06T01:50:07)
+[cell] lmhold_gemma-3-1b_fp32_s128_2000_m2_r00 -> ok in 420.8 s
+[cell] lmhold_llama-160m_int8d_s256_2400_m2_r00 attempt 1 (2026-12-06T01:57:07)
+[cell] lmhold_llama-160m_int8d_s256_2400_m2_r00 -> ok in 302.1 s
+[cell] lmhold_llama-160m_fp32_s256_2400_m2_r00 attempt 1 (2026-12-06T02:02:09)
+[cell] lmhold_llama-160m_fp32_s256_2400_m2_r00 -> ok in 129.3 s
+[cell] lmhold_llama-160m_int8d_s128_2000_m2_r00 attempt 1 (2026-12-06T02:04:19)
+[cell] lmhold_llama-160m_int8d_s128_2000_m2_r00 -> ok in 240.1 s
+[cell] lmhold_gemma-3-1b_fp32_s256_2400_m2_r00 attempt 1 (2026-12-06T02:08:19)
+[cell] lmhold_gemma-3-1b_fp32_s256_2400_m2_r00 -> ok in 218.1 s
+[cell] lmhold_gemma-3-1b_fp32_s256_2400_m2_r01 attempt 1 (2026-12-06T02:11:57)
+[cell] lmhold_gemma-3-1b_fp32_s256_2400_m2_r01 -> ok in 269.1 s
+[cell] lmhold_gemma-3-1b_fp32_s128_2000_m2_r01 attempt 1 (2026-12-06T02:16:26)
+[cell] lmhold_gemma-3-1b_fp32_s128_2000_m2_r01 -> ok in 401.0 s
+[cell] lmhold_llama-160m_int8d_s128_2000_m2_r01 attempt 1 (2026-12-06T02:23:07)
+[cell] lmhold_llama-160m_int8d_s128_2000_m2_r01 -> ok in 219.2 s
+[cell] lmhold_llama-160m_fp32_s256_2400_m2_r01 attempt 1 (2026-12-06T02:26:46)
+[cell] lmhold_llama-160m_fp32_s256_2400_m2_r01 -> ok in 78.7 s
+[cell] lmhold_danube3-500m_int8d_s256_2400_m2_r01 attempt 1 (2026-12-06T02:28:05)
+[cell] lmhold_danube3-500m_int8d_s256_2400_m2_r01 -> ok in 400.2 s
+[cell] lmhold_qwen3-0.6b_int8d_s128_2000_m2_r01 attempt 1 (2026-12-06T02:34:45)
+[cell] lmhold_qwen3-0.6b_int8d_s128_2000_m2_r01 -> ok in 348.4 s
+[cell] lmhold_qwen3-0.6b_int8d_s256_2400_m2_r01 attempt 1 (2026-12-06T02:40:34)
+[cell] lmhold_qwen3-0.6b_int8d_s256_2400_m2_r01 -> ok in 385.1 s
+[cell] lmhold_danube3-500m_fp32_s256_2400_m2_r01 attempt 1 (2026-12-06T02:46:59)
+[cell] lmhold_danube3-500m_fp32_s256_2400_m2_r01 -> ok in 201.5 s
+[cell] lmhold_gemma-3-1b_int8d_s256_2400_m2_r01 attempt 1 (2026-12-06T02:50:20)
+[cell] lmhold_gemma-3-1b_int8d_s256_2400_m2_r01 -> ok in 531.1 s
+[cell] lmhold_danube3-500m_fp32_s128_2000_m2_r01 attempt 1 (2026-12-06T02:59:11)
+[cell] lmhold_danube3-500m_fp32_s128_2000_m2_r01 -> ok in 364.8 s
+[cell] lmhold_llama-160m_int8d_s256_2400_m2_r01 attempt 1 (2026-12-06T03:05:16)
+[cell] lmhold_llama-160m_int8d_s256_2400_m2_r01 -> ok in 301.8 s
+[cell] lmhold_qwen3-0.6b_fp32_s256_2400_m2_r01 attempt 1 (2026-12-06T03:10:18)
+[cell] lmhold_qwen3-0.6b_fp32_s256_2400_m2_r01 -> ok in 210.5 s
+[matrix] done: {'cells': 24, 'ok': 24, 'aborted': None}
+2026-12-06T03:13:49-05:00 chain: lmh rc=0 2026-12-06 03:13:48,848 [matrix] done: {'cells': 24, 'ok': 24, 'aborted': None}
+2026-12-06T03:13:58-05:00 chain: 3V3_SYS median 0.15126920 A (before lmgen)
+[matrix] 3 cells pending in 1 rounds
+[cell] lmgen_G1_2400_m2_r00 attempt 1 (2026-12-06T03:13:59)
+[cell] lmgen_G1_2400_m2_r00 -> ok in 420.3 s
+[cell] lmgen_G2_2000_m2_r00 attempt 1 (2026-12-06T03:20:59)
+[cell] lmgen_G2_2000_m2_r00 -> ok in 631.3 s
+[cell] lmgen_G3_2400_m2_r00 attempt 1 (2026-12-06T03:31:30)
+[cell] lmgen_G3_2400_m2_r00 -> ok in 304.1 s
+[matrix] done: {'cells': 3, 'ok': 3, 'aborted': None}
+2026-12-06T03:36:35-05:00 chain: lmgen rc=0 2026-12-06 03:36:34,914 [matrix] done: {'cells': 3, 'ok': 3, 'aborted': None}
+2026-12-06T03:36:44-05:00 chain: 3V3_SYS median 0.14541360 A (before m3)
+[matrix] 6 cells pending in 3 rounds
+[cell] mission3_M3B_2000_m2_r00 attempt 1 (2026-12-06T03:36:45)
+[cell] mission3_M3B_2000_m2_r00 -> ok in 2139.6 s
+[cell] mission3_M3C_1500_m2_r00 attempt 1 (2026-12-06T04:12:24)
+[cell] mission3_M3C_1500_m2_r00 -> ok in 560.5 s
+[cell] mission3_M3B_2000_m2_r01 attempt 1 (2026-12-06T04:21:45)
+[cell] mission3_M3B_2000_m2_r01 -> ok in 2136.6 s
+[cell] mission3_M3C_1500_m2_r01 attempt 1 (2026-12-06T04:57:21)
+[cell] mission3_M3C_1500_m2_r01 -> ok in 560.9 s
+[cell] mission3_M3B_2000_m2_r02 attempt 1 (2026-12-06T05:06:42)
+[cell] mission3_M3B_2000_m2_r02 -> ok in 2133.9 s
+[cell] mission3_M3C_1500_m2_r02 attempt 1 (2026-12-06T05:42:16)
+[cell] mission3_M3C_1500_m2_r02 -> ok in 560.8 s
+[matrix] done: {'cells': 6, 'ok': 6, 'aborted': None}
+2026-12-06T05:51:38-05:00 chain: m3 rc=0 2026-12-06 05:51:37,605 [matrix] done: {'cells': 6, 'ok': 6, 'aborted': None}
+2026-12-06T05:51:47-05:00 chain: 3V3_SYS median 0.14248580 A (after the last group)
+2026-12-06T05:51:47-05:00 chain: all done
+2026-12-06T05:53:33-05:00 chain: 3V3_SYS median 0.14541360 A (before m3-radio)
+[matrix] 3 cells pending in 3 rounds
+[cell] mission3_M3A_2400_m2_r00 attempt 1 (2026-12-06T05:53:34)
+[cell] mission3_M3A_2400_m2_r00 -> ok in 563.7 s
+[cell] mission3_M3A_2400_m2_r01 attempt 1 (2026-12-06T06:02:58)
+[cell] mission3_M3A_2400_m2_r01 -> ok in 561.7 s
+[cell] mission3_M3A_2400_m2_r02 attempt 1 (2026-12-06T06:12:20)
+[cell] mission3_M3A_2400_m2_r02 -> ok in 561.7 s
+[matrix] done: {'cells': 3, 'ok': 3, 'aborted': None}
+2026-12-06T06:21:42-05:00 chain: m3-radio rc=0 2026-12-06 06:21:42,057 [matrix] done: {'cells': 3, 'ok': 3, 'aborted': None}
+2026-12-06T06:21:51-05:00 chain: 3V3_SYS median 0.14346170 A (after the last group)
+2026-12-06T06:21:51-05:00 chain: all done

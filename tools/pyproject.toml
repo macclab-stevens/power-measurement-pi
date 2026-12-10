@@ -14,6 +14,7 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest"]
+r10 = ["pandas", "pyarrow", "scipy", "scikit-learn", "matplotlib"]
 
 # Tools are plain scripts (tools/*.py), not an installable package.
 [tool.uv]

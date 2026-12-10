@@ -6,7 +6,8 @@ the standard library; torch is imported inside the functions that need it.
 
   variant_id(model_path, quant, prune_ratio)   yolo11n | yolo11n_int8d | _int8s | _fp16 | _p30
   load_artifact(path, expected_format)         torch.load + format validation (dict artifacts)
-  quantize_dynamic_counted(module)             int8-dynamic at load, with the replaced-module count
+  quantize_dynamic_counted(module)             int8-dynamic at load, in place: (module, replaced count, skipped names)
+  dynamic_skipped_names(module)                Linears int8-dynamic must leave float (Swin qkv/proj)
   count_quantized_modules(module)              quantized compute modules (Conv/Linear, fused too), no stubs
   quant_count_errors(quant, n)                 acceptance: never label FP32 data INT8
   executed_conv_dtype(layer_rows)              what the Conv2d leaves really ran in
@@ -28,8 +29,9 @@ import os
 import re
 import sys
 
-QUANT_CHOICES = ("fp32", "int8-dynamic", "int8-static", "fp16")
-QUANT_SUFFIX = {"fp32": "", "int8-dynamic": "int8d", "int8-static": "int8s", "fp16": "fp16"}
+# bf16 is an LM-only precision (--task lm: model.to(bfloat16)); the image tasks reject it
+QUANT_CHOICES = ("fp32", "int8-dynamic", "int8-static", "fp16", "bf16")
+QUANT_SUFFIX = {"fp32": "", "int8-dynamic": "int8d", "int8-static": "int8s", "fp16": "fp16", "bf16": "bf16"}
 INT8S_FORMAT = "pi-power-int8s/1"
 PRUNED_FORMAT = "pi-power-pruned/1"
 # data/map_reference.json entry. `measured_on` = {hostname, machine (platform.machine()), torch,
@@ -225,19 +227,60 @@ def count_quantized_modules(module) -> int:
     return sum(count_quantized_modules(c) for c in module.children())
 
 
+# Parents that read a child Linear's .weight / .bias directly and feed them to F.linear (torchvision
+# ShiftedWindowAttention.qkv / .proj). A DynamicQuantizedLinear's .weight is a method, so quantizing
+# those children crashes the forward (TypeError in shifted_window_attention): they stay float.
+# Dotted "module.Class" names, so this module still imports no torch / torchvision at top level.
+_FUNCTIONAL_WEIGHT_PARENTS = (
+    "torchvision.models.swin_transformer.ShiftedWindowAttention",
+    "torchvision.models.swin_transformer.ShiftedWindowAttentionV2",
+)
+_FUNCTIONAL_WEIGHT_CHILDREN = ("qkv", "proj")
+
+
+def dynamic_skipped_names(module) -> list[str]:
+    """Names of the nn.Linear layers int8-dynamic leaves in float because their parent consumes the
+    weight functionally (qkv/proj of Swin ShiftedWindowAttention[V2]); [] for ViT, LMs, YOLO. quantize_dynamic_counted
+    calls it once, before replacing anything, and returns the list. Note: analytics.static.
+    quantized_mac_share assumes every Linear is quantized, so it overstates Swin int8-dynamic; the R7
+    ingest must use the `dynamic_skipped` variant field (follow-up, analytics is unchanged here)."""
+    import torch.nn as nn
+    out = []
+    for pname, parent in module.named_modules():
+        t = type(parent)
+        if f"{t.__module__}.{t.__name__}" not in _FUNCTIONAL_WEIGHT_PARENTS:
+            continue
+        for cname in _FUNCTIONAL_WEIGHT_CHILDREN:
+            if type(getattr(parent, cname, None)) is nn.Linear:
+                out.append(f"{pname}.{cname}" if pname else cname)
+    return out
+
+
 def quantize_dynamic_counted(module):
-    """(quantized copy, replaced-module count): quantize_dynamic({nn.Linear}, qint8) on qnnpack.
+    """(module, replaced-module count, skipped Linear names): quantize_dynamic({nn.Linear}, qint8) on qnnpack, IN PLACE.
+
+    inplace=True: the default deep-copies the model, which OOM-killed TinyLlama-1.1B (4.4 GB fp32 on
+    an 8 GB Pi). The returned object is the argument; callers replace their reference and keep no
+    fp32 original. Linear layers listed by dynamic_skipped_names stay float (qconfig_spec by name,
+    every other Linear gets the default dynamic qconfig, as with the plain {nn.Linear} set).
 
     quantize_dynamic only covers Linear-type layers, so on a conv-heavy YOLO the count can be 0
-    (the copy is then plain FP32; quant_count_errors turns that into an acceptance failure)."""
+    (the module is then plain FP32; quant_count_errors turns that into an acceptance failure)."""
     import warnings
     import torch
     import torch.nn as nn
     torch.backends.quantized.engine = "qnnpack"
+    skipped = dynamic_skipped_names(module)      # once, before the Linears are replaced
+    skip = set(skipped)
+    if skip:
+        spec = {n: torch.ao.quantization.default_dynamic_qconfig
+                for n, m in module.named_modules() if type(m) is nn.Linear and n not in skip}
+    else:
+        spec = {nn.Linear}
     with warnings.catch_warnings():   # torch.ao.quantization deprecation noise, once per load
         warnings.simplefilter("ignore")
-        q = torch.ao.quantization.quantize_dynamic(module, {nn.Linear}, dtype=torch.qint8)
-    return q, count_quantized_modules(q)
+        q = torch.ao.quantization.quantize_dynamic(module, spec, dtype=torch.qint8, inplace=True)
+    return q, count_quantized_modules(q), skipped
 
 
 def quant_count_errors(quant: str, quantized_modules: int | None) -> list[str]:
